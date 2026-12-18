@@ -1,4 +1,4 @@
-# Task Checklist: BioHarness-Desktop & Three-Track Rollout
+# Task Checklist: BioHarness-Desktop & Two-Track Rollout
 
 > **Status Legend**: `[ ]` Pending · `[~]` In Progress · `[x]` Verified Done.
 > Follow `CONSTRAINTS.md` on every slice. Never mark a task done without running its verification commands.
@@ -82,11 +82,12 @@
 - [ ] All D0/D1 unit and Docker `sshd` contract tests pass
 - [ ] Zero `CONSTRAINTS.md` violations; ratchet baselines recorded
 
-### Task A4 (D2): Assemble Stateless `shared-ui` 6 Views & 4 Honest Status Banners
-**Description:** Mount the 6 independent views (Conversation, Project Canvas DAG, Core Workflow DAG, Evidence with SHA-256 drift bar, Execution Trace, Capabilities) and 4 sticky banners (`LINK_PENDING`, `NO_PROGRESS`, `HOOK_FAILED`, `WAIT_FOR_USER`) through `ipc/client.ts` only.
+### Task A4 (D2): Assemble Cell-First Workbench, Stateless `shared-ui` 6 Views & 4 Honest Status Banners
+**Description:** Mount the Cell-first navigation (`Project → Cell → Core Request`, with Conversations/Runs as technical execution channels beneath the selected Cell), the 6 independent views (Conversation, Project Canvas DAG, Core Workflow DAG, Evidence with SHA-256 drift bar, Execution Trace, Capabilities), and 4 sticky banners (`LINK_PENDING`, `NO_PROGRESS`, `HOOK_FAILED`, `WAIT_FOR_USER`) through `ipc/client.ts` only.
 
 **Acceptance criteria:**
 - [ ] `shared-ui` passes `pnpm check:boundaries` with zero `@tauri-apps/*` or `fetch` imports.
+- [ ] Switching Cells reconstructs context from `bh-project cell enter` (T3/handoff + ancestor intents) and `bioharness-host now`, never guessing from "latest chat".
 - [ ] Unclosed upstream gaps (`G64`, `G20`, `G42`, `client source`) render explicit `UNAVAILABLE (Gap ID)`.
 - [ ] Technical `FINISHED` never renders as scientific `DELIVERED`; `request_open === null` renders `UNKNOWN`.
 
@@ -97,63 +98,26 @@
 **Dependencies:** Task A3
 **Estimated scope:** Large — split into per-tab sub-PRs during execution
 
-### Task A5 (D3): Enable Native Local Host Mode & Hybrid `RemoteExecutionBinding`
-**Description:** Unlock cross-platform `TransportMode::Local` for standalone personal use and add project-level `RemoteExecutionBinding` configuration for local Project + remote Linux compute.
+### Task A5 (D3): Enable Native Local Host Mode, Hybrid `RemoteExecutionBinding` & Live Hot-Plug Modules
+**Description:** Unlock cross-platform `TransportMode::Local` for standalone personal use, add project-level `RemoteExecutionBinding` configuration for local Project + remote Linux compute / shared Hub, and wire live hot-plug Module enable/disable + Cell `capability_refs` refresh (without restarting `bh-hub`).
 
 **Acceptance criteria:**
 - [ ] Standalone offline/API workflow creates Project/Cell, runs analysis, records evidence, and resumes after restart.
 - [ ] Hybrid mode binds local Cell root to remote authorized execution root and verifies SHA-256 on retrieved evidence.
+- [ ] Enabling/disabling a Module updates the Desktop capability catalog and next-run tools without restarting `bh-hub` or interrupting an active run.
 
 **Verification:**
 - [ ] Tests pass: `pnpm test:contracts` + cross-platform packaging smoke
 - [ ] Build succeeds: GitHub Actions Windows / macOS / Linux build matrix
 
-**Dependencies:** Task A4, Task C1, Task C3
+**Dependencies:** Task A4, Task C1, Task C3, Task C4
 **Estimated scope:** Medium (4–5 files)
 
 ---
 
-## Track B: Pi Runtime Spike (`BioHarness-Modules` worktree `spike/pi-runner-20261218`)
+## Track B: Pi Runtime Spike — CANCELLED (2026-12-18)
 
-### Task B1 (Stage A): Python `Receptor` ↔ Node.js `pi-agent-core@1.10.0` NDJSON IPC Prototype
-**Description:** Build an isolated spike where Python `Receptor` spawns a managed Node.js `pi-agent-core@1.10.0` subprocess, injects `streamFn` (calling existing Python Model API) and custom tools, and streams events back to existing `BH Ledger`.
-
-**Acceptance criteria:**
-- [ ] Single unified loop drives both main Agent and subagent delegation without duplicating `while True: _model_call`.
-- [ ] `interrupt` cancels in-flight model/tool calls cleanly with zero orphan Node.js processes.
-
-**Verification:**
-- [ ] Tests pass: Isolated spike integration tests (streaming, cancel, crash recovery)
-
-**Dependencies:** Task 0.1
-**Estimated scope:** Medium (3–5 files in isolated spike dir)
-
-### Task B2 (Stage A Gate): Scientific Governance & Contract Parity Verification
-**Description:** Verify the Pi subprocess prototype preserves 100% of BioHarness scientific governance contracts.
-
-**Acceptance criteria:**
-- [ ] Core 5 hooks (`session-start`, `prompt` verbatim confirmation, `post-tool`, `batch`, `stop` R5-H `NO_PROGRESS`, `HOOK_FAILED` fail-closed) pass parity tests.
-- [ ] Hub `_meta["bioharness/execution"]` and pinned tool attestation pass without drift.
-- [ ] Mutating tools use Pi 1.10.0 `executionMode: "sequential"` plus pre-dispatch cross-session `Ledger.unresolved_mutations()` gate; `NATIVE_OUTCOME_UNKNOWN` halts dependent writes.
-
-**Verification:**
-- [ ] Tests pass: Existing `receptor` contract test subset passes against Pi-backed engine
-
-**Dependencies:** Task B1
-**Estimated scope:** Medium (contract test adapter + parity assertions)
-
-### Task B3 (Stage B Decision): `pi-ai` Swap, Context Compaction & Packaging ROI Go/No-Go
-**Description:** Evaluate replacing generic model calls with `pi-ai`, adopting `pi-coding-agent` context compaction, and measuring Node.js 22.19+ + Python dual-stack bundle size and cold-start overhead.
-
-**Acceptance criteria:**
-- [ ] Quantitative comparison table (provider maintenance, context compaction quality, cold start ms, bundle MB, Windows/macOS teardown reliability).
-- [ ] Written Go/No-Go ADR recording whether `Pi` becomes Receptor v2 default engine or remains optional.
-
-**Verification:**
-- [ ] Manual check: Human review and sign-off on Go/No-Go ADR
-
-**Dependencies:** Task B2
-**Estimated scope:** Small (benchmark script + ADR)
+> **Status:** Formally cancelled per [`ADR-002`](../docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md) §3. `BioHarness-Desktop` standardizes on the pure-Python lightweight `Receptor` single-stack (preserving native Cell-first execution, Core 5-hook strictness, and 7-table SQLite Ledger with zero Node.js subprocess IPC). Do not start `spike/pi-runner-20261218`. External Pi clients remain supported via `unified_http` Streamable HTTP MCP.
 
 ---
 
@@ -208,10 +172,25 @@
 **Dependencies:** Task 0.1, Task C2
 **Estimated scope:** Medium (3–4 files + schema)
 
+### Task C4: Hot-Pluggable Modules (`bh-hub` Graceful Generation Reload) & Three-Tier / Cell-Scoped Tool Exposure
+**Description:** Close the last 20% of hot-pluggable modularity without weakening `PinnedHub` in-run immutability: add zero-restart graceful generation reload to `integration/src/bioharness_integration/hub.py`, implement 3-tier tool exposure (`Layer 1 Always Direct` + `Layer 2 Cell capability_refs` + `Layer 3 ToolUniverse`) in `Receptor`, and consolidate duplicated model loops between `research.py` and `delegation.py` inside Python.
+
+**Acceptance criteria:**
+- [ ] `bh-hub` detects committed `generation N → N+1` (or handles authenticated management reload), marks generation `N` draining so in-flight calls complete cleanly, atomically activates `Snapshot` `N+1` for new runs/sessions, starts newly enabled module workers, and retires disabled workers without restarting the `bh-hub` listener.
+- [ ] `bh-hub` emits `notifications/tools/list_changed` after generation swap so connected Desktop clients refresh capability catalogs immediately.
+- [ ] In-flight runs remain strictly pinned to generation `N` via `PinnedHub` (zero mid-run schema drift).
+- [ ] `Receptor` enforces the 3-tier tool exposure policy: Layer 1 (Core 4 + `memory_recall`/`knowledge_search`/`literature_search`/`literature_pubmed_search` + `ToolUniverse` 4 entrypoints) stays always direct; Layer 2 domain/heavy Modules are filtered per Cell `capability_refs` at run start; Layer 3 long-tail tools/skills stay behind `ToolUniverse`.
+- [ ] Shared Python model turn helper eliminates duplicated `while True: _model_call` loops across `research.py` and `delegation.py` with zero regression on Core 5 hooks or `NO_PROGRESS`.
+
+**Verification:**
+- [ ] Tests pass: Concurrent `bh-hub` generation reload/drain regression tests + `receptor` Cell capability filtering & model-loop regression suites
+
+**Dependencies:** Task 0.1
+**Estimated scope:** Medium-Large — split into sub-PRs (`hub.py` graceful reload, `receptor` 3-tier/Cell filtering & loop consolidation)
+
 ---
 
 ## Checkpoint Final: Release Readiness
 - [ ] Track 0 merged and verified
 - [ ] Track A D0–D2 verified on Linux Docker `sshd` sandbox
-- [ ] Track B Stage A/B Go/No-Go ADR ratified
-- [ ] Track C C1–C3 verified and integrated into D3
+- [ ] Track C C1–C4 verified and integrated into D3

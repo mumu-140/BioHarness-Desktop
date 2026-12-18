@@ -9,7 +9,7 @@ Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pas
 * **Architecture Decisions**: Follow `docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md` (which partially amends `ADR-001`):
   * Local-first standalone desktop target (native cross-platform Core/Projects/Receptor when verified; no WSL2/VM mandatory dependency for general users);
   * On-demand remote execution in two tiers: **Tier 0** zero-install pure SSH (`Workspace Hub` for files/Slurm/Pueue + `Receptor Direct` SSH adapter for bounded script runs) and **Tier 1** remote daemon / full BH host (`Receptor` loopback HTTP/SSE over SSH tunnel, or `AgentDock/NexusDock` nodes);
-  * Single Runner contract across local and remote hosts — never split Desktop into a second ledger or custom model loop.
+  * Single pure-Python lightweight `Receptor` stack across local and remote hosts (Cell-first `Project → Cell → Request` axis, Core 5-hook strictness, 3-tier tool exposure, zero embedded Node.js IPC; external Pi consumes `unified_http` MCP) — never split Desktop into a second ledger or custom model loop.
 * **Upstream Reuse Five-Step Principle**: Prefer mature upstream implementations in order: `1) Direct use → 2) Config adaptation → 3) SDK/Extension/Hook → 4) Narrow stable source reuse → 5) Custom implementation only for BioHarness scientific/governance contracts`.
 
 ## 2. Tech Stack & Planned Commands
@@ -47,6 +47,6 @@ Follow `context-engineering` discipline in every session:
 * `scripts/sanitize-check.sh` — Calibrated sanitization & secret gate (active at bootstrap)
 * `docs/decisions/` — Architecture Decision Records (`ADR-001`, `ADR-002`, and subsequent ADRs)
 * `docs/specs/` — Desktop PRDs, capability map, owner contracts, bridge/UI/sandbox/verification specs
-* `tasks/plan.md` — Three-track implementation plan, dependency graph, and risks
+* `tasks/plan.md` — Two-track implementation plan (`Track 0` + `Track A` + `Track C`; `Track B` cancelled), dependency graph, and risks
 * `tasks/todo.md` — Actionable sliced checklist with acceptance criteria and checkpoints
 * `crates/desktop-bridge/`, `src-tauri/`, & `src/` — Zero-GUI Rust bridge core, thin Tauri v2 shell, and React/TS frontend (created in D0 scaffold)

@@ -1,4 +1,4 @@
-# ADR-002: BioHarness Desktop 本地优先独立运行、五步复用原则、两档远控与三线并行演进
+# ADR-002: BioHarness Desktop 本地优先独立运行、纯 Python Receptor 单栈、三层工具暴露、热插拔模块与两线并行演进
 
 ## Status
 
@@ -39,27 +39,42 @@ BioHarness 只死守六项核心护城河：**Core 科学主线与状态、Proje
 4. **局部复用源码**：仅用于独立且稳定的窄能力；
 5. **自主开发**：仅承担上游无法满足的科研合同或治理刚需。
 
-### 3. 单一 Runner 契约 + Pi Agent Core 候选内核验证（不搞双运行时分裂）
-* **禁止“桌面跑一套运行时、远端跑另一套契约”**：无论本机还是远端，Web / Desktop / CLI 始终只消费同一套公开的 Receptor HTTP/SSE + Core/Projects CLI 契约。
-* **以 `pi-agent-core`（固定验证官方 `1.10.0`）作为统一候选 Agent 内核**，保留 Python `Receptor` 作为科研适配层、治理层与对外契约边界，**保留现行 `BH Ledger`（7 张表）**，暂不采用仍处 Experimental 且无跨进程锁的 `pi-durable`。
-* **隔离验证分两阶段推进**：
-  * **Stage A**：Python `Receptor` 托管 Node.js Pi 子进程，注入 `streamFn`（复用现有 Model API）、自定义工具与生命周期回调；利用 Pi 1.10.0 原生 `executionMode: "sequential"` 配合每次派发前的跨会话 `Ledger.unresolved_mutations(project_root, cell_id, request_id)` 硬检查，验证科研治理零降级。
-  * **Stage B**：独立评估 `pi-ai` 替换通用模型调用、`pi-coding-agent` 上下文压缩与多供应商收益，并与双栈打包/运行开销综合裁决是否正式切换。
+### 3. 单一纯 Python 轻量 Receptor 内核 + Cell 主轴 + Core 强约束（正式取消原 Track B 双栈内嵌）
+* **正式取消原 Python 内嵌 Node.js `pi-agent-core` 双栈探针（Track B）**：实证评审确认，Python 托管 Node.js 子进程的双向 NDJSON IPC 会引入三语言四跳调用链、Windows 孤儿进程清理与取消竞态风险，且 Stage A 仅替换约 200 行循环而无法获得 `pi-mcp`/`codemode`/`Skills` 生态收益。
+* **确立纯 Python 轻量 `Receptor` 为 Desktop 本地与远端唯一运行时**：
+  * 仅在 Python 侧收口合并 `research.py` 与 `delegation.py` 重复的模型循环（约 150 行共用实现），**保留现行 `BH Ledger`（7 张 SQLite WAL 表）** 与单一 Receptor HTTP/SSE + Core/Projects CLI 公开契约；
+  * **外部 Pi / Coding Agent 独立消费通道**：通过已验证的 `unified_http` Streamable HTTP MCP 对外开放 Core + Modules 能力，供外部 Pi、Claude Code、Codex 等客户端按需直连消费，不与 Desktop 内核互相绑架。
+* **Project 适配以 Cell 为第一公民（Cell-First）**：
+  * 导航与科学身份主轴锁定为 `Project → Cell → Core Request`；`Conversation / Run` 退居为选中 Cell 下的技术执行通道（可随时新建对话、换模型、换设备，不决定科学身份）。
+  * 进入 Cell 时由 `bh-project cell enter`（`ResearchIntent`、祖先意图、完整 `handoff_text`）与 `bioharness-host now` 重建权威上下文，不依赖整段聊天记录搬运。
+* **Core Prompt 注入与流程执行强约束**：
+  * **宿主钉死 `request_id`**：模型不直接调用 `science_begin` 或伪造外部 `request_id`，由宿主在 Cell 入口原子完成 `science_begin` → `link.intent` → `request.link`。
+  * **五连生命周期钩子与 Fail-Closed**：强制执行 Core `session-start`、`prompt`（用户原话修订裁决）、`post-tool`、`batch`（工具批次间节流单行 `kernel.anchor` 锚定防漂移）与 `stop`（检查 `must_not_stop`）；任一 Hook 失败触发 `HOOK_FAILED` 立即中止，绝不静默吞错。
+  * **防虚假完工闭环**：模型停止调工具时，宿主独立核查 `science_now`；若 `must_not_stop=true` 且非 `waiting_for_user` 则强制回灌权威状态继续推进，连续无状态进展则触发 R5-H `NO_PROGRESS` 诚实停机。
 
-### 4. 远控两档分层 + 职责不越界 + 显式跨机路径绑定
+### 4. 三层工具暴露策略 + Modules 无重启热插拔模块化
+* **三层工具暴露（拒绝把核心科研 Modules 一刀切藏进通用 `tool_search`）**：
+  1. **Layer 1 常驻直出层（Always Direct，约 10–12 个固定工具）**：Core 四件套（`science_now`/`plan`/`submit`/`deliver`）+ 高频认知检索原语（`memory_recall`、`knowledge_search`、`literature_search`/`literature_pubmed_search`）+ `ToolUniverse` 4 入口（`tooluniverse_find`/`describe`/`execute`/`read_skill`），避免模型偷懒跳过记忆、知识库与文献检索。
+  2. **Layer 2 按 Cell 声明热装配层（Cell-Scoped Modules）**：领域与重型 Modules（`workspace-hub`、`environment-hub`、`team-togospace`、`legion`、`statistics`、`protein-methods`、`document-parser`、`web-hub` 及写操作类 `memory_*`）按当前 Cell 的 `capability_refs`（`bh-project cell capabilities`）与 Core `[[resources]]` 清单在回合启动前按需装配。
+  3. **Layer 3 长尾科研工具与 Skills 层（3,200+）**：由 `bh-mod-bioharness-tooluniverse` 统一承载上游工具目录、Skills 与本地发布 Workflows 的发现、Schema 检视与经审核执行（发现权限与执行权限严格分离）。
+* **Modules 真正热插拔（Task C4）**：
+  * 区分**回合内冻结**（`PinnedHub` 锁死已启动回合的 `generation` 与工具摘要，确保科研溯源不变异）与**回合间热生效**。
+  * 为 `bh-hub` 增加代际平滑重载（Graceful Generation Reload）：检测 `state.json` `generation N → N+1`（或显式管理重载请求）后，旧代际进入 draining 等待在途调用完成，原子切换至新 `Snapshot`、拉起新增模块并优雅回收禁用模块，无需重启 `bh-hub` 进程；透传 `notifications/tools/list_changed` 刷新桌面能力目录；Receptor 按 Cell `capability_refs` 动态裁剪每回合暴露工具集。
+
+### 5. 远控两档分层 + 共享 Hub 叠加 + 显式跨机路径绑定
 * **Tier 0（纯 SSH 基础远控，远端零安装）**：
   * 设备目录、文件校验传输、原生 Slurm/Pueue 作业与调度归 `Workspace Hub`；
   * 普通脚本/受控命令执行**归 `Receptor Direct`（在 `direct.py` 增加 `ssh` 传输适配，复用 `Workspace Hub` W1 设备声明与 `allowed_roots`）**，不在 `Workspace Hub` 中新增通用 Shell；
   * 明确以远端 OS 账户与执行环境作为真实隔离边界，SSH 断连即走 `DirectOutcomeUnknown` 对账，不自研远端迷你守护进程。
 * **Tier 1（远端安装守护端/完整 BH 宿主，按需增强）**：通过已有 `AgentDock / NexusDock` 节点或远端完整 BH 宿主（`Receptor` Loopback HTTP/SSE + SSH 隧道），提供电脑关机后后台自治科研、远端权威 Project/Core（规避跨机 SQLite WAL 并发写）与课题组共享 Modules。
+* **混合共享能力槽位**：允许本机私有 Project/Core 同时挂载课题组远端只读/共享 `bh-hub` 或 `unified_http` MCP 端点（各自独立鉴权与降级），覆盖实验室共享知识库/文献库/环境库而课题私有的主力协作形态。
 * **混合模式路径绑定**：本机 Project 连接远端 Linux Hub/计算节点时，必须通过显式 `RemoteExecutionBinding` 关联「本机 Cell 权威目录 ↔ 远端节点及授权执行目录 ↔ SHA-256 证据回收路径」，严禁将 Windows/macOS 本地路径直接透传给远端 Linux Hub。
 
-### 5. 全线前置 P0 安全门禁 + 三线并行推进
+### 6. 全线前置 P0 安全门禁 + 两线并行推进（取消 Track B）
 * **全线前置 P0**：先在 `BioHarness-Modules` 修复 `NATIVE_OUTCOME_UNKNOWN` 被误记为 `SUCCEEDED` 的调用链（`workspace_hub/mcp.py` 对 `status == "unknown"` 返回 `is_error=True` 并保留 `structured_content`；`receptor/owners.py` 对未知结构回执做纵深防御并置位 `PinnedHub._unknown`），固化“通信状态 / 实际执行状态 / 科研状态”三层解耦与故障注入测试。
-* **三条并行研发线**：
-  1. **Desktop 线**（独立仓 `BioHarness-Desktop`）：Tauri v2 + `shared-ui` + Rust `desktop-bridge` + 本地/远端统一连接与断线对账；
-  2. **Pi Runtime 线**（`BioHarness-Modules` 隔离 worktree）：Stage A/B 隔离 Spike 与合同回归；
-  3. **BH 基础设施线**（各 Owner 仓隔离 worktree）：P0 安全修复、Core/Projects 原生跨平台、`Direct SSH`、`RemoteExecutionBinding`。
+* **两条并行研发线**（原 Track B 已正式取消，不再启动 `spike/pi-runner-20261218`）：
+  1. **Desktop 线（Track A）**（独立仓 `BioHarness-Desktop`）：Cargo Workspace（纯 Rust `crates/desktop-bridge` + 薄 Tauri v2 `src-tauri/`）+ `shared-ui` + Cell 主轴工作台 + 本地/远端统一连接与断线对账；
+  2. **BH 基础设施线（Track C）**（各 Owner 仓隔离 worktree）：P0 安全修复、`Core`/`Projects`/`shared/model-api`/`receptor` 原生跨平台（C1）、`Direct SSH`（C2）、`RemoteExecutionBinding`（C3）、`bh-hub` 无重启代际热重载与 Cell 能力裁剪（C4）。
 
 ## Alternatives Considered
 
@@ -75,14 +90,18 @@ BioHarness 只死守六项核心护城河：**Core 科学主线与状态、Proje
 * **缺点**：`pi-durable` 1.10.0 仍标明 Experimental 且无跨进程写入锁，无法直接覆盖 `api_requests`/`cell_activation`/`sources`/`unresolved_mutations` 治理表；同步重写已验收的稳定模块会阻断桌面端交付。
 * **结论**：**现阶段否决**，待未来稳定后再按五步原则重新评估。
 
+### 方案 D：Python `Receptor` 内嵌 Node.js `pi-agent-core` 子进程双向 NDJSON IPC（原 Track B 方案）
+* **缺点**：引入 Rust → Python → Node.js → Python → MCP 四跳嵌套与双栈安装包体积/冷启动成本，Windows 取消竞态与孤儿进程清理风险高，且 Stage A 仅替换约 200 行循环却无法使用 Pi 的 `pi-mcp`/`codemode`/`Skills` 生态；核心的 Cell 主轴与 Core 五钩子强约束仍需由 Python 承担。
+* **结论**：**正式否决并取消 Track B**。外部 Pi 客户端通过 `unified_http` MCP 独立消费 BH，不内嵌进 Desktop/Receptor。
+
 ## Consequences
 
 ### 正向收益
 * **产品上限打开**：同一个 `BioHarness-Desktop` 可覆盖个人离线/单机 API、个人电脑 + 纯 SSH 算力节点、个人电脑 + 远端完整 BH 后台托管三种主力场景。
-* **零阻塞并行**：守住单一公开契约后，Desktop 开发不必等待 Pi Spike 结论，Pi 选型也无需为了赶 Desktop 进度仓促替换生产 Receptor。
+* **零双栈包袱、专注科研护城河**：桌面端彻底免除随包分发 Node.js 22 运行时与跨进程 IPC 维护负担，研发精力集中于 Cell-First 工作台、Core 强约束、三层工具暴露与 Modules 真热插拔。
 * **安全基线抬升**：提前堵住 `NATIVE_OUTCOME_UNKNOWN` 误记漏洞，避免在引入新远控或新 Agent 内核时放大静默重复提交风险。
 
 ### 代价与必须管控的约束
 * **Spec 同步更新**：[`PRD-DESKTOP.md`](../specs/PRD-DESKTOP.md)、[`SPEC-desktop-bridge.md`](../specs/SPEC-desktop-bridge.md) 与 [`CAPABILITY-MAP.md`](../specs/CAPABILITY-MAP.md) 需在进入对应切片前补充 `Local` 跨平台解锁条件、`Direct SSH` 与 `RemoteExecutionBinding` 契约，不得边写代码边口头改需求。
-* **双栈打包成本实测**：若 Pi Spike 最终通过并引入 Node.js 22.19+ 子进程，必须在 Stage B 量化桌面安装包体积、冷启动时间、Windows/macOS 子进程回收与断电恢复成本，作为正式切换门槛。
+* **纯 Python 循环收口与热重载测试**：Receptor 内部需将 `research.py`/`delegation.py` 重复模型循环收敛为单一共用实现；Task C4 的 `bh-hub` 代际平滑重载必须通过“在途调用不中断 + 新回合命中新代际 + 失败回滚零泄漏”并发回归验证。
 * **原有 `ADR-001` 保留不删**：历史选型依据完整留档，本 ADR 仅修订其“无本机宿主 / Win-Mac 仅 SSH”约束并补充运行时与远控演进决策。

@@ -6,7 +6,7 @@ First-party cross-platform desktop scientific workbench (**Windows / macOS / Lin
 
 ## Status
 
-**Repository initialized (pre-D0 scaffold).** Architecture decisions, quality constraints, agent rules, and the three-track rollout plan are in place; code scaffolding starts in Task A1 (`D0`).
+**Repository initialized (pre-D0 scaffold).** Architecture decisions, quality constraints, agent rules, and the two-track rollout plan (`Track 0` P0 safety gate + `Track A: Desktop` + `Track C: BH Infrastructure`) are in place; code scaffolding starts in Task A1 (`D0`).
 
 ## Architecture Overview
 
@@ -16,7 +16,7 @@ See [`docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md`](docs/d
 * **Two-tier remote execution**:
   * **Tier 0 (Zero-install pure SSH)**: File transfer and native Slurm/Pueue jobs via `Workspace Hub`; bounded script runs via `Receptor Direct` SSH adapter.
   * **Tier 1 (Remote daemon / full BH host)**: Unattended background research after laptop shutdown, remote authoritative `Project`/`Core`, and shared lab `Modules` via `Receptor` loopback HTTP/SSE over SSH tunnel or `AgentDock/NexusDock` nodes.
-* **Single Runner contract & strict honesty**: Separates transport status, execution status, and scientific status; preserves `UNKNOWN`, `UNAVAILABLE (Gap ID)`, `damaged_records`, and SHA-256 evidence drift checks verbatim.
+* **Pure-Python lightweight `Receptor` single-stack & Cell-first Core strictness**: Anchors navigation and execution on `Project → Cell → Core Request` with Core's 5 lifecycle hooks, 3-tier tool exposure (`Always Direct` + Cell-scoped Modules + `ToolUniverse`), hot-pluggable `bh-hub` generation reload, and strict transport / execution / scientific status separation (`UNKNOWN`, `UNAVAILABLE (Gap ID)`, `damaged_records`, SHA-256 drift checks verbatim). External Pi clients consume `unified_http` MCP independently.
 
 ## Repository Layout
 
@@ -27,7 +27,7 @@ See [`docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md`](docs/d
 | [`scripts/sanitize-check.sh`](scripts/sanitize-check.sh) | Calibrated sanitization & secret gate (active at bootstrap) |
 | [`docs/decisions/`](docs/decisions/) | Architecture Decision Records ([`ADR-001`](docs/decisions/ADR-001-desktop-shell-selection.md), [`ADR-002`](docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md)) |
 | [`docs/specs/`](docs/specs/) | Desktop PRDs, capability map, and module-level technical specs ([`PRD-DESKTOP.md`](docs/specs/PRD-DESKTOP.md), [`SPEC-desktop-bridge.md`](docs/specs/SPEC-desktop-bridge.md), etc.) |
-| [`tasks/plan.md`](tasks/plan.md) | Three-track implementation plan, dependency graph, and risk register |
+| [`tasks/plan.md`](tasks/plan.md) | Two-track implementation plan (`Track 0` + `Track A` + `Track C`), dependency graph, and risk register |
 | [`tasks/todo.md`](tasks/todo.md) | Actionable sliced checklist with acceptance criteria and checkpoints |
 
 ## Planned Commands (Sanitization Active; Build Gates Wired in D0 Scaffold)
