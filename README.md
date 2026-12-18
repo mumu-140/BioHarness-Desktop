@@ -1,0 +1,45 @@
+# BioHarness-Desktop
+
+First-party cross-platform desktop scientific workbench (**Windows / macOS / Linux**) for BioHarness, built with **Tauri v2 (Rust native bridge) + React 18 / TypeScript + shared stateless `shared-ui`**.
+
+`BioHarness-Desktop` is independent from `BioHarness-Web` and consumes only the official public contracts of `BioHarness-Core`, `BioHarness-Projects`, and `BioHarness-Modules` (`Receptor`, `Hub`, `Manager`, `Workspace Hub`).
+
+## Status
+
+**Repository initialized (pre-D0 scaffold).** Architecture decisions, quality constraints, agent rules, and the three-track rollout plan are in place; code scaffolding starts in Task A1 (`D0`).
+
+## Architecture Overview
+
+See [`docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md`](docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md) for the full design rationale:
+
+* **Local-first standalone target**: Runs natively on personal machines once cross-platform `Core` / `Projects` / lightweight `Receptor` support lands (no mandatory WSL2 or Linux VM for general users).
+* **Two-tier remote execution**:
+  * **Tier 0 (Zero-install pure SSH)**: File transfer and native Slurm/Pueue jobs via `Workspace Hub`; bounded script runs via `Receptor Direct` SSH adapter.
+  * **Tier 1 (Remote daemon / full BH host)**: Unattended background research after laptop shutdown, remote authoritative `Project`/`Core`, and shared lab `Modules` via `Receptor` loopback HTTP/SSE over SSH tunnel or `AgentDock/NexusDock` nodes.
+* **Single Runner contract & strict honesty**: Separates transport status, execution status, and scientific status; preserves `UNKNOWN`, `UNAVAILABLE (Gap ID)`, `damaged_records`, and SHA-256 evidence drift checks verbatim.
+
+## Repository Layout
+
+| Path | Purpose |
+| :--- | :--- |
+| [`AGENTS.md`](AGENTS.md) / [`CLAUDE.md`](CLAUDE.md) | Agent operating rules, authority boundaries, and session handoff protocol |
+| [`CONSTRAINTS.md`](CONSTRAINTS.md) | Non-negotiable engineering, security, and scientific honesty gates |
+| [`docs/decisions/`](docs/decisions/) | Architecture Decision Records (`ADR-002` and subsequent ADRs) |
+| [`tasks/plan.md`](tasks/plan.md) | Three-track implementation plan, dependency graph, and risk register |
+| [`tasks/todo.md`](tasks/todo.md) | Actionable sliced checklist with acceptance criteria and checkpoints |
+
+## Planned Commands (Wired in D0 Scaffold)
+
+| Command | Description |
+| :--- | :--- |
+| `pnpm typecheck` | TypeScript strict type check (`tsc --noEmit`) |
+| `pnpm lint` | Frontend linter |
+| `pnpm test --coverage` | Frontend & contract unit tests with coverage |
+| `pnpm check:boundaries` | Static audit ensuring `shared-ui` has zero transport/Tauri/Web coupling |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Rust `desktop-bridge` lint gate |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | Rust `desktop-bridge` unit tests |
+| `pnpm test:contracts` | Linux Docker `sshd` loopback integration & fault-injection suite |
+
+## Contributing
+
+Read [`AGENTS.md`](AGENTS.md) and [`CONSTRAINTS.md`](CONSTRAINTS.md) before opening a pull request. Never commit credentials, private paths, internal hostnames, or weakened quality gates.
