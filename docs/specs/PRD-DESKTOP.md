@@ -3,8 +3,8 @@
 | 文档属性 | 说明 |
 |---|---|
 | **产品名称** | BioHarness-Desktop（跨平台桌面科研工作台） |
-| **文档版本** | v2.0（详细规格版，拆分自双端总纲） |
-| **架构基准** | [`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md)（后端零重构 + Tauri v2 Rust 原生桥薄壳 + 双端共享无状态科研展示组件 `shared-ui`） |
+| **文档版本** | v2.1（按 ADR-002 补齐本地优先演进、两档远控、三层状态诚实与混合路径绑定约束） |
+| **架构基准** | [`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md) ｜ [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md)（纯 Python 轻量 Receptor 单栈 + Tauri v2 Rust 原生桥 + 双端共享无状态科研展示组件 `shared-ui`） |
 | **目标平台** | Windows 10/11 (x64/arm64)、macOS 13+ (Apple Silicon/Intel)、Linux (x64/arm64) |
 | **协作方式** | GitHub 开源/协同开发；外部开发者通过本地隔离沙箱与 Docker `sshd` 环回容器完成全部开发与测试，无需访问任何内部环境 |
 | **关联文档** | 总纲与权责红线：[`PRD.md`](PRD.md) ｜ 能力拆分：[`CAPABILITY-MAP.md`](CAPABILITY-MAP.md) ｜ Web 端 PRD：`PRD-WEB.md`（独立 Web 端规格，非本仓范围） |
@@ -23,7 +23,12 @@
 4. **右侧检查器常驻当前 Cell 的科研意图、最新 Handoff 交接、Core 实时状态与告警**；
 5. **所有写操作都受 Rust 安全桥保护**：断网/SSH 中断不会静默重试或污染科研数据，而是锁定写入口并弹出对账窗，核实后再解锁；明文 Token 永远留在远端宿主的 `0600` 文件中，永不进入桌面客户端。
 
-> **核心边界重申**：桌面端**不内嵌、不重构**任何 Python 科研后端，**不依赖** `BioHarness-Web` 或其 FastAPI BFF，**不自建**模型调用循环、科学状态机或第二聊天账本。
+> **核心边界重申**：桌面端**不依赖** `BioHarness-Web` 或其 FastAPI BFF，**不自建**第二模型调用循环、第二科学状态机或第二聊天账本。
+>
+> **ADR-002 修订说明（2026-12-18）**：依据 [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md)，桌面端演进为**本地优先独立运行 + 两档按需远控**——
+> 1. **本机独立运行（D3 解锁）**：待 `Core + Projects + shared/model-api + 轻量 Receptor` 完成原生跨平台改造（Track C1）后，Windows / macOS 解锁 `transportMode = "local"`，不再将 WSL2 / Linux VM 设为普通用户必选依赖；C1 验收前 Windows / macOS 仍保持 fail-closed 拒绝（`LOCAL_HOST_UNSUPPORTED_PLATFORM`）。
+> 2. **两档远控 + 混合绑定**：Tier 0 零安装纯 SSH（文件/Slurm/Pueue 归 `Workspace Hub`，有界脚本执行归 `Receptor Direct SSH`）与 Tier 1 远端守护/完整 BH 宿主并存；本机课题挂载远端 Linux 计算/Hub 时须经显式 `RemoteExecutionBinding` 并对回传证据执行 SHA-256 校验（详见 [`SPEC-owner-contracts.md §5.5`](SPEC-owner-contracts.md) 与 [`SPEC-desktop-bridge.md §4.4`](SPEC-desktop-bridge.md)）。
+> 3. **三层状态诚实**：严格分离通信状态、实际执行状态（`NATIVE_OUTCOME_UNKNOWN` / `DIRECT_OUTCOME_UNKNOWN` 均须锁写对账，绝不显示为 `SUCCEEDED`）与 Core 科学状态。
 
 ---
 

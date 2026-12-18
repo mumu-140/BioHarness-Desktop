@@ -3,11 +3,11 @@
 | 文档属性 | 说明 |
 |---|---|
 | **模块 ID** | `desktop-bridge`（对应 [`CAPABILITY-MAP.md`](CAPABILITY-MAP.md) 阶段 B Desktop 支线） |
-| **文档版本** | v1.0 |
+| **文档版本** | v1.1（按 ADR-002 增补本机跨平台解锁条件、`NATIVE_OUTCOME_UNKNOWN`、`Direct SSH` 与 `RemoteExecutionBinding` 桥接契约） |
 | **当前状态** | Draft（Phase 1 模块级技术规格，待评审签核） |
 | **上游依赖** | `@bioharness/owner-contracts`（[`SPEC-owner-contracts.md`](SPEC-owner-contracts.md)） |
 | **消费方** | `desktop-ui`（Tauri v2 前端装配层）、`client-verification`（合约与安全门禁测试） |
-| **架构依据** | [`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md)（后端零重构 + Tauri v2 Rust 原生桥薄壳 + 零 Web BFF 依赖） |
+| **架构依据** | [`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md) ｜ [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md)（纯 Python 轻量 Receptor 单栈 + Tauri v2 Rust 原生桥 + 本地优先独立运行 + 两档远控） |
 | **关联文档** | 桌面端 PRD：[`PRD-DESKTOP.md`](PRD-DESKTOP.md) ｜ 本地沙箱：[`SPEC-local-sandbox.md`](SPEC-local-sandbox.md) ｜ 桌面 UI 规格：[`SPEC-desktop-ui.md`](SPEC-desktop-ui.md) |
 
 ---
@@ -123,7 +123,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum TransportMode {
     Ssh,
-    Local, // 仅限 Linux 桌面启用；Windows / macOS 反序列化时拒绝
+    /// Linux 原生可用；Windows / macOS 在 C1 原生跨平台改造验收解锁前保持 fail-closed 拒绝
+    /// （返回 LOCAL_HOST_UNSUPPORTED_PLATFORM），见 ADR-002 §1
+    Local,
 }
 
 /// 严格白名单连接档案：serde(deny_unknown_fields) 防止用户误粘贴 api_key/token/password 字段
@@ -218,6 +220,40 @@ pub struct PendingReconciliationRecord {
     4. 仅当收到合法 `RunStartResult` 且成功更新 `pointer` 指针后，删除 `PendingReconciliationRecord`；
     5. 任意传输中断、超时、非零退出或 JSON 解析错误均保留该锁；仅允许用户核实远端 `ledger_get` 后调用 `reconcile_ack(profile_id, expected_key)` 且精确匹配 `expected_key == pending.key` 才解除锁定。
 
+### 4.4 ADR-002 扩展边界：三层状态投影、`Direct SSH` 与 `RemoteExecutionBinding`
+
+依据 [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md) 与 `SPEC-owner-contracts.md §5.5`，Rust `desktop-bridge` 额外承担三项 fail-closed 校验与结构映射职责（**不自建远端守护进程，也不绕过 Receptor/Workspace Hub 权威**）：
+
+```rust
+/// 混合模式：本机权威 Cell 与远端 Linux 授权执行目录的显式绑定（deny_unknown_fields）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteExecutionBinding {
+    pub schema_version: u8, // 必须为 1
+    pub binding_id: String, // Canonical UUID
+    pub project_id: String,
+    pub cell_id: String,
+    /// 本机权威 Cell 目录（仅在本机生效，严禁原样转发至远端 Linux Hub）
+    pub local_cell_workdir: String,
+    /// 对应 Workspace Hub W1 device_id 或远端授权连接档案 ID
+    pub remote_device_id: String,
+    /// 远端 Linux POSIX 绝对路径（以 "/" 开头、无 ".."、无控制字符）
+    pub remote_execution_root: String,
+    /// 远端产物回收落点（相对 local_cell_workdir，禁止绝对路径或 ".." 逃逸）
+    pub local_evidence_subdir: String,
+    /// 必须为 true：回收产物未经 SHA-256 核验不得锚定至本机 Cell 证据记录
+    pub require_sha256_verification: bool,
+}
+```
+
+1. **`NATIVE_OUTCOME_UNKNOWN` 与 `DIRECT_OUTCOME_UNKNOWN` 映射**：
+   * 解析 Receptor `ledger_get` / SSE `tool.result` 或错误载荷时，若发现 `code == "NATIVE_OUTCOME_UNKNOWN"`、`code == "DIRECT_OUTCOME_UNKNOWN"` 或 `status == "unknown"`，**无论底层 MCP/SSH 传输是否返回 HTTP 200**，bridge 均映射为 `BridgeError::ReconcileRequired`（`requires_reconciliation: true, retryable: false`），并经 `bh://reconcile-state-changed` 通知前端锁定同范围后续写入口，直至用户按 `safe_next_action` 核对真实状态。
+2. **Tier 0 `Direct SSH` 边界**：
+   * 普通脚本与受控命令执行由 `Receptor Direct`（`receptor/direct.py` 新增 `ssh` 传输适配）统一承载，复用 `Workspace Hub` W1 设备声明与 `allowed_roots`；`desktop-bridge` **绝不**向前端暴露任意 SSH Shell 透传命令，也不在 `Workspace Hub` 中新增通用 Shell。
+3. **混合模式路径防泄露（Fail-Closed）**：
+   * 当 `transport_mode == TransportMode::Local` 且本机为非 POSIX 平台（或目标为远端 Linux Hub/计算节点）时，若请求缺少已校验的 `RemoteExecutionBinding`，或检测到 Windows 盘符/反斜杠路径试图写入远端 `bioharness/execution.canonical_path`，bridge 直接返回 `HYBRID_PATH_UNBOUND` / `NON_POSIX_EXECUTION_PATH` 拒绝派发。
+   * 通过 `binding_verify_evidence` 拉回远端证据时，强制对远端摘要与本机落盘文件执行双端 SHA-256 核验，不一致即返回 `EVIDENCE_CONTENT_DRIFT`。
+
 ---
 
 ## 5. 全量 Tauri IPC 命令与事件契约（`src/lib.rs`）
@@ -246,6 +282,7 @@ pub struct PendingReconciliationRecord {
 | | `ledger_get` | `bh-receptor client ledger` | 只读拉取权威历史事件 |
 | | `source_read` / `evidence_preview` | `bh-receptor client source` / 有界校验读 | 锚点与 SHA-256 校验，直接哈希上限 64 MiB |
 | **对账与指针** | `pointer_get` / `reconcile_get` / `reconcile_ack` | AppData 受控存储 | 仅读写不透明 `conversation_id` 指针与安全锁 |
+| **混合绑定（ADR-002）** | `binding_list` / `binding_save` / `binding_delete` / `binding_verify_evidence` | AppData 受控存储 + 远端 SHA-256 核验 | 显式维护 `RemoteExecutionBinding`；拒绝非 POSIX 远端路径与未校验产物回写（D3 / C3 启用） |
 | **运维管理** | `ops_config_exec` / `ops_mod_exec` | `bh config` / `bh store` / `bh-mod` | 单次直调无重试；密钥走 `zeroize stdin`；异常退出报 `MANAGER_OUTCOME_UNKNOWN` 并重读状态 |
 
 ### 5.2 Tauri 后端向前端推送事件（Tauri Events）
@@ -266,8 +303,9 @@ pub struct PendingReconciliationRecord {
 *   `ValidationError` / `InvalidProfile` → `retryable: false`, `requires_reconciliation: false`；
 *   `NotFound` / `ScopeMismatch`（如 `REQUEST_NOT_IN_PROJECT`）→ `retryable: false`；
 *   `IntegrityError`（`DamagedRecord`、`EVIDENCE_CONTENT_DRIFT`）→ 透出双哈希对比，禁止降级；
-*   `ReconcileRequired`（`UnknownOperation`、`MANAGER_OUTCOME_UNKNOWN`、写前锁阻塞）→ `requires_reconciliation: true`；
-*   `SecurityViolation`（凭据反射、非法路径、未知档案字段）→ 立即扣留并脱敏告警。
+*   `ReconcileRequired`（`UnknownOperation`、`MANAGER_OUTCOME_UNKNOWN`、`NATIVE_OUTCOME_UNKNOWN`、`DIRECT_OUTCOME_UNKNOWN`、写前锁阻塞）→ `requires_reconciliation: true`；
+*   `Unavailable`（`HUB_UNCONFIGURED`、`LOCAL_HOST_UNSUPPORTED_PLATFORM`）→ 明确降级提示，绝不伪造已就绪；
+*   `SecurityViolation`（凭据反射、非法路径、未知档案字段、`HYBRID_PATH_UNBOUND` 越权透传）→ 立即扣留并脱敏告警。
 
 ### 6.2 必过自动化测试清单
 
@@ -275,6 +313,8 @@ pub struct PendingReconciliationRecord {
    * 非白名单程序名、路径含 `..`、非回环 `receptor_url`、SSH Host 含 `;` 或 `-o`、连接档案夹带 `token` 字段 → 100% 拒绝；
    * 含单引号、换行、`$()`、反引号的参数经 `quote_posix_arg` 转义后在真实 POSIX Shell 中还原为逐字节相等的原字符串；
    * 写前安全日志模拟进程崩溃后，跨课题的新 `run_start` 被拒绝，且传入错误 `expected_key` 时 `reconcile_ack` 拒绝解锁；
+   * `NATIVE_OUTCOME_UNKNOWN` 与 `DIRECT_OUTCOME_UNKNOWN` 故障注入测试：即使模拟响应传输成功且 `is_error=false`，bridge 仍映射为 `ReconcileRequired` 并触发写锁；
+   * `RemoteExecutionBinding` 负向测试：缺少绑定或包含非 POSIX 本机路径/相对逃逸 `local_evidence_subdir` 时 100% fail-closed 拒绝；
    * 跨语言测试向量校验：`src-tauri` 计算的 `uuid5 op_id` 与 `content_sha256` 与 `packages/owner-contracts/tests/vectors.json` 100% 匹配。
 2. **Docker `sshd` 沙箱集成测试（`cargo test --features sandbox-e2e`）**：
    * 对接 `SPEC-local-sandbox.md` 的 `127.0.0.1:2222` 容器，实测 `study-alpha-multicell` 发现与 `enter`、`study-beta-damaged` 损坏告警与 Drift、`study-gamma-reroot-candidate` `ContainsProject` + `force` 提升、`study-delta-empty-core` `G64` 拦截、以及 `sim-slow-stream` + `sse-eof` 故障下的 `Last-Event-ID` 断点续传与 `kill-manager` 下的 `MANAGER_OUTCOME_UNKNOWN`。

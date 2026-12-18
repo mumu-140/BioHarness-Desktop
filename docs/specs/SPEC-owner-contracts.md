@@ -3,11 +3,11 @@
 | 文档属性 | 说明 |
 |---|---|
 | **模块 ID** | `owner-contracts`（对应 [`CAPABILITY-MAP.md`](CAPABILITY-MAP.md) 阶段 A 公共基线） |
-| **文档版本** | v1.0 |
+| **文档版本** | v1.1（按 ADR-002 增补执行不确定态、Direct SSH 与混合路径绑定契约） |
 | **当前状态** | Draft（Phase 1 模块级技术规格，待评审签核） |
 | **消费方** | `shared-ui`、`local-sandbox`、`web-bff`、`web-ui`、`desktop-bridge`、`desktop-ui`、`client-verification` |
-| **上游契约来源** | `BioHarness-Projects`、`BioHarness-Core`、`BioHarness-Modules`（`Hub` / `Manager` / `Receptor`） |
-| **关联文档** | 总纲：[`PRD.md`](PRD.md) ｜ 桌面端 PRD：[`PRD-DESKTOP.md`](PRD-DESKTOP.md) ｜ Web 端 PRD：`PRD-WEB.md`（独立 Web 端规格，非本仓范围） ｜ 架构裁定：[`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md) |
+| **上游契约来源** | `BioHarness-Projects`、`BioHarness-Core`、`BioHarness-Modules`（`Hub` / `Manager` / `Receptor` / `Workspace Hub`） |
+| **关联文档** | 总纲：[`PRD.md`](PRD.md) ｜ 桌面端 PRD：[`PRD-DESKTOP.md`](PRD-DESKTOP.md) ｜ Web 端 PRD：`PRD-WEB.md`（独立 Web 端规格，非本仓范围） ｜ 架构裁定：[`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md) ｜ [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md) |
 
 ---
 
@@ -806,6 +806,134 @@ export type ReceptorEventPayload =
   | { type: "error"; data: { code: string; message: string; owner?: OwnerName | string } };
 ```
 
+### 5.5 ADR-002 增补契约：执行不确定态、Direct SSH 与混合模式远端路径绑定（`src/execution.ts`）
+
+依据 [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md)，本节补充三类跨端强约束契约，用于闭合原生作业未决态误记漏洞、规范 Tier 0 纯 SSH 受控执行边界，并解决本机 Project 挂载远端 Linux Hub/计算节点时的跨平台路径语义冲突。
+
+#### 5.5.1 三层状态解耦与 `NATIVE_OUTCOME_UNKNOWN` 契约
+
+客户端与宿主必须严格区分三层独立状态，**严禁将 MCP/SSH 通信成功等同于原生作业成功或科研结论成立**：
+
+```typescript
+/** 三层状态投影模型（ADR-002 §6 / Track 0 P0 强制约束） */
+export interface ThreeLayerExecutionStatus {
+  /** 1. 通信层：MCP / HTTP / SSH 传输通道是否成功收到响应 */
+  transport_status: "RETURNED" | "TIMEOUT" | "DISCONNECTED" | "PROTOCOL_ERROR";
+  /** 2. 实际执行层：受控原生操作在目标宿主的确定性结果 */
+  execution_status:
+    | "SUCCEEDED"
+    | "FAILED"
+    | "REFUSED"
+    | "NATIVE_OUTCOME_UNKNOWN"
+    | "DIRECT_OUTCOME_UNKNOWN"
+    | "UNKNOWN";
+  /** 3. 科研层：仅由 BioHarness-Core 权威裁定，技术成功绝不推导出 DELIVERED */
+  scientific_status: "OPEN" | "DELIVERED" | "PARTIAL" | "UNKNOWN";
+}
+
+/** Workspace Hub 捕获 JobOutcomeUnknown 后返回的结构化未决载荷 */
+export interface NativeOutcomeUnknownPayload {
+  schema: "workspace-hub.agent-operation.v1";
+  status: "unknown";
+  code: "NATIVE_OUTCOME_UNKNOWN";
+  tool: "workspace_job_submit" | "workspace_schedule_submit" | string;
+  operation_id: string | null;
+  policy_revision: string;
+  /** 明确引导通过只读状态接口核对远端真实状态，严禁自动重提交 */
+  safe_next_action: "workspace_job_status" | "workspace_schedule_status" | "verify_native_state";
+  automatically_retried: false;
+}
+```
+
+*   **模块侧强制约束（`workspace_hub/mcp.py`）**：当 `agent_ops.execute(...)` 返回 `status === "unknown"` 或 `code === "NATIVE_OUTCOME_UNKNOWN"` 时，MCP `CallToolResult` **必须设置 `is_error = true`**，同时完整保留 `structured_content`（即上述 `NativeOutcomeUnknownPayload`），确保模型与 UI 仍可读取 `operation_id` 与 `safe_next_action`。
+*   **Receptor 侧纵深防御（`receptor/owners.py`）**：即便上游模块遗漏 `is_error = true`，只要 `structured_content` 或文本 JSON 载荷包含 `status === "unknown"` 或 `code === "NATIVE_OUTCOME_UNKNOWN"`，`PinnedHub.call()` 与 `module_result_state()` **必须**将其分类为 `UNKNOWN`、置位 `PinnedHub._unknown = true` 并抛出 `HubOutcomeUnknown`，使 `Ledger` 落盘 `UNKNOWN` 并通过跨会话 `unresolved_mutations(project_root, cell_id, request_id)` 阻断后续存在依赖关系的写操作，直至人工/只读对账完成。
+
+#### 5.5.2 Tier 0 远控：Receptor Direct 纯 SSH 受控执行契约
+
+依据 `ADR-002 §5` 与 Modules 开发手册职责分工：**设备目录、文件校验传输与原生 Slurm/Pueue 作业归 `Workspace Hub`；普通脚本与受控命令执行归 `Receptor Direct`（`receptor/direct.py` 新增 `ssh` 传输适配）**，严禁在 `Workspace Hub` 中新增通用 Shell。
+
+```typescript
+export type DirectTransportKind = "nexus" | "agentdock_local" | "ssh";
+
+/** Direct SSH 受控执行请求（复用 Workspace Hub W1 设备声明与 allowed_roots） */
+export interface DirectSshExecutionRequest {
+  operation_id: CanonicalUuid;
+  transport: "ssh";
+  /** 必须在已校验 W1 nodes.toml 中声明且 kind === "ssh" */
+  device_id: string;
+  /** 远端 POSIX 绝对工作目录，必须位于该设备 allowed_roots 内 */
+  remote_workdir: string;
+  /** 有界前台/短时脚本绝对路径（位于 remote_workdir 内）及其派发前 SHA-256 */
+  script_path: string;
+  script_sha256: Sha256Hex;
+}
+
+/** Direct SSH 执行回执或断连未决态 */
+export interface DirectSshExecutionResult {
+  operation_id: CanonicalUuid;
+  device_id: string;
+  transport: "ssh";
+  state: "SUCCEEDED" | "FAILED" | "REFUSED" | "DIRECT_OUTCOME_UNKNOWN";
+  exit_code: number | null;
+  /** 仅在明确未派发时为 false；SSH 断连/超时一律记为 true（可能已执行，禁止静默重放） */
+  may_have_executed: boolean;
+  safe_next_action?: "inspect_remote_state" | "reconcile_required";
+}
+```
+
+*   **无守护进程定位与命令约束**：`Direct SSH` 仅面向**有界前台/短时脚本执行**，使用固定 OpenSSH `argv`（`ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -- <ssh_host>`），不自研远端迷你守护进程；长时后台计算或断网关机续跑统一走 `Workspace Hub` W3 原生队列（`Slurm` / `Pueue`）或 Tier 1 远端完整 BH 宿主。
+*   **写前落盘与隔离声明**：派发前必须落盘不可变意图标记；任意 SSH 断连或回执丢失一律进入 `DIRECT_OUTCOME_UNKNOWN` 并触发跨会话写阻断对账。工作目录校验仅作显式范围声明，**真实文件系统与进程隔离边界由远端操作系统账户权限及执行环境决定**。
+
+#### 5.5.3 混合模式跨机路径绑定契约（`RemoteExecutionBinding`）与共享 Hub 槽位
+
+当本机权威 `Project / Cell`（如 Windows 或 macOS 本地目录）调用远端 Linux 计算节点、远端 `Workspace Hub` 或远端共享 `bh-hub` 时，**严禁将本机非 POSIX 路径或本机绝对路径原样作为远端 `bioharness/execution.canonical_path` 透传**，必须经显式 `RemoteExecutionBinding` 建立双向锚定与 SHA-256 证据回收：
+
+```typescript
+/** 混合模式：本机权威 Cell 与远端 Linux 授权执行目录的显式绑定 */
+export interface RemoteExecutionBinding {
+  schema_version: 1;
+  binding_id: CanonicalUuid;
+  project_id: OpaqueId;
+  cell_id: OpaqueId;
+  /** 本机权威 Cell 目录（仅在本机消费，严禁原样转发给远端 Linux Hub） */
+  local_cell_workdir: string;
+  /** 远端目标节点标识（对应 W1 device_id 或远端授权连接档案 ID） */
+  remote_device_id: string;
+  /** 远端 Linux POSIX 绝对执行目录（以 "/" 开头、无 ".."、位于目标节点 allowed_roots 内） */
+  remote_execution_root: string;
+  /** 远端产出物拉回本机后的落点子目录（相对 local_cell_workdir，禁止逃逸） */
+  local_evidence_subdir: string;
+  /** 强制启用 SHA-256 逐文件核验，未通过校验的产物不得写入 Core 证据引用 */
+  require_sha256_verification: true;
+  created_at: IsoTimestamp;
+}
+
+/** 远端产物回收至本机 Cell 后的校验回执 */
+export interface RemoteEvidencePullReceipt {
+  binding_id: CanonicalUuid;
+  remote_canonical_path: string;
+  remote_sha256: Sha256Hex;
+  local_relative_path: string;
+  local_sha256: Sha256Hex;
+  bytes: number;
+  verified: boolean;
+  pulled_at: IsoTimestamp;
+}
+
+/** 混合共享能力槽位（ADR-002 §5：本机私有课题按需挂载远端共享只读 Hub/MCP） */
+export interface SharedHubOverlayBinding {
+  overlay_id: CanonicalUuid;
+  label: string;
+  endpoint_kind: "bh_hub_ssh" | "unified_http_mcp";
+  /** 共享槽位默认只读，不自动授予私有课题写权限或扩大本地执行范围 */
+  access_mode: "read_only" | "scoped_explicit";
+  /** 独立鉴权引用（如远端 0600 Token 文件路径引用），绝非明文凭据 */
+  credential_ref: string;
+  /** 远端共享槽位故障时独立降级，不得阻断本机私有 Project/Core 运行 */
+  independent_degradation: true;
+}
+```
+
 ---
 
 ## 6. 证据三元完整性与有界预览契约（`src/evidence.ts`）
@@ -925,6 +1053,10 @@ export interface OwnerErrorDetail {
 | `RUN_ACTIVE` | `bioharness-receptor` | `409` | `Conflict` | 提示当前会话已有运行中回合，引导使用 `continue` 或 `interrupt` |
 | `BINARY_PREVIEW_NOT_SUPPORTED` | `web` / `desktop-bridge` | `415` | `UnsupportedMedia` | 提示二进制文件不支持文本预览，引导使用对应多模态查看器 |
 | `EVIDENCE_CONTENT_DRIFT` | `web` / `desktop-bridge` | `409` | `IntegrityError` | 现行文件哈希已偏离提交记录，展开原/现 SHA-256 对比告警 |
+| `NATIVE_OUTCOME_UNKNOWN` | `workspace-hub` / `bioharness-receptor` | `502` | `ReconcileRequired` | 远端原生作业（Slurm/Pueue 等）已派发但回执丢失；强制 `is_error=true`、置位 `PinnedHub._unknown` 并阻断依赖写操作，引导只读查询 `safe_next_action` 对账，严禁自动重提 |
+| `DIRECT_OUTCOME_UNKNOWN` | `bioharness-receptor` | `502` | `ReconcileRequired` | `Direct SSH` / `Direct` 脚本派发后断连或回执未知；锁定依赖写操作并提示核对远端实际状态，绝不静默重放 |
+| `HYBRID_PATH_UNBOUND` / `NON_POSIX_EXECUTION_PATH` | `desktop-bridge` / `bioharness-receptor` | `422` | `ValidationError` | 拦截未绑定 `RemoteExecutionBinding` 或将本机非 POSIX 路径透传给远端 Linux Hub 的调用（fail-closed） |
+| `LOCAL_HOST_UNSUPPORTED_PLATFORM` | `desktop-bridge` | — | `Unavailable` | C1 原生跨平台改造验收前，Windows/macOS 拒绝启用 `TransportMode::Local` 并提示连接远端宿主 |
 
 ---
 
@@ -934,7 +1066,9 @@ export interface OwnerErrorDetail {
     *   自动化静态检查扫描 `packages/owner-contracts/src/`，确保零 `fetch`、`XMLHttpRequest`、`WebSocket`、`@tauri-apps/*`、`react`、`react-dom`、`fs`、`child_process` 导入；验证生成的 `schemas/*.schema.json` 与 TypeScript 类型 100% 同步。
 2.  **跨语言确定性 `uuid5` 与 `content_sha256` 向量对齐**：
     *   `tests/vectors.json` 提供至少 10 组标准输入（含中文科研问题、特殊标点、嵌套键序不同的 JSON 对象），要求 TypeScript（`owner-contracts`）、Python（`bioharness_web.bff.common`）与 Rust（`desktop-bridge`）计算出的 `op_id` 与 `content_sha256` 逐字符一致。
-3.  **SSE 投影与状态边界单元测试**：
-    *   覆盖乱序/重复 `seq` 丢弃、`model.delta` 后接 `assistant.message` 去重覆盖、`run.ended` 携带 `request_open: null` 时强制投影为 `"UNKNOWN"`、以及流提前 EOF 未收到 `run.ended` 时触发断线可续传态（绝不误判为成功）。
+3.  **SSE 投影、三层状态与混合路径边界单元测试**：
+    *   覆盖乱序/重复 `seq` 丢弃、`model.delta` 后接 `assistant.message` 去重覆盖、`run.ended` 携带 `request_open: null` 时强制投影为 `"UNKNOWN"`、以及流提前 EOF 未收到 `run.ended` 时触发断线可续传态（绝不误判为成功）；
+    *   覆盖 `NATIVE_OUTCOME_UNKNOWN` 与 `DIRECT_OUTCOME_UNKNOWN` 故障注入（包括模拟上游漏设 `is_error=true` 的纵深防御），断言结果绝不投影为 `SUCCEEDED` 且 `requires_reconciliation === true`；
+    *   覆盖 `RemoteExecutionBinding` 负向向量：Windows 路径或含 `..` 路径直接透传给远端 Linux Hub 必须 fail-closed 返回 `NON_POSIX_EXECUTION_PATH` / `HYBRID_PATH_UNBOUND`。
 4.  **去敏感化门禁**：
     *   CI 正则扫描全包源码、Schema 与测试向量，确保零真实服务器标识、用户名、绝对宿主机路径或凭据残留。

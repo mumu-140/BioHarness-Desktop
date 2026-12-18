@@ -5,7 +5,7 @@
 | **文档版本** | v2.0（精简总纲版；双端详细需求已拆分至独立文档） |
 | **适用范围** | `BioHarness-Desktop` 与 `BioHarness-Web` 共同遵循的领域模型、架构红线、上游公开契约、验收体系与跨仓缺口清单 |
 | **详细需求入口** | **桌面端详细 PRD**：[`PRD-DESKTOP.md`](PRD-DESKTOP.md)（已细化至逐屏交互与 IPC 契约）<br>**Web 端详细 PRD**：`PRD-WEB.md`（独立 Web 端规格，非本仓范围）（已独立拆分，待按桌面版粒度细化） |
-| **配套文档** | [`CAPABILITY-MAP.md`](CAPABILITY-MAP.md) ｜ [`ADR-001-desktop-shell-selection.md`](../decisions/ADR-001-desktop-shell-selection.md) ｜ [`README.md`](../../README.md) |
+| **配套文档** | [`CAPABILITY-MAP.md`](CAPABILITY-MAP.md) ｜ [`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md) ｜ [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md) ｜ [`README.md`](../../README.md) |
 
 ---
 

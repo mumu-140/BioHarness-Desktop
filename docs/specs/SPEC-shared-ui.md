@@ -7,7 +7,7 @@
 | **当前状态** | Draft（Phase 1 模块级技术规格，待评审签核） |
 | **上游依赖** | `@bioharness/owner-contracts`（[`SPEC-owner-contracts.md`](SPEC-owner-contracts.md)） |
 | **消费方** | `web-ui`（`BioHarness-Web` 浏览器应用壳）、`desktop-ui`（`BioHarness-Desktop` Tauri v2 桌面壳）、`client-verification`（视觉与无障碍回归套件） |
-| **关联文档** | 总纲：[`PRD.md`](PRD.md) ｜ 架构裁定：[`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md) ｜ Web 端 PRD：`PRD-WEB.md`（独立 Web 端规格，非本仓范围） ｜ 桌面端 PRD：[`PRD-DESKTOP.md`](PRD-DESKTOP.md) |
+| **关联文档** | 总纲：[`PRD.md`](PRD.md) ｜ 架构裁定：[`ADR-001`](../decisions/ADR-001-desktop-shell-selection.md) ｜ [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md) ｜ Web 端 PRD：`PRD-WEB.md`（独立 Web 端规格，非本仓范围） ｜ 桌面端 PRD：[`PRD-DESKTOP.md`](PRD-DESKTOP.md) |
 
 ---
 
