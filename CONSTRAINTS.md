@@ -23,13 +23,13 @@ Last reviewed: 2026-12-18 by BioHarness maintainers (initialized via `constraint
 
 | Dimension | Rule | Checked by | Runs at | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Sanitization & Secrets** | Zero secrets, private SSH keys, or RFC1918 IPs in tracked files | `git grep -nE '(192\.168\.[0-9]+\.[0-9]+\|BEGIN (RSA\|OPENSSH\|EC) PRIVATE KEY\|sk-[A-Za-z0-9]{20,})' -- . ':!CONSTRAINTS.md'` (plus `gitleaks dir . --redact --no-banner` once installed) | every edit, CI | Active at bootstrap |
+| **Sanitization & Secrets** | Zero secrets, private SSH keys, RFC1918 IPs, or private host paths in tracked/unignored files | `./scripts/sanitize-check.sh` (plus `gitleaks dir . --redact --no-banner` once installed) | every edit, CI | Active at bootstrap (calibrated) |
 | **Floor Guard** | Zero new suppressions, stubs, or skipped tests in diff | Diff check script (`scripts/floor-guard.sh` derived from `constraint-driven-development`) | task end, CI | Activate in D0 scaffold |
 | **TypeScript Types** | Zero type errors | `pnpm typecheck` (`tsc --noEmit`) | every edit, CI | Activate in D0 scaffold |
-| **Rust Safety & Lint** | Zero compiler or Clippy warnings; zero `unsafe` in `desktop-bridge` | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | every edit, CI | Activate in D0 scaffold |
+| **Rust Safety & Lint** | Zero compiler or Clippy warnings; zero `unsafe` in `crates/desktop-bridge` and `src-tauri` | `cargo clippy -p desktop-bridge --all-targets -- -D warnings` (headless Linux) and `cargo clippy --workspace --all-targets -- -D warnings` (full Tauri CI) | every edit, CI | Activate in D0 scaffold |
 | **Frontend Lint** | Zero lint errors | `pnpm lint` | every edit, CI | Activate in D0 scaffold |
 | **Architecture Boundaries** | `shared-ui` has zero `@tauri-apps/*`, `fetch`, or `BioHarness-Web` imports | `pnpm check:boundaries` (AST / dependency-cruiser check) | task end, CI | Activate in D0 scaffold |
-| **Coverage (Changed Lines)** | Changed source lines >= 80% covered (TS & Rust bridge unit tests) | `pnpm test --coverage` + diff intersection; `cargo test --manifest-path src-tauri/Cargo.toml` | task end, CI | Activate in D0 scaffold |
+| **Coverage (Changed Lines)** | Changed source lines >= 80% covered (TS & Rust bridge unit tests) | `pnpm test --coverage` + diff intersection; `cargo test -p desktop-bridge` (headless Linux) / `cargo test --workspace` (full Tauri CI) | task end, CI | Activate in D0 scaffold |
 | **Fault Injection & Contract** | 100% pass on required FI matrix (`NATIVE_OUTCOME_UNKNOWN`, `LINK_PENDING`, `MANAGER_OUTCOME_UNKNOWN`, SSE EOF, SHA-256 Drift, D-9 path guard) | `pnpm test:contracts` + Linux Docker `sshd` integration suite | PR, CI | Activate in D1 |
 | **Dependency Security** | Zero high/critical advisories | `osv-scanner scan source -r .` / `cargo audit` | CI | Activate in D0 scaffold |
 

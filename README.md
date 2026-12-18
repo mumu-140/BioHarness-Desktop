@@ -24,20 +24,23 @@ See [`docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md`](docs/d
 | :--- | :--- |
 | [`AGENTS.md`](AGENTS.md) / [`CLAUDE.md`](CLAUDE.md) | Agent operating rules, authority boundaries, and session handoff protocol |
 | [`CONSTRAINTS.md`](CONSTRAINTS.md) | Non-negotiable engineering, security, and scientific honesty gates |
-| [`docs/decisions/`](docs/decisions/) | Architecture Decision Records (`ADR-002` and subsequent ADRs) |
+| [`scripts/sanitize-check.sh`](scripts/sanitize-check.sh) | Calibrated sanitization & secret gate (active at bootstrap) |
+| [`docs/decisions/`](docs/decisions/) | Architecture Decision Records ([`ADR-001`](docs/decisions/ADR-001-desktop-shell-selection.md), [`ADR-002`](docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md)) |
+| [`docs/specs/`](docs/specs/) | Desktop PRDs, capability map, and module-level technical specs ([`PRD-DESKTOP.md`](docs/specs/PRD-DESKTOP.md), [`SPEC-desktop-bridge.md`](docs/specs/SPEC-desktop-bridge.md), etc.) |
 | [`tasks/plan.md`](tasks/plan.md) | Three-track implementation plan, dependency graph, and risk register |
 | [`tasks/todo.md`](tasks/todo.md) | Actionable sliced checklist with acceptance criteria and checkpoints |
 
-## Planned Commands (Wired in D0 Scaffold)
+## Planned Commands (Sanitization Active; Build Gates Wired in D0 Scaffold)
 
 | Command | Description |
 | :--- | :--- |
+| `./scripts/sanitize-check.sh` | Sanitization & secret scan (active at bootstrap) |
 | `pnpm typecheck` | TypeScript strict type check (`tsc --noEmit`) |
 | `pnpm lint` | Frontend linter |
 | `pnpm test --coverage` | Frontend & contract unit tests with coverage |
 | `pnpm check:boundaries` | Static audit ensuring `shared-ui` has zero transport/Tauri/Web coupling |
-| `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Rust `desktop-bridge` lint gate |
-| `cargo test --manifest-path src-tauri/Cargo.toml` | Rust `desktop-bridge` unit tests |
+| `cargo clippy -p desktop-bridge --all-targets -- -D warnings` | Headless Linux lint gate for zero-GUI `crates/desktop-bridge` (`--workspace` in full Tauri CI) |
+| `cargo test -p desktop-bridge` | Unit & Docker `sshd` contract tests for `crates/desktop-bridge` (`--workspace` in full Tauri CI) |
 | `pnpm test:contracts` | Linux Docker `sshd` loopback integration & fault-injection suite |
 
 ## Contributing

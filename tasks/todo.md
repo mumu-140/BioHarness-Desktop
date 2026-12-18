@@ -30,46 +30,49 @@
 
 ## Track A: Desktop (`BioHarness-Desktop` repo)
 
-### Task A1 (D0): Initialize Tauri v2 + React/TS Scaffold & Mechanical Quality Gates
-**Description:** Bootstrap the minimal Tauri v2 Rust shell + React 18 / TypeScript / Tailwind v4 frontend skeleton, wire every `Activate in D0 scaffold` row in `CONSTRAINTS.md` into scripts and GitHub Actions CI, and prove each gate fails on a deliberate violation.
+### Task A1 (D0): Initialize Cargo Workspace (`crates/desktop-bridge` + `src-tauri/`) + React/TS Scaffold & Mechanical Quality Gates
+**Description:** Bootstrap the root Cargo Workspace splitting pure-Rust `crates/desktop-bridge` (zero GUI/GTK/WebKit dependencies so headless Linux CI hosts can run full `clippy`/`test`/Docker `sshd` contracts) from the thin `src-tauri/` Tauri v2 IPC shell, together with the React 18 / TypeScript / Tailwind v4 frontend skeleton. Wire every `Activate in D0 scaffold` row in `CONSTRAINTS.md` into scripts and GitHub Actions CI, and prove each gate fails on a deliberate violation.
 
 **Acceptance criteria:**
-- [ ] `pnpm typecheck`, `pnpm lint`, `cargo clippy -- -D warnings`, `pnpm check:boundaries`, and `scripts/floor-guard.sh` run cleanly.
-- [ ] Strict CSP and Tauri capability ACL block direct WebView external HTTP requests.
-- [ ] GitHub Actions CI workflow runs static audit, sanitization scan, Rust checks, and TS checks on Linux.
+- [ ] Root `Cargo.toml` workspace declares `crates/desktop-bridge` (zero `tauri`/GTK/WebKit dependencies) and `src-tauri/` (thin Tauri v2 command/event wrapper depending on `desktop-bridge`).
+- [ ] `./scripts/sanitize-check.sh`, `pnpm typecheck`, `pnpm lint`, `cargo clippy -p desktop-bridge --all-targets -- -D warnings`, `pnpm check:boundaries`, and `scripts/floor-guard.sh` run cleanly on headless Linux without GTK/WebKit system packages.
+- [ ] Strict CSP and Tauri capability ACL in `src-tauri/` block direct WebView external HTTP requests.
+- [ ] GitHub Actions CI workflow runs static audit, `./scripts/sanitize-check.sh`, `cargo clippy/test --workspace` (with Linux Tauri deps), and TS checks.
 
 **Verification:**
-- [ ] Build succeeds: `pnpm build && cargo check --manifest-path src-tauri/Cargo.toml`
+- [ ] Headless Linux build/check succeeds: `pnpm build && cargo check -p desktop-bridge --all-targets && cargo test -p desktop-bridge`
+- [ ] Full Tauri CI check succeeds: `cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`
 - [ ] Gate calibration: Deliberate violation fails gate; clean control passes
 
 **Dependencies:** None (can start in parallel with Track 0)
-**Estimated scope:** Medium (scaffold + CI config)
+**Estimated scope:** Medium (Cargo Workspace + Tauri/React scaffold + CI config)
 
-### Task A2 (D1): Rust `desktop-bridge` Profiles, Allowlisted CLI/SSH, & Safety Journal
-**Description:** Implement `DesktopConnectionProfile` with `#[serde(deny_unknown_fields)]`, fail-closed path/loopback validation, allowlisted `bh-project`/`bh-receptor`/`bioharness-host` execution via structured `argv` + JSON `stdin`, and pre-write safety journal.
+### Task A2 (D1): `crates/desktop-bridge` Profiles, Allowlisted CLI/SSH, & Safety Journal
+**Description:** Implement `DesktopConnectionProfile` with `#[serde(deny_unknown_fields)]`, fail-closed path/loopback validation, allowlisted `bh-project`/`bh-receptor`/`bioharness-host` execution via structured `argv` + JSON `stdin`, and pre-write safety journal inside `crates/desktop-bridge`, wired through thin `src-tauri/` IPC commands.
 
 **Acceptance criteria:**
 - [ ] Rejects unknown keys (`apiKey`, `token`, `password`), non-loopback `receptorUrl`, relative paths, and `StrictHostKeyChecking=no`.
 - [ ] Windows/macOS reject `TransportMode::Local` until Task C1 unlocks native local support.
 - [ ] Pre-write safety journal locks write endpoints on ambiguous exit and exposes reconciliation state.
+- [ ] Zero `unsafe` blocks and zero `tauri` crate dependencies inside `crates/desktop-bridge`.
 
 **Verification:**
-- [ ] Tests pass: `cargo test --manifest-path src-tauri/Cargo.toml`
+- [ ] Tests pass: `cargo test -p desktop-bridge` (headless Linux) and `cargo test --workspace` (full Tauri CI)
 - [ ] Manual check: Negative boundary tests for credential paste and shell metacharacter injection pass
 
 **Dependencies:** Task A1
-**Estimated scope:** Medium (3–5 Rust modules + tests)
+**Estimated scope:** Medium (3–5 Rust modules in `crates/desktop-bridge` + thin `src-tauri/` IPC bindings + tests)
 
 ### Task A3 (D1): Project/Cell Discovery, SSE `Last-Event-ID` Resume, & `ReconcileDialog`
-**Description:** Connect `desktop-bridge` IPC to Project/Cell tree discovery (bounded concurrency 4), authoritative Receptor `/v1/ledger` restore, SSE streaming with `Last-Event-ID` resume, and `ReconcileDialog` for `LINK_PENDING` / `OUTCOME_UNKNOWN`.
+**Description:** Implement Project/Cell tree discovery (bounded concurrency 4), authoritative Receptor `/v1/ledger` restore, SSE streaming with `Last-Event-ID` resume, and `ReconcileDialog` state machine in `crates/desktop-bridge`, bridged via thin `src-tauri/` IPC/Tauri Events.
 
 **Acceptance criteria:**
 - [ ] Reconnecting after simulated SSE EOF restores events without duplicate turns or lost state.
 - [ ] `LINK_PENDING` reconciles via `find_op` + same `uuid5 op_id` without replaying `science_begin`.
-- [ ] All integration tests pass against local Linux Docker `sshd` loopback sandbox.
+- [ ] All integration tests pass against local Linux Docker `sshd` loopback sandbox (`cargo test -p desktop-bridge --features sandbox-e2e`).
 
 **Verification:**
-- [ ] Tests pass: `pnpm test:contracts` (Linux Docker `sshd` sandbox)
+- [ ] Tests pass: `cargo test -p desktop-bridge --features sandbox-e2e` and `pnpm test:contracts` (Linux Docker `sshd` sandbox)
 - [ ] Build succeeds: `pnpm build`
 
 **Dependencies:** Task 0.1, Task A2
@@ -156,18 +159,27 @@
 
 ## Track C: BH Infrastructure (Owner isolated worktrees)
 
-### Task C1: Native Cross-Platform `Core` & `Projects` Storage
-**Description:** Replace Linux-only `fcntl`, `/proc/self/fd`, and `O_DIRECTORY` in `Core/src/bioharness/science/store.py` and `Projects/src/bioharness_projects/{store.py,_store_support.py}` with cross-platform locking and safe canonical path resolution while preserving Linux security semantics.
+### Task C1: Native Cross-Platform Storage, Model API & Lightweight Receptor (`Core` / `Projects` / `shared/model-api` / `integration/receptor`)
+**Description:** Eliminate Linux/POSIX-only dependencies (`fcntl.flock`, `os.geteuid()`, `os.O_NOFOLLOW`, `os.O_DIRECTORY`, `os.O_NONBLOCK`, `/proc/self/fd`, and POSIX `0o077` mode bitmasks) across all four packages required by local standalone Desktop mode, using a shared cross-platform file-lock and owner-private permission adapter while preserving full Linux TOCTOU/symlink/UID security semantics.
+
+**Required package & file inventory:**
+- **`BioHarness-Core`**: `src/bioharness/science/store.py` (`fcntl`, `O_DIRECTORY` dir fsync) and `src/bioharness_host/settings.py` (`os.geteuid()`).
+- **`BioHarness-Projects`**: `src/bioharness_projects/store.py` (`O_DIRECTORY`, `/proc/self/fd`), `src/bioharness_projects/_store_support.py` (`fcntl`, `/proc/self/fd`), and `src/bioharness_projects/_workspace_template.py` (`os.geteuid()`).
+- **`BioHarness-Modules/shared/model-api`**: `src/bioharness_model_api/routes.py` (`os.geteuid()`, `O_NOFOLLOW`, `O_NONBLOCK`, `0o077` checks on `model-routes.toml` and API key files).
+- **`BioHarness-Modules/integration/receptor`**:
+  - Local-mode required: `ledger.py` (`fcntl.flock`, `geteuid`, `O_NOFOLLOW`, `0o077`), `headless.py` (`geteuid`, `O_NOFOLLOW`, `0o077`), `cli.py` (`geteuid`, `O_NOFOLLOW`, `0o077`), `direct.py` (`geteuid`, `O_NOFOLLOW`, `0o077`).
+  - Server/POSIX-only modules (`cell_bindings.py`, `rsi_memory.py`, `team_cell_mapping.py`, `team_cell_writeback.py`, `team_evidence.py`): either adopt the shared platform helper or keep explicit Fail-Closed Linux-only feature gating when running on Windows/macOS local mode.
 
 **Acceptance criteria:**
-- [ ] Zero `fcntl` / `/proc/self/fd` import or runtime failures on Windows and macOS.
-- [ ] All existing Linux concurrency, symlink/TOCTOU, and `RootChanged` tests continue passing.
+- [ ] Zero `fcntl`, `os.geteuid()`, `O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`, or `/proc/self/fd` import or runtime failures across `Core`, `Projects`, `shared/model-api`, and local-mode `receptor` on Windows and macOS.
+- [ ] Windows local mode enforces owner-private directory/file safety (Windows ACL / user-profile scoping + symlink/reparse-point refusal) without silently dropping security checks.
+- [ ] All existing Linux concurrency, symlink/TOCTOU, `RootChanged`, `model-api` permission, and `receptor` Ledger lock tests continue passing unchanged.
 
 **Verification:**
-- [ ] Tests pass: Full `Core` and `Projects` pytest suites on Linux + cross-platform CI matrix
+- [ ] Tests pass: Full `Core`, `Projects`, `shared/model-api`, and `receptor` pytest suites on Linux + Windows/macOS cross-platform unit test matrix
 
 **Dependencies:** None
-**Estimated scope:** Medium (3 core files + platform lock helper + tests)
+**Estimated scope:** Large — split into per-owner sub-PRs (`Core`, `Projects`, `shared/model-api`, `integration/receptor`)
 
 ### Task C2: `Receptor Direct` Pure SSH Transport Adapter (Tier 0 Remote)
 **Description:** Add `ssh` transport support to `BioHarness-Modules/.../receptor/direct.py` reusing `Workspace Hub` W1 device declarations and `allowed_roots` for bounded script execution without remote daemon installation.

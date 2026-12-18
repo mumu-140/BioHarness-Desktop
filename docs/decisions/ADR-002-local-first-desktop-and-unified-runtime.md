@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（2026-12-18；部分修订跨端架构决策 `ADR-001`）
+Accepted（2026-12-18；部分修订跨端架构决策 [`ADR-001`](ADR-001-desktop-shell-selection.md)）
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted（2026-12-18；部分修订跨端架构决策 `ADR-001`）
 
 ## Context
 
-`ADR-001`（2026-12-16）确立了桌面端「Tauri v2 原生桥薄壳 + 双端共享无状态科研展示组件 `shared-ui` + 零 `BioHarness-Web` 依赖」的技术选型，同时设定了两项阶段性限制：
+[`ADR-001`](ADR-001-desktop-shell-selection.md)（2026-12-16）确立了桌面端「Tauri v2 原生桥薄壳 + 双端共享无状态科研展示组件 `shared-ui` + 零 `BioHarness-Web` 依赖」的技术选型，同时设定了两项阶段性限制：
 
 1. 桌面端不内嵌或随应用分发本地科研后端；
 2. Windows / macOS 仅允许 `transportMode = "ssh"` 连接远端 Linux 科研宿主，仅 Linux 桌面开放 `local` 模式。
@@ -83,6 +83,6 @@ BioHarness 只死守六项核心护城河：**Core 科学主线与状态、Proje
 * **安全基线抬升**：提前堵住 `NATIVE_OUTCOME_UNKNOWN` 误记漏洞，避免在引入新远控或新 Agent 内核时放大静默重复提交风险。
 
 ### 代价与必须管控的约束
-* **Spec 同步更新**：`PRD-DESKTOP.md`、`SPEC-desktop-bridge.md` 与 `CAPABILITY-MAP.md` 需在进入对应切片前补充 `Local` 跨平台解锁条件、`Direct SSH` 与 `RemoteExecutionBinding` 契约，不得边写代码边口头改需求。
+* **Spec 同步更新**：[`PRD-DESKTOP.md`](../specs/PRD-DESKTOP.md)、[`SPEC-desktop-bridge.md`](../specs/SPEC-desktop-bridge.md) 与 [`CAPABILITY-MAP.md`](../specs/CAPABILITY-MAP.md) 需在进入对应切片前补充 `Local` 跨平台解锁条件、`Direct SSH` 与 `RemoteExecutionBinding` 契约，不得边写代码边口头改需求。
 * **双栈打包成本实测**：若 Pi Spike 最终通过并引入 Node.js 22.19+ 子进程，必须在 Stage B 量化桌面安装包体积、冷启动时间、Windows/macOS 子进程回收与断电恢复成本，作为正式切换门槛。
 * **原有 `ADR-001` 保留不删**：历史选型依据完整留档，本 ADR 仅修订其“无本机宿主 / Win-Mac 仅 SSH”约束并补充运行时与远控演进决策。

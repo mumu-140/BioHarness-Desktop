@@ -14,12 +14,13 @@ Read `CONSTRAINTS.md` before writing code. Do not weaken it to make a change pas
 
 ## 2. Tech Stack & Planned Commands
 
-* **Desktop Shell & Native Bridge**: Tauri v2 (Rust, capability ACL, strict CSP, allowlisted CLI / OpenSSH `argv` + JSON `stdin`, safety write journal).
+* **Desktop Shell & Native Bridge**: Cargo Workspace splitting pure-Rust `crates/desktop-bridge` (zero GUI/GTK/WebKit deps; allowlisted CLI / OpenSSH `argv` + JSON `stdin`, profiles, safety write journal, SSE resume, evidence reader) from thin Tauri v2 shell `src-tauri/` (capability ACL, strict CSP, IPC registration).
 * **Frontend UI**: React 18, TypeScript 5, Tailwind CSS v4, Radix UI, `@xyflow/react` + `@dagrejs/dagre`, `AG Grid Community`, self-hosted `PDF.js`, read-only `Monaco Editor`.
-* **Verification Commands** (wired in D0 scaffold; see `CONSTRAINTS.md`):
-  * Fast edit gate: `pnpm typecheck && pnpm lint && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
-  * Task gate: `pnpm test --coverage && cargo test --manifest-path src-tauri/Cargo.toml && pnpm check:boundaries`
-  * Integration gate (Linux only): `pnpm test:contracts` (local sandbox + Docker `sshd` loopback)
+* **Verification Commands** (sanitization active at bootstrap; build/test gates wired in D0 scaffold; see `CONSTRAINTS.md`):
+  * Sanitization gate: `./scripts/sanitize-check.sh`
+  * Fast edit gate (headless Linux): `pnpm typecheck && pnpm lint && cargo clippy -p desktop-bridge --all-targets -- -D warnings`
+  * Task gate: `pnpm test --coverage && cargo test -p desktop-bridge && pnpm check:boundaries` (plus `cargo clippy/test --workspace` in full Tauri CI)
+  * Integration gate (Linux only): `pnpm test:contracts` (local sandbox + Docker `sshd` loopback against `crates/desktop-bridge`)
 
 ## 3. Hard Authority & Honesty Boundaries
 
@@ -43,7 +44,9 @@ Follow `context-engineering` discipline in every session:
 
 * `AGENTS.md` / `CLAUDE.md` — Level-1 always-loaded rules and repo map
 * `CONSTRAINTS.md` — Mechanical quality, security, and honesty contract
-* `docs/decisions/` — Architecture Decision Records (`ADR-002` and subsequent ADRs)
+* `scripts/sanitize-check.sh` — Calibrated sanitization & secret gate (active at bootstrap)
+* `docs/decisions/` — Architecture Decision Records (`ADR-001`, `ADR-002`, and subsequent ADRs)
+* `docs/specs/` — Desktop PRDs, capability map, owner contracts, bridge/UI/sandbox/verification specs
 * `tasks/plan.md` — Three-track implementation plan, dependency graph, and risks
 * `tasks/todo.md` — Actionable sliced checklist with acceptance criteria and checkpoints
-* `src/` & `src-tauri/` — Frontend UI and Rust `desktop-bridge` (created in D0 scaffold)
+* `crates/desktop-bridge/`, `src-tauri/`, & `src/` — Zero-GUI Rust bridge core, thin Tauri v2 shell, and React/TS frontend (created in D0 scaffold)
