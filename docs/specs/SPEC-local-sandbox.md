@@ -128,6 +128,8 @@ python3 packages/local-sandbox/scripts/sandbox.py down
 }
 ```
 
+> **2026-12-21 上游锁定参考与私有仓访问说明**：完整推荐锁定 SHA（`BioHarness@31e14f6d0f176ae3d0fd51a3b785d9a6924b1104`、`BioHarness-Projects@cfe9fac860942ef302d07052128dde9024204784`、`BioHarness-Modules@35f847943634d21a99663871666f4270293d58e8`）见 [`docs/COLLABORATOR-HANDOFF.md`](../COLLABORATOR-HANDOFF.md) §4。当前上述三个上游仓为私有仓，外部协作者运行本地沙箱需具备对应仓 Git 只读权限或使用维护者提供的离线 wheel 产物，严禁在仓库中提交凭据或 Token。
+
 ### 3.2 本地回环端点与运行时目录布局（`.sandbox-runtime/`，强制加入 `.gitignore`）
 
 ```text

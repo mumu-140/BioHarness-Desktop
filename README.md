@@ -6,7 +6,11 @@ First-party cross-platform desktop scientific workbench (**Windows / macOS / Lin
 
 ## Status
 
-**Repository initialized (pre-D0 scaffold).** Architecture decisions, quality constraints, agent rules, and the two-track rollout plan (`Track 0` P0 safety gate + `Track A: Desktop` + `Track C: BH Infrastructure`) are in place; code scaffolding starts in Task A1 (`D0`).
+**Ready for Task A1 (`D0`) scaffolding.** Architecture decisions, quality constraints, agent rules, specs, and the two-track rollout plan (`Track A: Desktop` + `Track C: BH Infrastructure`) are in place:
+
+* **Track 0 (`NATIVE_OUTCOME_UNKNOWN` P0 safety gate)**: Merged upstream in `BioHarness-Modules` PR #241 (`548a57f`) with isolated fault-injection regression tests passing.
+* **Core `G64` (read-only `bioharness-host now`)**: Fixed upstream in `BioHarness` PR #143 (`d5960cb`); Desktop retains ownership pre-checks and `FI-08` canary tests as defense-in-depth.
+* **Collaborator onboarding**: See [`docs/COLLABORATOR-HANDOFF.md`](docs/COLLABORATOR-HANDOFF.md) for minimal repository permissions, workspace layout defaults, and pinned upstream SHAs.
 
 ## Architecture Overview
 
@@ -25,6 +29,7 @@ See [`docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md`](docs/d
 | [`AGENTS.md`](AGENTS.md) / [`CLAUDE.md`](CLAUDE.md) | Agent operating rules, authority boundaries, and session handoff protocol |
 | [`CONSTRAINTS.md`](CONSTRAINTS.md) | Non-negotiable engineering, security, and scientific honesty gates |
 | [`scripts/sanitize-check.sh`](scripts/sanitize-check.sh) | Calibrated sanitization & secret gate (active at bootstrap) |
+| [`docs/COLLABORATOR-HANDOFF.md`](docs/COLLABORATOR-HANDOFF.md) | Collaborator onboarding, repo access boundaries, workspace layout default, and pinned upstream SHAs |
 | [`docs/decisions/`](docs/decisions/) | Architecture Decision Records ([`ADR-001`](docs/decisions/ADR-001-desktop-shell-selection.md), [`ADR-002`](docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md)) |
 | [`docs/specs/`](docs/specs/) | Desktop PRDs, capability map, and module-level technical specs ([`PRD-DESKTOP.md`](docs/specs/PRD-DESKTOP.md), [`SPEC-desktop-bridge.md`](docs/specs/SPEC-desktop-bridge.md), etc.) |
 | [`tasks/plan.md`](tasks/plan.md) | Two-track implementation plan (`Track 0` + `Track A` + `Track C`), dependency graph, and risk register |
@@ -45,4 +50,4 @@ See [`docs/decisions/ADR-002-local-first-desktop-and-unified-runtime.md`](docs/d
 
 ## Contributing
 
-Read [`AGENTS.md`](AGENTS.md) and [`CONSTRAINTS.md`](CONSTRAINTS.md) before opening a pull request. Never commit credentials, private paths, internal hostnames, or weakened quality gates.
+Read [`docs/COLLABORATOR-HANDOFF.md`](docs/COLLABORATOR-HANDOFF.md), [`AGENTS.md`](AGENTS.md), and [`CONSTRAINTS.md`](CONSTRAINTS.md) before opening a pull request. Never commit credentials, private paths, internal hostnames, or weakened quality gates.

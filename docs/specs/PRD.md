@@ -87,7 +87,7 @@ $$\text{Project（长期课题）} \longrightarrow \text{Cell（同构科研活�
 
 | 优先级 | Gap / Ruling | 归属 Owner | 影响范围 | 最小公开契约诉求 |
 |---|---|---|---|---|
-| **P0** | **G64** | Core | 双端真实课题接入 | `bioharness-host now` 严格无副作用只读，不初始化缺失的 `.bioharness` 目录 |
+| **P0 (已上游修复)** | **G64** | Core | 双端真实课题接入 | `bioharness-host now` 严格无副作用只读，不初始化缺失的 `.bioharness` 目录（已在 `BioHarness` PR #143 / `d5960cb` 修复；客户端保留前置归属校验与 `FI-08` 金丝雀回归） |
 | **P0** | **G20 / O-2** | Core / Governance | Web W4 & Desktop D2 | 单 Request 完整历史公开只读接口（兼容无 Scope 请求） |
 | **P0** | **`client source` 缺失** | Modules / Receptor | Desktop D2 | `bh-receptor client` 补充 `source` 子命令对接 `/v1/sources` |
 | **P1** | **G42** | Projects | 双端组织画布 | 公开导出 Cell 间引用边语义，解除虚线引用边阻塞 |

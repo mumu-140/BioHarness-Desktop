@@ -5,26 +5,26 @@
 
 ---
 
-## Track 0: Pre-requisite P0 Safety Gate (`BioHarness-Modules` worktree `fix/outcome-unknown-20261218`)
+## Track 0: Pre-requisite P0 Safety Gate (`BioHarness-Modules` PR #241 — Merged Upstream)
 
 ### Task 0.1: Fix `NATIVE_OUTCOME_UNKNOWN` misrecorded as `SUCCEEDED`
 **Description:** Close the confirmed execution safety gap where `workspace_hub/jobs.py` (`JobOutcomeUnknown`) → `agent_ops.py` (`NATIVE_OUTCOME_UNKNOWN`) returns `is_error=False` in `workspace_hub/mcp.py`, causing `receptor/owners.py` to record `SUCCEEDED` without setting `PinnedHub._unknown`.
 
 **Acceptance criteria:**
-- [ ] `workspace_hub/mcp.py` returns `is_error=True` while preserving `structured_content=outcome` (`status="unknown"`, `code="NATIVE_OUTCOME_UNKNOWN"`, `operation_id`, `safe_next_action`).
-- [ ] `receptor/owners.py` adds defense-in-depth inspection so any structured unknown execution outcome flips `PinnedHub._unknown=True`, records `UNKNOWN` in Ledger, and blocks subsequent dependent mutations via `unresolved_mutations()`.
-- [ ] Fault-injection unit & integration tests reproduce the lost-receipt scenario and pass.
+- [x] `workspace_hub/mcp.py` returns `is_error=True` while preserving `structured_content=outcome` (`status="unknown"`, `code="NATIVE_OUTCOME_UNKNOWN"`, `operation_id`, `safe_next_action`). _(Merged in `BioHarness-Modules` PR #241, commit `548a57f`, 2026-12-18)_
+- [x] `receptor/owners.py` adds defense-in-depth inspection so any structured unknown execution outcome flips `PinnedHub._unknown=True`, records `UNKNOWN` in Ledger, and blocks subsequent dependent mutations via `unresolved_mutations()`. _(Merged in PR #241)_
+- [x] Fault-injection unit & integration tests reproduce the lost-receipt scenario and pass. _(`test_agent_ops.py` + `test_module_failure_isolation.py` merged in PR #241)_
 
 **Verification:**
-- [ ] Tests pass: `pytest` on `workspace-hub` and `receptor` fault-injection suites
-- [ ] Manual check: Confirm three-layer status separation (Transport vs Execution vs Scientific) in Ledger event output
+- [x] Upstream isolated CI tests passed in `BioHarness-Modules` PR #241 (`548a57f`): `packages/bioharness-module-workspace-hub/tests` (186 passed), `integration/receptor/tests` (258 passed, 2 skipped), module boundary & store suites (15 passed, 3 skipped).
+- [x] Three-layer status separation (Transport vs Execution vs Scientific) verified in `receptor/owners.py` and Ledger fault-injection tests. _(Note: Production deployment cutover is tracked separately; Desktop-side `crates/desktop-bridge` E2E regression remains enforced in Task A3.)_
 
 **Dependencies:** None
-**Estimated scope:** Medium (3–5 files in `BioHarness-Modules`)
+**Estimated scope:** Medium (4 files in `BioHarness-Modules`, merged in PR #241)
 
 ### Checkpoint 0: P0 Safety Gate
-- [ ] Task 0.1 merged or validated on `BioHarness-Modules` isolated worktree
-- [ ] Fault-injection test verified against both failing (pre-fix) and passing (post-fix) states
+- [x] Task 0.1 merged to `BioHarness-Modules` `main` via PR #241 (`548a57f1e0ad3289e3de91e8146cb9dd20d20ec0`)
+- [x] Fault-injection regression suite verified in upstream isolated CI (unblocks Track A `D0`–`D2` and Track C)
 
 ---
 
@@ -88,7 +88,7 @@
 **Acceptance criteria:**
 - [ ] `shared-ui` passes `pnpm check:boundaries` with zero `@tauri-apps/*` or `fetch` imports.
 - [ ] Switching Cells reconstructs context from `bh-project cell enter` (T3/handoff + ancestor intents) and `bioharness-host now`, never guessing from "latest chat".
-- [ ] Unclosed upstream gaps (`G64`, `G20`, `G42`, `client source`) render explicit `UNAVAILABLE (Gap ID)`.
+- [ ] Unclosed upstream gaps (`G20`, `G42`, `client source`) render explicit `UNAVAILABLE (Gap ID)`; `G64` is fixed upstream in `BioHarness` PR #143 (`d5960cb`) while retaining `FI-08` read-only canary checks.
 - [ ] Technical `FINISHED` never renders as scientific `DELIVERED`; `request_open === null` renders `UNKNOWN`.
 
 **Verification:**
@@ -191,6 +191,6 @@
 ---
 
 ## Checkpoint Final: Release Readiness
-- [ ] Track 0 merged and verified
+- [x] Track 0 merged and verified upstream (`BioHarness-Modules` PR #241 / `548a57f`; Desktop bridge E2E remains gated in Task A3)
 - [ ] Track A D0–D2 verified on Linux Docker `sshd` sandbox
 - [ ] Track C C1–C4 verified and integrated into D3

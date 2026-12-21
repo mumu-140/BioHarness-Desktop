@@ -180,7 +180,7 @@ export type KnownGapId =
   | "G48" // 模型路由删除与 headers/fallback/options 写能力未开放（待裁定 O-8）
   | "G51" // Hub 缺少管理态 drain 接口（在线启停模块前需停 Hub）
   | "G63" // bh-mod configure 仅接受工作区外 0600 配置文件路径（不支持 stdin）
-  | "G64" // Core now 在查询无状态目录时会初始化 .bioharness 目录（阻断真实课题只读接入）
+  | "G64" // 已在 BioHarness (Core) PR #143 (d5960cb) 修复；保留该 ID 供兼容旧版 Core 降级提示与 FI-08 只读回归测试
   | "CLIENT_SOURCE_CLI" // bh-receptor client 暂缺 source 子命令对接 /v1/sources
   | "O-4" // 远程管理员认证与传输安全方案待设计
   | "O-9"; // Receptor 附件落盘协议待定型

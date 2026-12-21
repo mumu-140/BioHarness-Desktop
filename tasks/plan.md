@@ -41,11 +41,11 @@ Track 0 (P0 Safety Gate: NATIVE_OUTCOME_UNKNOWN fix in Modules)
 
 Tasks, detailed acceptance criteria, verification commands, and checkpoints are tracked in [`tasks/todo.md`](todo.md).
 
-### Track 0: Pre-requisite P0 Safety Gate (`BioHarness-Modules` worktree)
-* [ ] Task 0.1: Fix `NATIVE_OUTCOME_UNKNOWN` propagation (`workspace_hub/mcp.py` + `receptor/owners.py` defense-in-depth) and add fault-injection regression tests.
+### Track 0: Pre-requisite P0 Safety Gate (`BioHarness-Modules` — Merged Upstream)
+* [x] Task 0.1: Fix `NATIVE_OUTCOME_UNKNOWN` propagation (`workspace_hub/mcp.py` + `receptor/owners.py` defense-in-depth) and add fault-injection regression tests — **Merged in `BioHarness-Modules` PR #241 (`548a57f`, 2026-12-18)** with isolated CI verification passing (`workspace-hub`: 186 passed; `receptor`: 258 passed, 2 skipped). Production host cutover remains tracked separately; Desktop bridge and Track C adapters must retain `NATIVE_OUTCOME_UNKNOWN` / `DIRECT_OUTCOME_UNKNOWN` fault-injection tests.
 
 ### Checkpoint 0: P0 Safety Gate
-* [ ] Fault-injection test proves `JobOutcomeUnknown` → `NATIVE_OUTCOME_UNKNOWN` sets `is_error=True`, flips `PinnedHub._unknown=True`, records `UNKNOWN` in Ledger, and blocks subsequent dependent writes until reconciled.
+* [x] Upstream source & isolated fault-injection suite verified in `BioHarness-Modules` PR #241 (`548a57f`), proving `JobOutcomeUnknown` → `NATIVE_OUTCOME_UNKNOWN` sets `is_error=True`, flips `PinnedHub._unknown=True`, records `UNKNOWN` in Ledger, and blocks subsequent dependent writes until reconciled. Track A (`D0`–`D2`) and Track C are unblocked.
 
 ### Track A: Desktop (`BioHarness-Desktop` repo)
 * [ ] Task A1 (D0): Initialize Cargo Workspace (zero-GUI `crates/desktop-bridge` + thin `src-tauri/` Tauri v2 shell) and React 18 / TypeScript / Tailwind v4 scaffold, wire `CONSTRAINTS.md` scripts (`sanitize-check`, `floor-guard`, `typecheck`, `lint`, `cargo clippy/test -p desktop-bridge`, `check:boundaries`), and verify GitHub Actions CI.
@@ -70,10 +70,10 @@ Tasks, detailed acceptance criteria, verification commands, and checkpoints are 
 | Hot-reload generation race leaking new tool schemas into an active scientific run | High | Preserve strict in-run `PinnedHub` immutability; drain old generation `N` for in-flight calls and apply `N+1` only to new runs/sessions (Task C4) |
 | `shared-ui` accidentally couples to Tauri IPC or `fetch` | High | Enforce AST / dependency-cruiser gate (`pnpm check:boundaries`) in CI from Task A1 |
 | Local Windows/macOS paths leaking into remote Linux Hub calls | High | Fail-closed validation in `PinnedHub` and `desktop-bridge`; require explicit `RemoteExecutionBinding` (Task C3) |
-| Upstream owner contract gaps (`G64`, `G20`, `client source`, `G42`) block UI panels | Medium | Render explicit `UNAVAILABLE (Gap ID)` per honesty contract; track closure independently in Owner repos |
+| Upstream owner contract gaps (`G20`, `client source`, `G42`; note `G64` fixed upstream in Core PR #143 / `d5960cb`, keep `FI-08` guard) block UI panels | Medium | Render explicit `UNAVAILABLE (Gap ID)` per honesty contract; track closure independently in Owner repos |
 | `NATIVE_OUTCOME_UNKNOWN` regression across new adapters (Direct SSH / hot-reloaded modules) | High | Make Track 0 fault-injection suite mandatory across `workspace-hub`, Python `Receptor`, and `Direct SSH` |
 
 ## Open Questions
 
-* **Shared package distribution**: Whether `owner-contracts` and `shared-ui` are published as versioned packages consumed by both `BioHarness-Desktop` and `BioHarness-Web`, or synced via workspace package registry.
+* **Shared package distribution (D0–D2 default set)**: Start with `packages/owner-contracts`, `packages/shared-ui`, and `packages/local-sandbox` inside `BioHarness-Desktop` workspace under strict `pnpm check:boundaries` isolation (see [`docs/COLLABORATOR-HANDOFF.md`](../docs/COLLABORATOR-HANDOFF.md) §3); revisit extracting/publishing versioned packages for `BioHarness-Web` after D2 stabilizes.
 * **Public branding name**: Temporary use of `BioHarness` until final public product naming is locked.

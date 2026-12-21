@@ -45,6 +45,7 @@ Follow `context-engineering` discipline in every session:
 * `AGENTS.md` / `CLAUDE.md` — Level-1 always-loaded rules and repo map
 * `CONSTRAINTS.md` — Mechanical quality, security, and honesty contract
 * `scripts/sanitize-check.sh` — Calibrated sanitization & secret gate (active at bootstrap)
+* `docs/COLLABORATOR-HANDOFF.md` — Collaborator onboarding, minimal repo access matrix, workspace layout default, and pinned upstream SHAs
 * `docs/decisions/` — Architecture Decision Records (`ADR-001`, `ADR-002`, and subsequent ADRs)
 * `docs/specs/` — Desktop PRDs, capability map, owner contracts, bridge/UI/sandbox/verification specs
 * `tasks/plan.md` — Two-track implementation plan (`Track 0` + `Track A` + `Track C`; `Track B` cancelled), dependency graph, and risks
