@@ -1,0 +1,45 @@
+//! The only module allowed to touch Tauri IPC.
+//!
+//! Everything else in the renderer receives plain data, which keeps the UI testable in a
+//! browser and keeps network policy in one place: the Rust bridge.
+
+import { invoke } from "@tauri-apps/api/core";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export interface BridgeError {
+  readonly code: "NOT_TAURI" | "REJECTED";
+  readonly message: string;
+}
+
+export function toBridgeError(error: unknown): BridgeError {
+  if (typeof error === "string") {
+    return { code: "REJECTED", message: error };
+  }
+  if (error instanceof Error) {
+    return { code: "REJECTED", message: error.message };
+  }
+  return { code: "REJECTED", message: "桥接调用失败，未收到可读原因" };
+}
+
+/** Ask the Rust bridge to validate a profile JSON document (fail-closed). */
+export async function validateProfile(raw: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：连接配置必须由桌面壳校验";
+  }
+  return invoke<string>("validate_profile", { raw });
+}
+
+/** Ask the Rust bridge for the verbatim three-layer badge label. */
+export async function layerBadge(
+  transport: string,
+  execution: string,
+  scientific: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：状态标签必须由桌面壳生成";
+  }
+  return invoke<string>("layer_badge", { transport, execution, scientific });
+}

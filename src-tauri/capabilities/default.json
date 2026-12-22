@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal capability: no remote HTTP, only the bridge IPC commands declared in lib.rs.",
+  "windows": ["main"],
+  "permissions": ["core:default"],
+  "remote": {
+    "urls": []
+  }
+}
