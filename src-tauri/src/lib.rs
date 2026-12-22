@@ -8,7 +8,12 @@
 //! webview payload, so borrowed parameters are not an option at this boundary.
 #![allow(clippy::needless_pass_by_value)]
 
-use desktop_bridge::{build_ssh_argv, ConnectionProfile, LayerStatus, ScientificStatus, Transport};
+pub mod runner;
+
+use desktop_bridge::{
+    build_ssh_argv, cells_argv, discover_argv, parse_cells, parse_discovery, ConnectionProfile,
+    LayerStatus, ScientificStatus, Transport, BH_PROJECT,
+};
 
 /// Validate a JSON profile and echo the normalised form.
 ///
@@ -53,6 +58,52 @@ fn layer_badge(transport: String, execution: String, scientific: String) -> Stri
     .to_owned()
 }
 
+/// Run one read-only owner CLI over the profile's SSH channel and parse its payload.
+///
+/// # Errors
+/// Every failure mode is surfaced as a readable string: bad profile, unsafe root, refused
+/// argv, transport failure, non-JSON payload, unknown schema. Nothing is guessed.
+fn run_owner_read(
+    raw_profile: &str,
+    owner_args: Vec<String>,
+    parse: fn(&str) -> Result<String, String>,
+) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Ssh {
+        return Err("读取 owner 需要 SSH 通道；本机形态等 Track C".to_owned());
+    }
+    let argv =
+        build_ssh_argv(&profile, BH_PROJECT, &owner_args).map_err(|error| error.to_string())?;
+    let output = runner::run_program(&argv)?;
+    parse(&output.stdout)
+}
+
+/// `bh-project --root <root> discover` — list Project roots (read-only).
+///
+/// # Errors
+/// Propagates validation, transport and contract errors verbatim.
+#[tauri::command]
+fn discover_projects(raw_profile: String, root: String) -> Result<String, String> {
+    let args = discover_argv(&root).map_err(|error| error.to_string())?;
+    run_owner_read(&raw_profile, args, |stdout| {
+        let discovery = parse_discovery(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&discovery).map_err(|error| error.to_string())
+    })
+}
+
+/// `bh-project --root <root> cell list` — list Cells of one Project (read-only).
+///
+/// # Errors
+/// Propagates validation, transport and contract errors verbatim.
+#[tauri::command]
+fn list_cells(raw_profile: String, root: String) -> Result<String, String> {
+    let args = cells_argv(&root).map_err(|error| error.to_string())?;
+    run_owner_read(&raw_profile, args, |stdout| {
+        let cells = parse_cells(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&cells).map_err(|error| error.to_string())
+    })
+}
+
 /// Run the desktop shell.
 ///
 /// # Panics
@@ -62,7 +113,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             validate_profile,
             build_ssh_command,
-            layer_badge
+            layer_badge,
+            discover_projects,
+            list_cells
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the BioHarness desktop shell");
