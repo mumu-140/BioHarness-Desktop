@@ -45,11 +45,11 @@ echo "bridge 无 GUI 依赖 OK"
 # 4. 单测数量下限：删测试比写测试容易，所以设地板。
 BRIDGE_TESTS=$(grep -rho '#\[test\]' crates/desktop-bridge/src | wc -l | tr -d ' ')
 [ "$BRIDGE_TESTS" -ge 15 ] || fail "desktop-bridge 单测只剩 $BRIDGE_TESTS 个（地板 15）"
-echo "Rust 单测地板 OK（$BRIDGE_TESTS）"
+echo "Rust 单测地板 OK（${BRIDGE_TESTS}）"
 
 TS_TESTS=$(grep -rlE '\b(it|test)\(' --include='*.test.ts' --include='*.test.tsx' apps packages | wc -l | tr -d ' ')
 [ "$TS_TESTS" -ge 2 ] || fail "前端测试文件只剩 $TS_TESTS 个（地板 2）"
-echo "前端测试文件地板 OK（$TS_TESTS）"
+echo "前端测试文件地板 OK（${TS_TESTS}）"
 
 # 5. 密钥与内网地址不得入库（sanitize-check 之外的兜底）。
 if grep -rInE '(BEGIN [A-Z ]*PRIVATE KEY|10\.[0-9]+\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+)' \
