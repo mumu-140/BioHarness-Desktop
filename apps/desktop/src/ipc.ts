@@ -161,3 +161,16 @@ export async function streamRunEvents(
     onFrame: channel,
   });
 }
+
+/**
+ * Ask the bridge what the local owner CLIs actually answer (`<program> --help`).
+ *
+ * `local` mode cannot assume an installed stack: naming a directory proves nothing, so the
+ * answer — including "cannot start" — is returned verbatim.
+ */
+export async function localProbe(rawProfile: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机探活必须由桌面壳执行";
+  }
+  return invoke<string>("local_probe", { rawProfile });
+}

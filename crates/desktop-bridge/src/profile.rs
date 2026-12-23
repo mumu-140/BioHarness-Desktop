@@ -44,6 +44,12 @@ pub struct ConnectionProfile {
     pub user: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_file: Option<String>,
+    /// Directory holding the local owner CLIs (`bh-project`, `bioharness-host`, `bh-receptor`).
+    ///
+    /// Only meaningful for `local`: a GUI app does not inherit the shell `PATH`, so the exact
+    /// directory has to be stated instead of guessed. `None` means "resolve on PATH".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_bin_dir: Option<String>,
 }
 
 const fn default_ssh_port() -> u16 {
@@ -70,6 +76,8 @@ pub enum ProfileError {
     InvalidPort { port: u16 },
     /// Identity file must be an absolute path without `..` segments.
     InvalidIdentityPath { value: String },
+    /// Local bin directory must be an absolute path without `..` segments.
+    InvalidLocalBinDir { value: String },
     /// JSON payload did not match the schema (including unknown fields).
     MalformedJson { message: String },
 }
@@ -98,6 +106,12 @@ impl fmt::Display for ProfileError {
                 write!(
                     f,
                     "profile.identity_file {value} must be absolute without '..'"
+                )
+            }
+            Self::InvalidLocalBinDir { value } => {
+                write!(
+                    f,
+                    "profile.local_bin_dir {value} must be absolute without '..'"
                 )
             }
             Self::MalformedJson { message } => write!(f, "profile payload rejected: {message}"),
@@ -145,6 +159,25 @@ fn validate_identity_path(value: &str) -> Result<(), ProfileError> {
     }
     if !value.starts_with('/') || value.split('/').any(|segment| segment == "..") {
         return Err(ProfileError::InvalidIdentityPath {
+            value: value.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn validate_local_bin_dir(value: &str) -> Result<(), ProfileError> {
+    if value.is_empty() {
+        return Err(ProfileError::Empty {
+            field: "local_bin_dir",
+        });
+    }
+    if value.starts_with('-') || has_control_or_space(value) {
+        return Err(ProfileError::InvalidChars {
+            field: "local_bin_dir",
+        });
+    }
+    if !value.starts_with('/') || value.split('/').any(|segment| segment == "..") {
+        return Err(ProfileError::InvalidLocalBinDir {
             value: value.to_owned(),
         });
     }
@@ -222,6 +255,9 @@ impl ConnectionProfile {
                         transport: self.transport,
                     });
                 }
+                if let Some(bin_dir) = self.local_bin_dir.as_deref() {
+                    validate_local_bin_dir(bin_dir)?;
+                }
                 Ok(())
             }
             Transport::Ssh => {
@@ -245,6 +281,12 @@ impl ConnectionProfile {
                 }
                 if let Some(identity) = self.identity_file.as_deref() {
                     validate_identity_path(identity)?;
+                }
+                if self.local_bin_dir.is_some() {
+                    return Err(ProfileError::Unexpected {
+                        field: "local_bin_dir",
+                        transport: self.transport,
+                    });
                 }
                 Ok(())
             }
@@ -377,6 +419,67 @@ mod tests {
             Err(ProfileError::TooLong {
                 field: "id",
                 max: 64
+            })
+        );
+    }
+
+    #[test]
+    fn accepts_a_local_profile_with_a_bin_directory() {
+        let raw = r#"{
+            "id": "here", "display_name": "本机", "transport": "local",
+            "local_bin_dir": "/opt/bioharness/venv/bin"
+        }"#;
+        let profile = ConnectionProfile::from_json(raw).expect("valid local profile");
+        assert_eq!(profile.transport, Transport::Local);
+        assert_eq!(
+            profile.local_bin_dir.as_deref(),
+            Some("/opt/bioharness/venv/bin")
+        );
+    }
+
+    #[test]
+    fn accepts_a_local_profile_without_a_bin_directory() {
+        let profile = ConnectionProfile::from_json(
+            r#"{"id":"here","display_name":"本机","transport":"local"}"#,
+        )
+        .expect("valid local profile");
+        assert!(profile.local_bin_dir.is_none());
+    }
+
+    #[test]
+    fn refuses_a_relative_local_bin_dir() {
+        for bad in [
+            "bin",
+            "bin/tools",
+            "/opt/../etc",
+            "/opt/bin
+",
+        ] {
+            let raw = serde_json::json!({
+                "id": "here",
+                "display_name": "本机",
+                "transport": "local",
+                "local_bin_dir": bad,
+            })
+            .to_string();
+            assert!(
+                ConnectionProfile::from_json(&raw).is_err(),
+                "{bad:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_bin_directory_on_an_ssh_profile() {
+        let raw = r#"{
+            "id": "lab", "display_name": "Lab", "transport": "ssh", "host": "h.example.org",
+            "local_bin_dir": "/opt/bin"
+        }"#;
+        assert_eq!(
+            ConnectionProfile::from_json(raw),
+            Err(ProfileError::Unexpected {
+                field: "local_bin_dir",
+                transport: Transport::Ssh,
             })
         );
     }

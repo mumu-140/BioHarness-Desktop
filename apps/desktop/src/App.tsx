@@ -5,10 +5,12 @@ import {
   checkProfile,
   parseCellViews,
   parseDiscoveryView,
+  parseLocalProbe,
   parseRunStream,
   toBridgeJson,
   type CellView,
   type DiscoveryView,
+  type LocalProbeView,
   type RunStreamView,
 } from "@bioharness/owner-contracts";
 import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
@@ -21,6 +23,7 @@ import {
   isTauriRuntime,
   layerBadge,
   listCells,
+  localProbe,
   readRunEvents,
   toBridgeError,
   validateProfile,
@@ -36,6 +39,7 @@ interface FormState {
   sshPort: number;
   user: string;
   identityFile: string;
+  localBinDir: string;
 }
 
 const INITIAL_FORM: FormState = {
@@ -46,6 +50,7 @@ const INITIAL_FORM: FormState = {
   sshPort: 22,
   user: "",
   identityFile: "",
+  localBinDir: "",
 };
 
 export function App(): ReactElement {
@@ -55,8 +60,20 @@ export function App(): ReactElement {
   const [badge, setBadge] = useState<string | null>(null);
   const [root, setRoot] = useState("");
   const [selection, setSelection] = useState<CellSelection | null>(null);
+  const [localCheck, setLocalCheck] = useState<LocalProbeView | null>(null);
+  const [localCheckError, setLocalCheckError] = useState<string | null>(null);
 
   const tauri = isTauriRuntime();
+
+  const checkLocal = useCallback(async () => {
+    setLocalCheckError(null);
+    setLocalCheck(null);
+    try {
+      setLocalCheck(parseLocalProbe(await localProbe(toBridgeJson(form))));
+    } catch (error) {
+      setLocalCheckError(toBridgeError(error).message);
+    }
+  }, [form]);
 
   const probe = useCallback(async () => {
     setNotice(null);
@@ -130,7 +147,6 @@ export function App(): ReactElement {
         {area === "console" && (
           <ConsoleArea
             rawProfile={toBridgeJson(form)}
-            transport={form.transport}
             root={root}
             onRootChange={setRoot}
             selection={selection}
@@ -170,6 +186,16 @@ export function App(): ReactElement {
                   <option value="ssh">SSH</option>
                 </select>
               </label>
+              {form.transport === "local" && (
+                <label className="text-xs text-slate-500 sm:col-span-2">
+                  本机 CLI 目录（绝对路径，可留空走 PATH）
+                  <input
+                    className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                    value={form.localBinDir}
+                    onChange={(event) => setForm({ ...form, localBinDir: event.target.value })}
+                  />
+                </label>
+              )}
               {form.transport === "ssh" && (
                 <>
                   <label className="text-xs text-slate-500">
@@ -220,6 +246,49 @@ export function App(): ReactElement {
               </button>
               {notice !== null && <span className="text-xs text-slate-500">{notice}</span>}
             </div>
+
+            {form.transport === "local" && (
+              <div className="mt-5 border-t border-slate-200 pt-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void checkLocal()}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+                  >
+                    本机 CLI 探活（三个 CLI --help）
+                  </button>
+                  <span className="text-[11px] text-slate-500">
+                    只有 ok 才说明这个程序能在本机启动；失败原样显示。
+                  </span>
+                </div>
+                {localCheckError !== null && (
+                  <p className="mt-3 text-xs text-amber-700">{localCheckError}</p>
+                )}
+                {localCheck !== null && (
+                  <ul className="mt-3 space-y-1" data-testid="local-probe">
+                    {localCheck.programs.map((entry) => (
+                      <li key={entry.program} className="text-xs">
+                        <span className="font-mono text-slate-700">{entry.program}</span>
+                        <span
+                          className={`ml-2 rounded px-1.5 py-0.5 ${
+                            entry.ok
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-amber-50 text-amber-700"
+                          }`}
+                        >
+                          {entry.ok ? "可启动" : "不可用"}
+                        </span>
+                        {entry.detail.length > 0 && (
+                          <span className="ml-2 break-all text-[11px] text-slate-500">
+                            {entry.detail}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </Panel>
         )}
 
@@ -288,7 +357,6 @@ export function App(): ReactElement {
 
 interface ConsoleProps {
   readonly rawProfile: string;
-  readonly transport: "local" | "ssh";
   readonly root: string;
   readonly onRootChange: (value: string) => void;
   readonly selection: CellSelection | null;
@@ -299,7 +367,6 @@ type Phase = "idle" | "discovering" | "cells" | "failed";
 
 function ConsoleArea({
   rawProfile,
-  transport,
   root,
   onRootChange,
   selection,
@@ -347,17 +414,6 @@ function ConsoleArea({
     },
     [rawProfile],
   );
-
-  if (transport !== "ssh") {
-    return (
-      <Panel title="工作台 · 只读读取 owner" state="pending">
-        <p className="text-xs text-slate-600">
-          当前配置是本机通道。读取 owner 需要先在「宿主与通道」里切成 SSH 并填好主机、用户与私钥路径
-          ——本机形态要等 Track C 把宿主原生跨平台化之后才可用。
-        </p>
-      </Panel>
-    );
-  }
 
   return (
     <Panel title="工作台 · 只读读取 owner" state="ready">

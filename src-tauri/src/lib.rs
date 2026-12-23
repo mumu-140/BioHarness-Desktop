@@ -11,10 +11,11 @@
 pub mod runner;
 
 use desktop_bridge::{
-    build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv, events_argv,
-    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_record_document,
-    pump_stream, record_read_argv, ConnectionProfile, CoreNowOutcome, Decoder, LayerStatus,
-    ScientificStatus, Transport, BH_HOST, BH_PROJECT, BH_RECEPTOR,
+    build_local_argv, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
+    events_argv, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
+    parse_record_document, pump_stream, record_read_argv, ConnectionProfile, CoreNowOutcome,
+    Decoder, LayerStatus, ScientificStatus, Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST,
+    BH_PROJECT, BH_RECEPTOR,
 };
 
 /// Validate a JSON profile and echo the normalised form.
@@ -60,7 +61,26 @@ fn layer_badge(transport: String, execution: String, scientific: String) -> Stri
     .to_owned()
 }
 
-/// Run one read-only owner CLI over the profile's SSH channel and parse its payload.
+/// Build the argv for an owner program on whichever transport the profile names.
+///
+/// `local` is not a licence to run anything: the program still has to be on the owner
+/// allowlist, and the bin directory (when given) is a path component, never a shell string.
+///
+/// # Errors
+/// Propagates the profile/argv rejection message verbatim.
+fn owner_argv(
+    profile: &ConnectionProfile,
+    program: &str,
+    args: &[String],
+) -> Result<Vec<String>, String> {
+    match profile.transport {
+        Transport::Ssh => build_ssh_argv(profile, program, args),
+        Transport::Local => build_local_argv(profile, program, args),
+    }
+    .map_err(|error| error.to_string())
+}
+
+/// Run one read-only owner CLI over the profile's transport and parse its payload.
 ///
 /// # Errors
 /// Every failure mode is surfaced as a readable string: bad profile, unsafe root, refused
@@ -71,11 +91,7 @@ fn run_owner_read(
     parse: fn(&str) -> Result<String, String>,
 ) -> Result<String, String> {
     let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
-    if profile.transport != Transport::Ssh {
-        return Err("读取 owner 需要 SSH 通道；本机形态等 Track C".to_owned());
-    }
-    let argv =
-        build_ssh_argv(&profile, BH_PROJECT, &owner_args).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_PROJECT, &owner_args)?;
     let output = runner::run_program(&argv)?;
     parse(&output.stdout)
 }
@@ -162,10 +178,7 @@ fn core_now(
     let now_args =
         core_now_argv(&workspace, request_id.as_deref()).map_err(|error| error.to_string())?;
     let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
-    if profile.transport != Transport::Ssh {
-        return Err("读取 Core 需要 SSH 通道；本机形态等 Track C".to_owned());
-    }
-    let argv = build_ssh_argv(&profile, BH_HOST, &now_args).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_HOST, &now_args)?;
     // A refusal exits non-zero, so the run may come back as an error string carrying Core's
     // own JSON on stdout; re-parse whatever we got before deciding it failed.
     let payload = match runner::run_program(&argv) {
@@ -214,13 +227,9 @@ fn read_run_events(
     wait_ms: u64,
 ) -> Result<String, String> {
     let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
-    if profile.transport != Transport::Ssh {
-        return Err("读取事件流需要 SSH 通道；本机形态等 Track C".to_owned());
-    }
     let owner_args = events_argv(&url, &token_file, &run_id, last_event_id)
         .map_err(|error| error.to_string())?;
-    let argv =
-        build_ssh_argv(&profile, BH_RECEPTOR, &owner_args).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
 
     let budget = std::time::Duration::from_millis(wait_ms.clamp(1_000, 120_000));
     let output = runner::run_program_bounded(&argv, budget)?;
@@ -266,13 +275,9 @@ async fn stream_run_events(
     on_frame: tauri::ipc::Channel<String>,
 ) -> Result<String, String> {
     let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
-    if profile.transport != Transport::Ssh {
-        return Err("推流事件需要 SSH 通道；本机形态等 Track C".to_owned());
-    }
     let owner_args = events_argv(&url, &token_file, &run_id, last_event_id)
         .map_err(|error| error.to_string())?;
-    let argv =
-        build_ssh_argv(&profile, BH_RECEPTOR, &owner_args).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
 
     tauri::async_runtime::spawn_blocking(move || pump_live(&argv, max_ms, on_frame))
         .await
@@ -342,6 +347,39 @@ fn pump_live(
     Ok(payload.to_string())
 }
 
+/// Probe the local owner CLIs so `local` mode can say what is actually installed.
+///
+/// Each program is asked for `--help`; the answer is reported as it came back. A missing
+/// binary is reported as missing — never as "ready", because a profile that names a
+/// directory does not prove the directory holds a working CLI.
+///
+/// # Errors
+/// Returns a rejection only when the profile is not a valid `local` profile; per-program
+/// outcomes are data.
+#[tauri::command]
+fn local_probe(raw_profile: String) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Local {
+        return Err("本机探活只适用于 local 配置".to_owned());
+    }
+    let help = ["--help".to_owned()];
+    let programs = ALLOWED_REMOTE_PROGRAMS
+        .iter()
+        .map(|program| {
+            let outcome = match owner_argv(&profile, program, &help) {
+                Ok(argv) => runner::run_program(&argv),
+                Err(error) => Err(error),
+            };
+            serde_json::json!({
+                "program": program,
+                "ok": outcome.is_ok(),
+                "detail": outcome.err().unwrap_or_default(),
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(serde_json::json!({ "programs": programs }).to_string())
+}
+
 /// Run the desktop shell.
 ///
 /// # Panics
@@ -358,7 +396,8 @@ pub fn run() {
             read_record,
             core_now,
             read_run_events,
-            stream_run_events
+            stream_run_events,
+            local_probe
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the BioHarness desktop shell");

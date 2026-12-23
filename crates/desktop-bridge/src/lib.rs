@@ -21,7 +21,7 @@ pub mod sse;
 pub mod status;
 pub mod stream;
 
-pub use argv::{build_ssh_argv, SshCommandError};
+pub use argv::{build_local_argv, build_ssh_argv, SshCommandError, ALLOWED_REMOTE_PROGRAMS};
 pub use core::{
     core_now_argv, parse_core_now, CoreNowOutcome, CoreNowSnapshot, CoreProblem, CoreRefusal,
     BH_HOST,

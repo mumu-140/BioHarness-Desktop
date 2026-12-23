@@ -1,8 +1,9 @@
-//! Allowlisted `ssh` command construction.
+//! Allowlisted command construction for both transports.
 //!
 //! The bridge never builds a shell string: it produces an `argv` vector that the Tauri
-//! layer spawns directly (AGENTS.md §2). Remote programs are restricted to the Owner
-//! public CLIs, so a mis-typed profile cannot turn into an arbitrary remote command.
+//! layer spawns directly (AGENTS.md §2). Programs are restricted to the Owner public CLIs
+//! on either transport, so a mis-typed profile cannot turn into an arbitrary command — not
+//! remotely, and not on the user's own machine.
 
 use crate::profile::{ConnectionProfile, ProfileError, Transport};
 
@@ -126,6 +127,42 @@ pub fn build_ssh_argv(
     Ok(cmd)
 }
 
+/// Build the `argv` for `program` executed **on this machine** (Task A5, `local` transport).
+///
+/// The program name still has to be on the owner allowlist: `local` means "same machine",
+/// not "any binary". When the profile names a bin directory it is prepended as a path
+/// component (never joined through a shell), because a GUI app does not inherit the shell
+/// `PATH`; without it the program is left bare and resolved by the OS.
+///
+/// # Errors
+/// Returns [`SshCommandError::WrongTransport`] for a non-local profile, the profile's own
+/// error when it is invalid, or the allowlist/argument errors shared with the SSH builder.
+pub fn build_local_argv(
+    profile: &ConnectionProfile,
+    program: &str,
+    arguments: &[String],
+) -> Result<Vec<String>, SshCommandError> {
+    if profile.transport != Transport::Local {
+        return Err(SshCommandError::WrongTransport {
+            transport: profile.transport,
+        });
+    }
+    profile.validate()?;
+    validate_remote(program, arguments)?;
+
+    let executable = match profile.local_bin_dir.as_deref() {
+        Some(dir) => {
+            let trimmed = dir.trim_end_matches('/');
+            format!("{trimmed}/{program}")
+        }
+        None => program.to_owned(),
+    };
+    let mut command = Vec::with_capacity(arguments.len() + 1);
+    command.push(executable);
+    command.extend(arguments.iter().cloned());
+    Ok(command)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,5 +226,68 @@ mod tests {
             build_ssh_argv(&ssh_profile(), "bh-project", &[String::new()]),
             Err(SshCommandError::InvalidArgument { index: 0 })
         );
+    }
+
+    const LOCAL: &str = r#"{"id":"here","display_name":"本机","transport":"local"}"#;
+    const LOCAL_BIN: &str = r#"{
+        "id":"here","display_name":"本机","transport":"local",
+        "local_bin_dir":"/opt/bioharness/venv/bin/"
+    }"#;
+
+    #[test]
+    fn local_argv_uses_a_bare_program_when_no_bin_dir_is_given() {
+        let profile = ConnectionProfile::from_json(LOCAL).expect("profile");
+        let argv = build_local_argv(
+            &profile,
+            "bh-project",
+            &["cell".to_owned(), "list".to_owned()],
+        )
+        .expect("argv");
+        assert_eq!(argv, vec!["bh-project", "cell", "list"]);
+    }
+
+    #[test]
+    fn local_argv_prefixes_the_stated_bin_directory_without_a_double_slash() {
+        let profile = ConnectionProfile::from_json(LOCAL_BIN).expect("profile");
+        let argv =
+            build_local_argv(&profile, "bioharness-host", &["now".to_owned()]).expect("argv");
+        assert_eq!(argv[0], "/opt/bioharness/venv/bin/bioharness-host");
+        assert_eq!(argv.len(), 2);
+    }
+
+    #[test]
+    fn local_argv_still_refuses_a_program_off_the_allowlist() {
+        let profile = ConnectionProfile::from_json(LOCAL).expect("profile");
+        let error = build_local_argv(&profile, "sh", &["-c".to_owned(), "id".to_owned()])
+            .expect_err("must refuse");
+        assert_eq!(
+            error,
+            super::SshCommandError::ProgramNotAllowed {
+                program: "sh".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn local_argv_refuses_an_ssh_profile() {
+        let profile = ConnectionProfile::from_json(
+            r#"{"id":"lab","display_name":"Lab","transport":"ssh","host":"h.example.org"}"#,
+        )
+        .expect("profile");
+        let error = build_local_argv(&profile, "bh-project", &[]).expect_err("must refuse");
+        assert_eq!(
+            error,
+            super::SshCommandError::WrongTransport {
+                transport: Transport::Ssh
+            }
+        );
+    }
+
+    #[test]
+    fn local_argv_refuses_an_argument_with_a_control_character() {
+        let profile = ConnectionProfile::from_json(LOCAL).expect("profile");
+        let error = build_local_argv(&profile, "bh-project", &["a\u{7}b".to_owned()])
+            .expect_err("must refuse");
+        assert_eq!(error, super::SshCommandError::InvalidArgument { index: 0 });
     }
 }

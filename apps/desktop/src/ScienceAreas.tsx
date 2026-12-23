@@ -29,7 +29,7 @@ import {
   type AlertSignals,
 } from "@bioharness/shared-ui";
 
-import { LocalTransport, NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
+import { NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
 import { coreNow, readRunEvents, streamRunEvents, toBridgeError } from "./ipc.js";
 
 /** Convert Core's answer into the four-banner signals we can actually justify. */
@@ -41,7 +41,7 @@ function bannersFor(now: CoreNowView | null): AlertSignals {
   return now.action === "BEGIN" ? { waitForUser: now.instruction } : {};
 }
 
-export function WorkflowArea({ rawProfile, transport, selection }: AreaProps): ReactElement {
+export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement {
   const { detail, error, loading, reload } = useCellDetail(rawProfile, selection);
   const [requestId, setRequestId] = useState<string | null>(null);
   const [now, setNow] = useState<CoreNowView | null>(null);
@@ -64,9 +64,6 @@ export function WorkflowArea({ rawProfile, transport, selection }: AreaProps): R
     }
   }, [rawProfile, selection, requestId]);
 
-  if (transport !== "ssh") {
-    return <LocalTransport />;
-  }
   if (selection === null) {
     return <NoSelection />;
   }
@@ -167,7 +164,7 @@ export function WorkflowArea({ rawProfile, transport, selection }: AreaProps): R
   );
 }
 
-export function TraceArea({ rawProfile, transport, selection }: AreaProps): ReactElement {
+export function TraceArea({ rawProfile, selection }: AreaProps): ReactElement {
   const [url, setUrl] = useState("http://127.0.0.1:8197");
   const [tokenFile, setTokenFile] = useState("");
   const [runId, setRunId] = useState("");
@@ -248,9 +245,6 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
     }
   }, [rawProfile, url, tokenFile, runId]);
 
-  if (transport !== "ssh") {
-    return <LocalTransport />;
-  }
 
   return (
     <Panel
@@ -318,12 +312,9 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
   );
 }
 
-export function CapabilitiesArea({ rawProfile, transport, selection }: AreaProps): ReactElement {
+export function CapabilitiesArea({ rawProfile, selection }: AreaProps): ReactElement {
   const { detail, error, loading, reload } = useCellDetail(rawProfile, selection);
 
-  if (transport !== "ssh") {
-    return <LocalTransport />;
-  }
   if (selection === null) {
     return <NoSelection />;
   }
