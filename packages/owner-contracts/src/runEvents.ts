@@ -1,0 +1,73 @@
+//! Decoded Receptor event stream, as handed over by the Rust bridge.
+//!
+//! The bridge already parsed the SSE framing; here we only refuse anything that does not
+//! match, so the renderer never renders a half-decoded frame as if it were complete.
+
+export interface RunFrame {
+  readonly id: number | null;
+  readonly event: string;
+  readonly data: string;
+}
+
+export interface RunStreamView {
+  readonly frames: readonly RunFrame[];
+  readonly cleanEnd: boolean;
+  readonly lastEventId: number | null;
+  readonly verdict: string;
+  readonly timedOut: boolean;
+}
+
+function asRecord(value: unknown, where: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${where} 不是对象`);
+  }
+  return value as Record<string, unknown>;
+}
+
+/** Parse the bridge's event-stream payload. */
+export function parseRunStream(raw: string): RunStreamView {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw) as unknown;
+  } catch {
+    throw new Error("事件流输出不是合法 JSON");
+  }
+  const record = asRecord(body, "事件流输出");
+  const frames = record["frames"];
+  if (!Array.isArray(frames)) {
+    throw new Error("事件流输出缺少 frames 数组");
+  }
+  const parsed = frames.map((item, index) => {
+    const frame = asRecord(item, `frames[${index}]`);
+    const id = frame["id"];
+    const event = frame["event"];
+    const data = frame["data"];
+    if (typeof event !== "string" || event.length === 0) {
+      throw new Error(`frames[${index}].event 缺失`);
+    }
+    if (typeof data !== "string") {
+      throw new Error(`frames[${index}].data 缺失`);
+    }
+    if (id !== null && (typeof id !== "number" || !Number.isInteger(id) || id < 0)) {
+      throw new Error(`frames[${index}].id 不是非负整数`);
+    }
+    return { id: id as number | null, event, data };
+  });
+
+  const cleanEnd = record["cleanEnd"];
+  const verdict = record["verdict"];
+  if (typeof cleanEnd !== "boolean" || typeof verdict !== "string") {
+    throw new Error("事件流输出缺少 cleanEnd / verdict");
+  }
+  const cursor = record["lastEventId"];
+  if (cursor !== null && (typeof cursor !== "number" || !Number.isInteger(cursor))) {
+    throw new Error("lastEventId 不是整数");
+  }
+  return {
+    frames: parsed,
+    cleanEnd,
+    lastEventId: cursor as number | null,
+    verdict,
+    timedOut: record["timedOut"] === true,
+  };
+}

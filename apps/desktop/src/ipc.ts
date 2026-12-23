@@ -59,3 +59,18 @@ export async function listCells(rawProfile: string, root: string): Promise<strin
   }
   return invoke<string>("list_cells", { rawProfile, root });
 }
+
+/** Read one run's Receptor event stream, bounded by `waitMs` (read-only, resumable). */
+export async function readRunEvents(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  runId: string,
+  lastEventId: number | null,
+  waitMs: number,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取事件流需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("read_run_events", { rawProfile, url, tokenFile, runId, lastEventId, waitMs });
+}
