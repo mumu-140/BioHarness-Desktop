@@ -118,6 +118,29 @@ pub fn run_program_bounded(
     Ok(BoundedOutput { stdout, timed_out })
 }
 
+/// Start `argv` with a piped stdout so the caller can decode frames while it runs.
+///
+/// A live event stream never exits on its own, so the caller keeps the child handle and
+/// decides when to stop it. Killing the local client does not cancel the run on the owner —
+/// that is `bh-receptor interrupt`, an explicit action, never a side effect of closing a panel.
+///
+/// # Errors
+/// Returns a readable message when the argv is empty or the process cannot be spawned.
+pub fn spawn_stream(argv: &[String]) -> Result<std::process::Child, String> {
+    use std::process::Stdio;
+
+    let Some((executable, rest)) = argv.split_first() else {
+        return Err("空命令，拒绝执行".to_owned());
+    };
+    Command::new(executable)
+        .args(rest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("无法启动 {executable}：{error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::run_program;
@@ -135,6 +158,11 @@ mod tests {
 
     #[test]
     fn an_empty_argv_is_refused_before_spawning() {
+        assert!(super::spawn_stream(&[]).is_err());
+    }
+
+    #[test]
+    fn an_empty_argv_is_refused_by_the_bounded_runner() {
         assert!(run_program(&[]).is_err());
     }
 }

@@ -124,8 +124,8 @@ export type { CellDetailView, RecordDocumentView, RecordRefView } from "./cellDe
 export { parseCellViews, parseDiscoveryView } from "./ownerView.js";
 export type { CellView, DiscoveryView, ProjectRef } from "./ownerView.js";
 
-export { parseRunStream, summariseRunEnd } from "./runEvents.js";
-export type { RunEndSummary, RunFrame, RunStreamView } from "./runEvents.js";
+export { parseRunFrame, parseRunStream, parseRunStreamEnd, summariseRunEnd } from "./runEvents.js";
+export type { RunEndSummary, RunFrame, RunStreamEnd, RunStreamView } from "./runEvents.js";
 
 export type {
   CoreNowGuidance,

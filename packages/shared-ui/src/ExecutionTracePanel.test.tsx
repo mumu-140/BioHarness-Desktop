@@ -10,6 +10,38 @@ const FRAMES = [
 ];
 
 describe("ExecutionTracePanel", () => {
+  it("says a live push is live without claiming success before run.ended", () => {
+    const html = renderToStaticMarkup(
+      createElement(ExecutionTracePanel, {
+        frames: [FRAMES[0]!],
+        cleanEnd: false,
+        verdict: "推流中",
+        runEnd: null,
+        gaps: [],
+        live: { active: true, timedOut: false },
+      }),
+    );
+    expect(html).toContain('data-testid="trace-live"');
+    expect(html).toContain("推流中");
+    expect(html).toContain("不判成功");
+    expect(html).not.toContain("已交付");
+  });
+
+  it("reports a deadline stop as resumable, not as an end", () => {
+    const html = renderToStaticMarkup(
+      createElement(ExecutionTracePanel, {
+        frames: [FRAMES[0]!],
+        cleanEnd: false,
+        verdict: "early-eof",
+        runEnd: null,
+        gaps: [],
+        live: { active: false, timedOut: true },
+      }),
+    );
+    expect(html).toContain("可按 lastEventId 续传");
+    expect(html).toContain('data-testid="trace-early-eof"');
+  });
+
   it("claims nothing before the stream has been read", () => {
     const html = renderToStaticMarkup(
       createElement(ExecutionTracePanel, {

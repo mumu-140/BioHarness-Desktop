@@ -72,6 +72,81 @@ export function parseRunStream(raw: string): RunStreamView {
   };
 }
 
+/**
+ * Parse one frame pushed over the IPC channel while the stream is still open.
+ *
+ * Fail-closed: a frame the bridge could not express as `{id, event, data}` is a protocol
+ * error, never a frame the UI should half-render.
+ */
+export function parseRunFrame(raw: string): RunFrame {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw) as unknown;
+  } catch {
+    throw new Error("推流帧不是合法 JSON");
+  }
+  const frame = asRecord(body, "推流帧");
+  const id = frame["id"];
+  const event = frame["event"];
+  const data = frame["data"];
+  if (typeof event !== "string" || event.length === 0) {
+    throw new Error("推流帧缺少 event");
+  }
+  if (typeof data !== "string") {
+    throw new Error("推流帧缺少 data");
+  }
+  if (id !== null && (typeof id !== "number" || !Number.isInteger(id) || id < 0)) {
+    throw new Error("推流帧的 id 不是非负整数");
+  }
+  return { id: id as number | null, event, data };
+}
+
+/** End-of-stream verdict for a live push, where the frames arrived one by one. */
+export interface RunStreamEnd {
+  /** How many frames the bridge forwarded before the stream closed. */
+  readonly frames: number;
+  readonly cleanEnd: boolean;
+  readonly lastEventId: number | null;
+  readonly verdict: string;
+  readonly timedOut: boolean;
+}
+
+/**
+ * Parse the bridge's end-of-stream payload for a live push.
+ *
+ * The frames are not repeated here — they were already delivered as they arrived — so a
+ * payload without the verdict fields is a protocol error, never "nothing happened".
+ */
+export function parseRunStreamEnd(raw: string): RunStreamEnd {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw) as unknown;
+  } catch {
+    throw new Error("推流结束输出不是合法 JSON");
+  }
+  const record = asRecord(body, "推流结束输出");
+  const frames = record["frames"];
+  const cleanEnd = record["cleanEnd"];
+  const verdict = record["verdict"];
+  if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 0) {
+    throw new Error("推流结束输出缺少 frames 计数");
+  }
+  if (typeof cleanEnd !== "boolean" || typeof verdict !== "string") {
+    throw new Error("推流结束输出缺少 cleanEnd / verdict");
+  }
+  const cursor = record["lastEventId"];
+  if (cursor !== null && (typeof cursor !== "number" || !Number.isInteger(cursor))) {
+    throw new Error("推流结束输出的 lastEventId 不是整数");
+  }
+  return {
+    frames,
+    cleanEnd,
+    lastEventId: cursor as number | null,
+    verdict,
+    timedOut: record["timedOut"] === true,
+  };
+}
+
 /** The scientific answer Core attached to `run.ended`, if it sent one. */
 export interface RunEndSummary {
   readonly reason: string;

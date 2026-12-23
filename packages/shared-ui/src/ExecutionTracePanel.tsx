@@ -13,6 +13,14 @@ export interface RunEndView {
   readonly requestOpen: string | null;
 }
 
+/** State of a live push: frames arrive while the run is still open. */
+export interface TraceLiveState {
+  /** True while the bridge is still forwarding frames. */
+  readonly active: boolean;
+  /** True when the push stopped at its deadline, so the cursor is resumable. */
+  readonly timedOut: boolean;
+}
+
 export interface ExecutionTracePanelProps {
   /** False until the bridge has actually been asked: nothing has been observed, so nothing is claimed. */
   readonly loaded?: boolean;
@@ -21,6 +29,8 @@ export interface ExecutionTracePanelProps {
   readonly verdict: string;
   readonly runEnd: RunEndView | null;
   readonly gaps: readonly string[];
+  /** Live push state; omitted for a bounded one-shot read. */
+  readonly live?: TraceLiveState;
 }
 
 /**
@@ -36,6 +46,7 @@ export function ExecutionTracePanel({
   verdict,
   runEnd,
   gaps,
+  live,
 }: ExecutionTracePanelProps): ReactElement {
   if (!loaded) {
     return (
@@ -47,6 +58,20 @@ export function ExecutionTracePanel({
 
   return (
     <div data-testid="trace-panel">
+      {live !== undefined ? (
+        <section
+          data-testid="trace-live"
+          data-active={live.active ? "true" : "false"}
+          className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600"
+        >
+          {live.active
+            ? "推流中：帧到即显示；收到 run.ended 之前，任何阶段都不判成功。"
+            : live.timedOut
+              ? "推流已到时限并停止：已到达的帧全部保留，可按 lastEventId 续传，未收到 run.ended 仍不判成功。"
+              : "推流已结束：判定见下方桥接结论。"}
+        </section>
+      ) : null}
+
       {!cleanEnd ? (
         <section
           data-testid="trace-early-eof"

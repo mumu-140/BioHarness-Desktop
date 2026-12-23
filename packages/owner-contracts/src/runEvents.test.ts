@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRunStream, summariseRunEnd } from "./runEvents.js";
+import { parseRunStream, parseRunStreamEnd, summariseRunEnd } from "./runEvents.js";
 
 const PAYLOAD = {
   frames: [
@@ -87,5 +87,40 @@ describe("summariseRunEnd", () => {
     expect(() =>
       summariseRunEnd([ended({ request_open: null })]),
     ).toThrow(/reason/);
+  });
+});
+
+describe("parseRunStreamEnd", () => {
+  it("carries the bridge verdict without inventing a success", () => {
+    const end = parseRunStreamEnd(
+      JSON.stringify({
+        frames: 4,
+        cleanEnd: false,
+        lastEventId: 27,
+        verdict: "事件流提前断开，可续传（未收到 run.ended，不得视为成功）",
+        timedOut: true,
+      }),
+    );
+    expect(end.frames).toBe(4);
+    expect(end.cleanEnd).toBe(false);
+    expect(end.lastEventId).toBe(27);
+    expect(end.verdict).toContain("不得视为成功");
+    expect(end.timedOut).toBe(true);
+  });
+
+  it("refuses a payload that dropped the verdict fields", () => {
+    expect(() => parseRunStreamEnd(JSON.stringify({ frames: 4 }))).toThrow(/cleanEnd/);
+    expect(() => parseRunStreamEnd(JSON.stringify({ cleanEnd: true, verdict: "x" }))).toThrow(
+      /frames/,
+    );
+    expect(() => parseRunStreamEnd("<html>")).toThrow(/JSON/);
+  });
+
+  it("keeps a null cursor as null, never as zero", () => {
+    const end = parseRunStreamEnd(
+      JSON.stringify({ frames: 0, cleanEnd: false, lastEventId: null, verdict: "v" }),
+    );
+    expect(end.lastEventId).toBeNull();
+    expect(end.timedOut).toBe(false);
   });
 });

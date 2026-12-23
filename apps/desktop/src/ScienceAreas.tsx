@@ -13,9 +13,11 @@ import { useCallback, useState, type ReactElement } from "react";
 import {
   parseCoreNow,
   parseRunStream,
+  parseRunStreamEnd,
   summariseRunEnd,
   type CoreNowView,
   type RunEndSummary,
+  type RunFrame,
   type RunStreamView,
 } from "@bioharness/owner-contracts";
 import {
@@ -28,7 +30,7 @@ import {
 } from "@bioharness/shared-ui";
 
 import { LocalTransport, NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
-import { coreNow, readRunEvents, toBridgeError } from "./ipc.js";
+import { coreNow, readRunEvents, streamRunEvents, toBridgeError } from "./ipc.js";
 
 /** Convert Core's answer into the four-banner signals we can actually justify. */
 function bannersFor(now: CoreNowView | null): AlertSignals {
@@ -173,10 +175,12 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
   const [runEnd, setRunEnd] = useState<RunEndSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState<{ active: boolean; timedOut: boolean } | null>(null);
 
   const load = useCallback(async () => {
     setBusy(true);
     setError(null);
+    setLive(null);
     try {
       const view = parseRunStream(await readRunEvents(rawProfile, url, tokenFile, runId, null, 8000));
       setStream(view);
@@ -185,6 +189,60 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
       setRunEnd(summariseRunEnd(view.frames));
     } catch (caught) {
       setError(toBridgeError(caught).message);
+    } finally {
+      setBusy(false);
+    }
+  }, [rawProfile, url, tokenFile, runId]);
+
+  // Live push: frames are appended as they arrive, and nothing is called a success until a
+  // terminal `run.ended` shows up in those very frames.
+  const push = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setRunEnd(null);
+    setLive({ active: true, timedOut: false });
+    const arrived: RunFrame[] = [];
+    const view = (frames: readonly RunFrame[], verdict: string): RunStreamView => ({
+      frames,
+      cleanEnd: false,
+      lastEventId: frames[frames.length - 1]?.id ?? null,
+      verdict,
+      timedOut: false,
+    });
+    setStream(view([], "推流中：帧到即显示；未收到 run.ended 前不判成功"));
+    try {
+      const raw = await streamRunEvents(
+        rawProfile,
+        url,
+        tokenFile,
+        runId,
+        null,
+        120_000,
+        (frame) => {
+          arrived.push(frame);
+          setStream(
+            view([...arrived], "推流中：帧到即显示；未收到 run.ended 前不判成功"),
+          );
+          const summary = summariseRunEnd(arrived);
+          if (summary !== null) {
+            setRunEnd(summary);
+          }
+        },
+        (message) => setError(message),
+      );
+      const end = parseRunStreamEnd(raw);
+      setStream({
+        frames: [...arrived],
+        cleanEnd: end.cleanEnd,
+        lastEventId: end.lastEventId,
+        verdict: end.verdict,
+        timedOut: end.timedOut,
+      });
+      setRunEnd(summariseRunEnd(arrived));
+      setLive({ active: false, timedOut: end.timedOut });
+    } catch (caught) {
+      setError(toBridgeError(caught).message);
+      setLive({ active: false, timedOut: false });
     } finally {
       setBusy(false);
     }
@@ -234,6 +292,14 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
         >
           {busy ? "读取中…" : "读取执行轨迹"}
         </button>
+        <button
+          type="button"
+          onClick={() => void push()}
+          disabled={busy}
+          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+        >
+          逐帧推流（最长 120s）
+        </button>
         {error !== null && <span className="text-xs text-amber-700">{error}</span>}
       </div>
 
@@ -245,6 +311,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
           verdict={stream?.verdict ?? "尚未读取"}
           runEnd={runEnd}
           gaps={["CLIENT_SOURCE_CLI"]}
+          {...(live === null ? {} : { live })}
         />
       </div>
     </Panel>
