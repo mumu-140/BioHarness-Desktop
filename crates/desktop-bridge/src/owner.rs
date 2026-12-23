@@ -20,6 +20,8 @@ pub enum OwnerError {
     InvalidRoot(String),
     /// An owner identifier (cell / record / digest) that we will not place on a command line.
     InvalidIdentifier { field: String, detail: String },
+    /// The owner refused a read on its own terms (for example a digest mismatch).
+    OwnerRefused(String),
 }
 
 impl std::fmt::Display for OwnerError {
@@ -32,6 +34,7 @@ impl std::fmt::Display for OwnerError {
             Self::Shape(detail) => write!(f, "owner 返回结构不符合契约：{detail}"),
             Self::InvalidRoot(detail) => write!(f, "项目根目录不合法：{detail}"),
             Self::InvalidIdentifier { field, detail } => write!(f, "{field} 不合法：{detail}"),
+            Self::OwnerRefused(detail) => write!(f, "owner 拒绝读取：{detail}"),
         }
     }
 }
@@ -314,6 +317,53 @@ pub fn parse_cell_detail(stdout: &str) -> Result<CellDetail, OwnerError> {
             })
             .collect(),
         has_handoff: raw.last_handoff.is_some(),
+    })
+}
+
+/// One T3 exactly as `bh-project record-read` returns it after its own digest check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordDocument {
+    pub record_id: String,
+    /// The digest the owner re-derived and accepted; not recomputed by this bridge.
+    pub sha256: String,
+    pub text: String,
+}
+
+#[derive(Deserialize)]
+struct RawRecordDocument {
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    r#ref: Option<RawRecordRef>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+/// Parse `bh-project record-read` output.
+///
+/// The owner prints `snake_case` (`ref.record_id`) and, on drift, a bare `{"error": …}` object.
+/// Both are handled here so the renderer only ever sees one camelCase contract.
+///
+/// # Errors
+/// A refusal payload, malformed JSON, or an empty body.
+pub fn parse_record_document(stdout: &str) -> Result<RecordDocument, OwnerError> {
+    let raw: RawRecordDocument = serde_json::from_str(stdout.trim())
+        .map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    if let Some(error) = raw.error {
+        return Err(OwnerError::OwnerRefused(error));
+    }
+    let reference = raw
+        .r#ref
+        .ok_or_else(|| OwnerError::Shape("record-read 输出缺少 ref".to_owned()))?;
+    let text = raw
+        .text
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| OwnerError::Shape("record-read 输出的 text 为空".to_owned()))?;
+    Ok(RecordDocument {
+        record_id: reference.record_id,
+        sha256: reference.sha256,
+        text,
     })
 }
 
@@ -644,5 +694,39 @@ mod detail_tests {
                 Err(OwnerError::InvalidIdentifier { .. })
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod record_document_tests {
+    use super::{parse_record_document, OwnerError};
+
+    #[test]
+    fn parses_the_owner_snake_case_record_into_a_camel_case_contract() {
+        let raw = r#"{"ref": {"cell_id": "c-1", "record_id": "rec-1",
+            "sha256": "abc"}, "text": "记录正文"}"#;
+        let document = parse_record_document(raw).expect("parse");
+        assert_eq!(document.record_id, "rec-1");
+        assert_eq!(document.sha256, "abc");
+        assert_eq!(document.text, "记录正文");
+    }
+
+    #[test]
+    fn turns_a_owner_refusal_into_a_refusal_not_a_success() {
+        let raw = r#"{"error": "RecordRefDigestMismatch",
+            "message": "supplied SHA256 differs from registered RecordRef"}"#;
+        match parse_record_document(raw) {
+            Err(OwnerError::OwnerRefused(code)) => assert_eq!(code, "RecordRefDigestMismatch"),
+            other => panic!("expected OwnerRefused, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn refuses_a_document_without_text() {
+        let raw = r#"{"ref": {"record_id": "rec-1", "sha256": "abc"}, "text": "   "}"#;
+        assert!(matches!(
+            parse_record_document(raw),
+            Err(OwnerError::Shape(_))
+        ));
     }
 }

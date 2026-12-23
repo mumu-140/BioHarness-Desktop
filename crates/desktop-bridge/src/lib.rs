@@ -23,8 +23,8 @@ pub use argv::{build_ssh_argv, SshCommandError};
 pub use opid::{operation_id, sha256_hex};
 pub use owner::{
     cell_show_argv, cells_argv, discover_argv, parse_cell_detail, parse_cells, parse_discovery,
-    record_read_argv, validate_root, CellDetail, CellSummary, Discovery, OwnerError, ProjectRef,
-    RecordRef, BH_PROJECT,
+    parse_record_document, record_read_argv, validate_root, CellDetail, CellSummary, Discovery,
+    OwnerError, ProjectRef, RecordDocument, RecordRef, BH_PROJECT,
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};
 pub use receptor::{events_argv, validate_loopback_url, ReceptorError, BH_RECEPTOR};

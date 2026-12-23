@@ -12,8 +12,8 @@ pub mod runner;
 
 use desktop_bridge::{
     build_ssh_argv, cell_show_argv, cells_argv, discover_argv, events_argv, parse_cell_detail,
-    parse_cells, parse_discovery, record_read_argv, ConnectionProfile, Decoder, LayerStatus,
-    ScientificStatus, Transport, BH_PROJECT, BH_RECEPTOR,
+    parse_cells, parse_discovery, parse_record_document, record_read_argv, ConnectionProfile,
+    Decoder, LayerStatus, ScientificStatus, Transport, BH_PROJECT, BH_RECEPTOR,
 };
 
 /// Validate a JSON profile and echo the normalised form.
@@ -139,9 +139,8 @@ fn read_record(
     let args = record_read_argv(&root, &cell_id, &record_id, &sha256)
         .map_err(|error| error.to_string())?;
     run_owner_read(&raw_profile, args, |stdout| {
-        serde_json::from_str::<serde_json::Value>(stdout.trim())
-            .map_err(|error| format!("owner 返回的不是 JSON：{error}"))?;
-        Ok(stdout.trim().to_owned())
+        let document = parse_record_document(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&document).map_err(|error| error.to_string())
     })
 }
 

@@ -105,13 +105,21 @@ export function parseCellDetail(raw: string): CellDetailView {
   };
 }
 
-/** Parse the bridge's `record-read` payload. */
+/**
+ * Parse the bridge's `record-read` payload.
+ *
+ * The bridge already normalised the owner's `snake_case`/`ref`-wrapped answer into the flat
+ * camelCase contract, so a `ref` object here means the two sides drifted apart — refuse it
+ * rather than reading through it.
+ */
 export function parseRecordDocument(raw: string): RecordDocumentView {
   const body = asRecord(parseJson(raw, "record-read 输出"), "record-read 输出");
-  const ref = asRecord(body["ref"], "record-read 输出.ref");
+  if (body["ref"] !== undefined) {
+    throw new Error("record-read 输出仍是 owner 原始形状（含 ref），桥接未做规范化");
+  }
   return {
-    recordId: asText(ref["recordId"], "ref.recordId"),
-    sha256: asText(ref["sha256"], "ref.sha256"),
+    recordId: asText(body["recordId"], "recordId"),
+    sha256: asText(body["sha256"], "sha256"),
     text: asText(body["text"], "text"),
   };
 }

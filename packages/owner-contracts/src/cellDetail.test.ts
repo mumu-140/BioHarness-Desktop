@@ -49,18 +49,23 @@ describe("parseCellDetail", () => {
 });
 
 describe("parseRecordDocument", () => {
-  it("parses a record the owner already digest-checked", () => {
-    const raw = JSON.stringify({
-      ref: { cellId: "c", recordId: "rec-1", sha256: "c".repeat(64) },
-      text: "记录正文",
-    });
+  it("parses the bridge's normalised record", () => {
+    const raw = JSON.stringify({ recordId: "rec-1", sha256: "c".repeat(64), text: "记录正文" });
     const view = parseRecordDocument(raw);
     expect(view.recordId).toBe("rec-1");
     expect(view.text).toBe("记录正文");
   });
 
+  it("refuses the owner's raw shape so the two sides cannot drift silently", () => {
+    const raw = JSON.stringify({
+      ref: { cell_id: "c", record_id: "rec-1", sha256: "c" },
+      text: "记录正文",
+    });
+    expect(() => parseRecordDocument(raw)).toThrow(/规范化/);
+  });
+
   it("refuses a record document with empty text", () => {
-    const raw = JSON.stringify({ ref: { recordId: "rec-1", sha256: "c" }, text: "" });
+    const raw = JSON.stringify({ recordId: "rec-1", sha256: "c", text: "" });
     expect(() => parseRecordDocument(raw)).toThrow(/text/);
   });
 });
