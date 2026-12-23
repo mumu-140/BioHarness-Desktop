@@ -51,6 +51,9 @@
       "wix": {
         "language": "zh-CN"
       }
-    }
+    },
+    "resources": [
+      "engine/bh-engine/**/*"
+    ]
   }
 }
