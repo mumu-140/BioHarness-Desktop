@@ -38,6 +38,7 @@ describe("parseCellViews", () => {
     projectId: "cc60a550-b673-482e-9fa3-73a9ff3c924b",
     name: "PPGR 肽段筛选",
     question: "哪些肽段可被富集？",
+    parentCellId: null,
     recordCount: 2,
     hasHandoff: false,
   };
@@ -52,6 +53,21 @@ describe("parseCellViews", () => {
   it("treats a blank question as unknown, not as empty text", () => {
     const [cell] = parseCellViews(JSON.stringify([{ ...CELL, question: "" }]));
     expect(cell?.question).toBeNull();
+  });
+
+  it("keeps the owner's parent edge and defaults a missing one to null", () => {
+    const [child] = parseCellViews(JSON.stringify([{ ...CELL, parentCellId: "root-cell" }]));
+    expect(child?.parentCellId).toBe("root-cell");
+    const [legacy] = parseCellViews(
+      JSON.stringify([{ ...CELL, parentCellId: undefined }]),
+    );
+    expect(legacy?.parentCellId).toBeNull();
+  });
+
+  it("rejects a parent edge that is neither a string nor null", () => {
+    expect(() =>
+      parseCellViews(JSON.stringify([{ ...CELL, parentCellId: 7 }])),
+    ).toThrow(/parentCellId/);
   });
 
   it("rejects a cell without a name", () => {

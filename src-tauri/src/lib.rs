@@ -11,9 +11,10 @@
 pub mod runner;
 
 use desktop_bridge::{
-    build_ssh_argv, cell_show_argv, cells_argv, discover_argv, events_argv, parse_cell_detail,
-    parse_cells, parse_discovery, parse_record_document, record_read_argv, ConnectionProfile,
-    Decoder, LayerStatus, ScientificStatus, Transport, BH_PROJECT, BH_RECEPTOR,
+    build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv, events_argv,
+    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_record_document,
+    record_read_argv, ConnectionProfile, CoreNowOutcome, Decoder, LayerStatus, ScientificStatus,
+    Transport, BH_HOST, BH_PROJECT, BH_RECEPTOR,
 };
 
 /// Validate a JSON profile and echo the normalised form.
@@ -144,6 +145,57 @@ fn read_record(
     })
 }
 
+/// `bioharness-host now --workspace <workspace> [request_id]` — what Core says to do next.
+///
+/// Core's refusal (`ok=false`) is a verdict, not a transport failure, so it is returned as a
+/// normal payload with `ok: false` and its own `code` / `knownRequestIds` intact.
+///
+/// # Errors
+/// Profile/argv rejection, transport failure, or a payload that is neither guidance nor a
+/// refusal.
+#[tauri::command]
+fn core_now(
+    raw_profile: String,
+    workspace: String,
+    request_id: Option<String>,
+) -> Result<String, String> {
+    let now_args =
+        core_now_argv(&workspace, request_id.as_deref()).map_err(|error| error.to_string())?;
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Ssh {
+        return Err("读取 Core 需要 SSH 通道；本机形态等 Track C".to_owned());
+    }
+    let argv = build_ssh_argv(&profile, BH_HOST, &now_args).map_err(|error| error.to_string())?;
+    // A refusal exits non-zero, so the run may come back as an error string carrying Core's
+    // own JSON on stdout; re-parse whatever we got before deciding it failed.
+    let payload = match runner::run_program(&argv) {
+        Ok(output) => output.stdout,
+        Err(message) => message,
+    };
+    match parse_core_now(&extract_json(&payload)) {
+        Ok(CoreNowOutcome::Guidance(snapshot)) => {
+            let mut value = serde_json::to_value(&snapshot).map_err(|error| error.to_string())?;
+            value["ok"] = serde_json::Value::Bool(true);
+            serde_json::to_string(&value).map_err(|error| error.to_string())
+        }
+        Ok(CoreNowOutcome::Refused(refusal)) => {
+            let mut value = serde_json::to_value(&refusal).map_err(|error| error.to_string())?;
+            value["ok"] = serde_json::Value::Bool(false);
+            serde_json::to_string(&value).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Pull the first JSON object out of a runner error string (`<cli> 执行失败：{...}`).
+fn extract_json(payload: &str) -> String {
+    let trimmed = payload.trim();
+    if let Some(start) = trimmed.find('{') {
+        return trimmed[start..].trim().to_owned();
+    }
+    trimmed.to_owned()
+}
+
 /// Read the Receptor event stream of one run, bounded by a deadline.
 ///
 /// Returns the decoded frames plus the honest verdict: a stream that stops without a
@@ -209,6 +261,7 @@ pub fn run() {
             list_cells,
             cell_detail,
             read_record,
+            core_now,
             read_run_events
         ])
         .run(tauri::generate_context!())

@@ -71,3 +71,51 @@ export function parseRunStream(raw: string): RunStreamView {
     timedOut: record["timedOut"] === true,
   };
 }
+
+/** The scientific answer Core attached to `run.ended`, if it sent one. */
+export interface RunEndSummary {
+  readonly reason: string;
+  readonly detail: string;
+  /** `null` when Core sent `request_open: null` — the UI must render `UNKNOWN`. */
+  readonly requestOpen: string | null;
+}
+
+/**
+ * Read the **last** `run.ended` frame.
+ *
+ * Returns `null` when the stream never ended cleanly, so the caller cannot accidentally treat
+ * a truncated stream (`cleanEnd === false`) as a finished run. A `run.ended` whose payload is
+ * malformed is thrown on: that is contract drift, not a missing answer.
+ */
+export function summariseRunEnd(frames: readonly RunFrame[]): RunEndSummary | null {
+  const ended = frames.filter((frame) => frame.event === "run.ended");
+  const last = ended.at(-1);
+  if (last === undefined) {
+    return null;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(last.data) as unknown;
+  } catch {
+    throw new Error("run.ended 的 data 不是合法 JSON");
+  }
+  const record = asRecord(body, "run.ended.data");
+  const data = asRecord(record["data"] ?? {}, "run.ended.data.data");
+  const reason = data["reason"];
+  if (typeof reason !== "string" || reason.length === 0) {
+    throw new Error("run.ended 缺少 reason");
+  }
+  const detail = data["detail"];
+  if (detail !== undefined && typeof detail !== "string") {
+    throw new Error("run.ended.detail 不是字符串");
+  }
+  const requestOpen = data["request_open"];
+  if (requestOpen !== null && requestOpen !== undefined && typeof requestOpen !== "string") {
+    throw new Error("run.ended.request_open 既不是字符串也不是 null");
+  }
+  return {
+    reason,
+    detail: typeof detail === "string" ? detail : "",
+    requestOpen: typeof requestOpen === "string" ? requestOpen : null,
+  };
+}

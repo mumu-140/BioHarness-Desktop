@@ -11,6 +11,7 @@
 //! Nothing here writes to an owner.
 
 pub mod argv;
+pub mod core;
 pub mod opid;
 pub mod owner;
 pub mod profile;
@@ -20,6 +21,10 @@ pub mod sse;
 pub mod status;
 
 pub use argv::{build_ssh_argv, SshCommandError};
+pub use core::{
+    core_now_argv, parse_core_now, CoreNowOutcome, CoreNowSnapshot, CoreProblem, CoreRefusal,
+    BH_HOST,
+};
 pub use opid::{operation_id, sha256_hex};
 pub use owner::{
     cell_show_argv, cells_argv, discover_argv, parse_cell_detail, parse_cells, parse_discovery,

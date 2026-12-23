@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRunStream } from "./runEvents.js";
+import { parseRunStream, summariseRunEnd } from "./runEvents.js";
 
 const PAYLOAD = {
   frames: [
@@ -44,5 +44,48 @@ describe("parseRunStream", () => {
 
   it("rejects a payload without the honest verdict fields", () => {
     expect(() => parseRunStream(JSON.stringify({ frames: [] }))).toThrow(/cleanEnd \/ verdict/);
+  });
+});
+
+describe("summariseRunEnd", () => {
+  const started = { id: 21, event: "run.started", data: "{}" };
+  const ended = (data: unknown) => ({
+    id: 30,
+    event: "run.ended",
+    data: JSON.stringify({ seq: 30, type: "run.ended", data }),
+  });
+
+  it("keeps request_open null as null so the UI renders UNKNOWN", () => {
+    const summary = summariseRunEnd([
+      started,
+      ended({ reason: "FINISHED", detail: "", request_open: null, request_authority: "Core" }),
+    ]);
+    expect(summary).toEqual({ reason: "FINISHED", detail: "", requestOpen: null });
+  });
+
+  it("passes a real request id through verbatim", () => {
+    const summary = summariseRunEnd([ended({ reason: "FINISHED", request_open: "req-7" })]);
+    expect(summary?.requestOpen).toBe("req-7");
+    expect(summary?.detail).toBe("");
+  });
+
+  it("returns null when the stream never ended", () => {
+    expect(summariseRunEnd([started])).toBeNull();
+  });
+
+  it("uses the last run.ended when a resumed stream repeats it", () => {
+    const summary = summariseRunEnd([
+      ended({ reason: "INTERRUPTED", request_open: null }),
+      ended({ reason: "FINISHED", request_open: "req-9" }),
+    ]);
+    expect(summary?.reason).toBe("FINISHED");
+    expect(summary?.requestOpen).toBe("req-9");
+  });
+
+  it("throws on a run.ended whose payload drifted", () => {
+    expect(() => summariseRunEnd([{ id: 30, event: "run.ended", data: "<html>" }])).toThrow(/JSON/);
+    expect(() =>
+      summariseRunEnd([ended({ request_open: null })]),
+    ).toThrow(/reason/);
   });
 });

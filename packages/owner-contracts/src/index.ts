@@ -107,8 +107,11 @@ export function readOwnerValue<T>(
 export const CAPABILITY_AREAS = [
   { id: "console", label: "工作台", surface: "owner-contracts" },
   { id: "canvas", label: "研究画布", surface: "owner-contracts" },
+  { id: "workflow", label: "科学工作流", surface: "core-now" },
   { id: "dialogue", label: "对话", surface: "receptor" },
+  { id: "trace", label: "执行追踪", surface: "receptor" },
   { id: "evidence", label: "证据与交付", surface: "owner-contracts" },
+  { id: "capabilities", label: "能力目录", surface: "owner-contracts" },
   { id: "host", label: "宿主与通道", surface: "local-sandbox" },
   { id: "settings", label: "设置", surface: "local" },
 ] as const;
@@ -121,5 +124,13 @@ export type { CellDetailView, RecordDocumentView, RecordRefView } from "./cellDe
 export { parseCellViews, parseDiscoveryView } from "./ownerView.js";
 export type { CellView, DiscoveryView, ProjectRef } from "./ownerView.js";
 
-export { parseRunStream } from "./runEvents.js";
-export type { RunFrame, RunStreamView } from "./runEvents.js";
+export { parseRunStream, summariseRunEnd } from "./runEvents.js";
+export type { RunEndSummary, RunFrame, RunStreamView } from "./runEvents.js";
+
+export type {
+  CoreNowGuidance,
+  CoreNowRefusal,
+  CoreNowView,
+  CoreProblemView,
+} from "./coreNow.js";
+export { parseCoreNow } from "./coreNow.js";

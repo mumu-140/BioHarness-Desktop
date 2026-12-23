@@ -19,6 +19,7 @@ export interface CellView {
   readonly projectId: string;
   readonly name: string;
   readonly question: string | null;
+  readonly parentCellId: string | null;
   readonly recordCount: number;
 }
 
@@ -85,12 +86,17 @@ export function parseCellViews(raw: string): readonly CellView[] {
   return body.map((item, index) => {
     const record = asRecord(item, `cells[${index}]`);
     const question = record["question"];
+    const parent = record["parentCellId"];
+    if (parent !== null && parent !== undefined && typeof parent !== "string") {
+      throw new Error(`cells[${index}].parentCellId 既不是字符串也不是 null`);
+    }
     const count = record["recordCount"];
     return {
       cellId: asText(record["cellId"], `cells[${index}].cellId`),
       projectId: asText(record["projectId"], `cells[${index}].projectId`),
       name: asText(record["name"], `cells[${index}].name`),
       question: typeof question === "string" && question.length > 0 ? question : null,
+      parentCellId: typeof parent === "string" && parent.length > 0 ? parent : null,
       recordCount: typeof count === "number" && Number.isFinite(count) ? count : 0,
     };
   });

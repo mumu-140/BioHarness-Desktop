@@ -86,6 +86,8 @@ pub struct CellSummary {
     pub purpose: Option<String>,
     pub scope: Option<String>,
     pub expected_delivery: Option<String>,
+    /// The owner's own `parent_cell_id`: the only edge the Canvas is allowed to draw.
+    pub parent_cell_id: Option<String>,
     pub record_count: usize,
     pub has_handoff: bool,
 }
@@ -106,6 +108,8 @@ struct RawCell {
     name: String,
     #[serde(default)]
     intent: Option<RawIntent>,
+    #[serde(default)]
+    parent_cell_id: Option<String>,
     #[serde(default)]
     record_refs: Vec<serde_json::Value>,
     #[serde(default)]
@@ -448,6 +452,7 @@ pub fn parse_cells(raw: &str) -> Result<Vec<CellSummary>, OwnerError> {
             expected_delivery: intent
                 .as_ref()
                 .and_then(|value| value.expected_delivery.clone()),
+            parent_cell_id: raw_cell.parent_cell_id,
             record_count: raw_cell.record_refs.len(),
             has_handoff: raw_cell.last_handoff.is_some(),
         });
@@ -517,6 +522,18 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_owner_parent_edge_for_the_canvas() {
+        let cells = parse_cells(CELLS).expect("valid payload");
+        assert_eq!(cells[0].parent_cell_id, None);
+        let child = r#"[{"schema_version": 1, "cell_id": "c2", "project_id": "p1", "name": "子分支", "parent_cell_id": "8463ab34-977d-4404-bad5-69b5d6186de4"}]"#;
+        let cells = parse_cells(child).expect("valid payload");
+        assert_eq!(
+            cells[0].parent_cell_id.as_deref(),
+            Some("8463ab34-977d-4404-bad5-69b5d6186de4")
+        );
+    }
+
+    #[test]
     fn cell_without_question_is_not_addressable() {
         let raw = r#"[{"schema_version": 1, "cell_id": "c1", "project_id": "p1", "name": "空壳"}]"#;
         let cells = parse_cells(raw).expect("valid payload");
@@ -546,10 +563,12 @@ mod tests {
             purpose: None,
             scope: None,
             expected_delivery: None,
+            parent_cell_id: Some("root".to_owned()),
             record_count: 2,
             has_handoff: false,
         };
         let wire = serde_json::to_string(&cell).expect("serialize");
+        assert!(wire.contains("\"parentCellId\":\"root\""), "{wire}");
         assert!(wire.contains("\"recordCount\":2"), "{wire}");
         assert!(wire.contains("\"cellId\":\"c1\""), "{wire}");
         assert!(!wire.contains("record_count"), "{wire}");

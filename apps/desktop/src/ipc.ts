@@ -103,3 +103,20 @@ export async function readRunEvents(
   }
   return invoke<string>("read_run_events", { rawProfile, url, tokenFile, runId, lastEventId, waitMs });
 }
+
+/**
+ * Ask Core what should happen next (`bioharness-host now`).
+ *
+ * `requestId` is required by the caller: without it Core would silently pick the newest
+ * request (gap `G18`), which is exactly the kind of guess this client refuses to make.
+ */
+export async function coreNow(
+  rawProfile: string,
+  workspace: string,
+  requestId: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取 Core 需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("core_now", { rawProfile, workspace, requestId });
+}
