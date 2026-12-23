@@ -10,6 +10,8 @@
 
 pub mod runner;
 
+use tauri::Manager;
+
 use desktop_bridge::{
     build_local_argv, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
     events_argv, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
@@ -380,6 +382,24 @@ fn local_probe(raw_profile: String) -> Result<String, String> {
     Ok(serde_json::json!({ "programs": programs }).to_string())
 }
 
+/// Where the engine payload shipped inside this build lives, if the build has one.
+///
+/// A bundled payload is the difference between "install and it works" and "install, then go
+/// find a Python environment": the shell can seed the local profile from this path instead of
+/// asking the user to type it. `None` keeps the honest fallback (PATH lookup, then a readable
+/// spawn error).
+#[tauri::command]
+fn bundled_engine(app: tauri::AppHandle) -> Option<String> {
+    let base = app.path().resource_dir().ok()?;
+    let dir = base.join("engine").join("bh-engine");
+    // `.exe` exists only on Windows, and checking both keeps this honest on every platform.
+    let has_bh_project = dir.join("bh-project").is_file() || dir.join("bh-project.exe").is_file();
+    let resolved = has_bh_project.then(|| dir.to_string_lossy().to_string());
+    // One line on stderr so a smoke run can prove the payload was found without a screenshot.
+    eprintln!("bundled_engine -> {resolved:?}");
+    resolved
+}
+
 /// Run the desktop shell.
 ///
 /// # Panics
@@ -397,7 +417,8 @@ pub fn run() {
             core_now,
             read_run_events,
             stream_run_events,
-            local_probe
+            local_probe,
+            bundled_engine
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the BioHarness desktop shell");

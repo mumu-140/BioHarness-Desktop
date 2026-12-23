@@ -137,6 +137,25 @@ pub fn build_ssh_argv(
 /// # Errors
 /// Returns [`SshCommandError::WrongTransport`] for a non-local profile, the profile's own
 /// error when it is invalid, or the allowlist/argument errors shared with the SSH builder.
+/// Resolve the executable inside a local bin directory.
+///
+/// A bundled payload on Windows ships `bh-project.exe`, while the allowlist and the remote
+/// argv speak the bare program name, so joining blindly would point at a file that does not
+/// exist. Prefer the bare name, fall back to the platform suffix, and otherwise return the
+/// plain join so the spawn error still names the path the user gave us.
+fn local_executable(dir: &str, program: &str) -> String {
+    let trimmed = dir.trim_end_matches('/');
+    let bare = format!("{trimmed}/{program}");
+    if std::path::Path::new(&bare).is_file() {
+        return bare;
+    }
+    let suffixed = format!("{bare}.exe");
+    if std::path::Path::new(&suffixed).is_file() {
+        return suffixed;
+    }
+    bare
+}
+
 pub fn build_local_argv(
     profile: &ConnectionProfile,
     program: &str,
@@ -151,10 +170,7 @@ pub fn build_local_argv(
     validate_remote(program, arguments)?;
 
     let executable = match profile.local_bin_dir.as_deref() {
-        Some(dir) => {
-            let trimmed = dir.trim_end_matches('/');
-            format!("{trimmed}/{program}")
-        }
+        Some(dir) => local_executable(dir, program),
         None => program.to_owned(),
     };
     let mut command = Vec::with_capacity(arguments.len() + 1);
@@ -290,4 +306,27 @@ mod tests {
             .expect_err("must refuse");
         assert_eq!(error, super::SshCommandError::InvalidArgument { index: 0 });
     }
+    #[test]
+    fn local_executable_prefers_the_bare_name_then_the_exe_suffix() {
+        let dir = std::env::temp_dir().join(format!("bh-argv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir_str = dir.to_string_lossy().to_string();
+
+        // Nothing on disk: the plain join is returned so the error message stays truthful.
+        let missing = local_executable(&dir_str, "bh-project");
+        assert!(missing.ends_with("/bh-project"));
+
+        // A Windows-shaped payload: only the .exe exists, and that is what must be spawned.
+        let exe = dir.join("bh-mod.exe");
+        std::fs::write(&exe, b"").expect("write exe");
+        let resolved = local_executable(&dir_str, "bh-mod");
+        assert!(resolved.ends_with("bh-mod.exe"), "got {resolved}");
+
+        // A POSIX-shaped payload keeps the bare name even though .exe also exists.
+        std::fs::write(dir.join("bh-mod"), b"").expect("write bare");
+        let resolved = local_executable(&dir_str, "bh-mod");
+        assert!(resolved.ends_with("/bh-mod"), "got {resolved}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

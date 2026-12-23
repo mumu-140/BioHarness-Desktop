@@ -174,3 +174,16 @@ export async function localProbe(rawProfile: string): Promise<string> {
   }
   return invoke<string>("local_probe", { rawProfile });
 }
+
+/**
+ * Path of the engine payload shipped inside this build, or `null` when the build has none.
+ *
+ * The shell seeds the local profile from it, so "install and it works" does not depend on the
+ * user knowing where the bundled CLIs live.
+ */
+export async function bundledEngineDir(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>("bundled_engine");
+}

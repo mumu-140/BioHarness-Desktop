@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import {
   CAPABILITY_AREAS,
@@ -19,6 +19,7 @@ import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
 import { CapabilitiesArea, TraceArea, WorkflowArea } from "./ScienceAreas.js";
 
 import {
+  bundledEngineDir,
   discoverProjects,
   isTauriRuntime,
   layerBadge,
@@ -74,6 +75,25 @@ export function App(): ReactElement {
       setLocalCheckError(toBridgeError(error).message);
     }
   }, [form]);
+
+  // A build that ships an engine payload should not make the user hunt for its path: seed the
+  // local profile once, and say so, instead of silently running against PATH.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const dir = await bundledEngineDir();
+      if (cancelled || !dir) {
+        return;
+      }
+      setForm((current) =>
+        current.localBinDir ? current : { ...current, localBinDir: dir },
+      );
+      setNotice(`已使用安装包内置引擎：${dir}`);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const probe = useCallback(async () => {
     setNotice(null);
