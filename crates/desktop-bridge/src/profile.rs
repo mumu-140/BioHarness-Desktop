@@ -146,6 +146,32 @@ fn is_id_allowed(value: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
 }
 
+/// Whether `value` is an absolute path on the platform the shell runs on.
+///
+/// A Windows GUI gets Windows paths from its file dialogs (`C:\Users\me\.ssh\id_ed25519`), so
+/// accepting only POSIX paths would reject every path a Windows user can actually pick.
+fn is_absolute_path(value: &str) -> bool {
+    if cfg!(windows) {
+        let bytes = value.as_bytes();
+        let drive_absolute = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/');
+        // UNC share: \\server\share. POSIX-rooted paths stay valid because a Windows shell may
+        // legitimately carry one (e.g. a remote workspace path) and the remote side is POSIX.
+        drive_absolute || value.starts_with("\\\\") || value.starts_with('/')
+    } else {
+        value.starts_with('/')
+    }
+}
+
+/// Whether any path segment is the parent directory `..`, on either separator.
+fn has_parent_segment(value: &str) -> bool {
+    value
+        .split(['/', '\\'])
+        .any(|segment| segment == "..")
+}
+
 fn validate_identity_path(value: &str) -> Result<(), ProfileError> {
     if value.is_empty() {
         return Err(ProfileError::Empty {
@@ -157,7 +183,7 @@ fn validate_identity_path(value: &str) -> Result<(), ProfileError> {
             field: "identity_file",
         });
     }
-    if !value.starts_with('/') || value.split('/').any(|segment| segment == "..") {
+    if !is_absolute_path(value) || has_parent_segment(value) {
         return Err(ProfileError::InvalidIdentityPath {
             value: value.to_owned(),
         });
@@ -176,7 +202,7 @@ fn validate_local_bin_dir(value: &str) -> Result<(), ProfileError> {
             field: "local_bin_dir",
         });
     }
-    if !value.starts_with('/') || value.split('/').any(|segment| segment == "..") {
+    if !is_absolute_path(value) || has_parent_segment(value) {
         return Err(ProfileError::InvalidLocalBinDir {
             value: value.to_owned(),
         });
@@ -335,6 +361,43 @@ mod tests {
         )
         .expect("valid profile");
         assert_eq!(profile.ssh_port, 22);
+    }
+
+    // A Windows GUI only ever gets Windows paths from its file pickers, so the fail-closed
+    // validators must accept drive-absolute paths there while still refusing `..`.
+    #[cfg(windows)]
+    #[test]
+    fn accepts_windows_absolute_paths_on_windows() {
+        let identity = ConnectionProfile::from_json(
+            r#"{"id":"w","display_name":"W","transport":"ssh","host":"h.example.org",
+                "user":"u","identity_file":"C:\\Users\\me\\.ssh\\id_ed25519"}"#,
+        )
+        .expect("drive-absolute identity file");
+        assert_eq!(
+            identity.identity_file.as_deref(),
+            Some("C:\\Users\\me\\.ssh\\id_ed25519")
+        );
+
+        let bin_dir = ConnectionProfile::from_json(
+            r#"{"id":"w","display_name":"W","transport":"local","local_bin_dir":"C:\\Python312\\Scripts"}"#,
+        )
+        .expect("drive-absolute bin dir");
+        assert_eq!(
+            bin_dir.local_bin_dir.as_deref(),
+            Some("C:\\Python312\\Scripts")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn still_rejects_parent_segments_in_windows_paths() {
+        match ConnectionProfile::from_json(
+            r#"{"id":"w","display_name":"W","transport":"ssh","host":"h.example.org",
+                "user":"u","identity_file":"C:\\Users\\..\\id_ed25519"}"#,
+        ) {
+            Err(ProfileError::InvalidIdentityPath { .. }) => {}
+            other => panic!("expected InvalidIdentityPath, got {other:?}"),
+        }
     }
 
     #[test]
