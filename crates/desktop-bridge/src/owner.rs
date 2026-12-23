@@ -18,6 +18,8 @@ pub enum OwnerError {
     Shape(String),
     /// A project root from the UI is not something we are willing to pass to the owner.
     InvalidRoot(String),
+    /// An owner identifier (cell / record / digest) that we will not place on a command line.
+    InvalidIdentifier { field: String, detail: String },
 }
 
 impl std::fmt::Display for OwnerError {
@@ -29,6 +31,7 @@ impl std::fmt::Display for OwnerError {
             }
             Self::Shape(detail) => write!(f, "owner 返回结构不符合契约：{detail}"),
             Self::InvalidRoot(detail) => write!(f, "项目根目录不合法：{detail}"),
+            Self::InvalidIdentifier { field, detail } => write!(f, "{field} 不合法：{detail}"),
         }
     }
 }
@@ -163,6 +166,176 @@ pub fn cells_argv(root: &str) -> Result<Vec<String>, OwnerError> {
         "cell".to_owned(),
         "list".to_owned(),
     ])
+}
+
+/// One record reference carried by a Cell, with the owner's digest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordRef {
+    pub record_id: String,
+    /// The digest the owner recorded when the T3 was registered; never recomputed here.
+    pub sha256: String,
+}
+
+/// Full Cell as returned by `bh-project cell show`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellDetail {
+    pub cell_id: String,
+    pub project_id: String,
+    pub name: String,
+    pub question: Option<String>,
+    pub purpose: Option<String>,
+    pub scope: Option<String>,
+    pub expected_delivery: Option<String>,
+    pub parent_cell_id: Option<String>,
+    pub workdir: Option<String>,
+    pub capability_refs: Vec<String>,
+    pub request_ids: Vec<String>,
+    pub session_refs: Vec<String>,
+    pub record_refs: Vec<RecordRef>,
+    pub has_handoff: bool,
+}
+
+#[derive(Deserialize)]
+struct RawCellDetail {
+    schema_version: i64,
+    cell_id: String,
+    project_id: String,
+    name: String,
+    #[serde(default)]
+    intent: Option<RawIntent>,
+    #[serde(default)]
+    parent_cell_id: Option<String>,
+    #[serde(default)]
+    workdir: Option<String>,
+    #[serde(default)]
+    capability_refs: Vec<String>,
+    #[serde(default)]
+    request_ids: Vec<String>,
+    #[serde(default)]
+    session_refs: Vec<String>,
+    #[serde(default)]
+    record_refs: Vec<RawRecordRef>,
+    #[serde(default)]
+    last_handoff: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct RawRecordRef {
+    record_id: String,
+    sha256: String,
+}
+
+/// argv for `bh-project --root <root> cell show <cell_id>` (read-only).
+///
+/// # Errors
+/// Propagates [`validate_root`] and [`validate_identifier`].
+pub fn cell_show_argv(root: &str, cell_id: &str) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    let cell_id = validate_identifier(cell_id, "cell id")?;
+    Ok(vec![
+        "--root".to_owned(),
+        root,
+        "cell".to_owned(),
+        "show".to_owned(),
+        cell_id,
+    ])
+}
+
+/// argv for `bh-project --root <root> record-read <cell_id> <record_id> --sha256 <digest>`
+/// (read-only; the owner verifies the digest itself).
+///
+/// # Errors
+/// Propagates [`validate_root`] and [`validate_identifier`], and rejects a digest that is
+/// not 64 lowercase hex characters.
+pub fn record_read_argv(
+    root: &str,
+    cell_id: &str,
+    record_id: &str,
+    sha256: &str,
+) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    let cell_id = validate_identifier(cell_id, "cell id")?;
+    let record_id = validate_identifier(record_id, "record id")?;
+    let digest = sha256.trim().to_ascii_lowercase();
+    if digest.len() != 64 || !digest.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(OwnerError::InvalidIdentifier {
+            field: "sha256".to_owned(),
+            detail: "必须是 64 位十六进制摘要".to_owned(),
+        });
+    }
+    Ok(vec![
+        "--root".to_owned(),
+        root,
+        "record-read".to_owned(),
+        cell_id,
+        record_id,
+        "--sha256".to_owned(),
+        digest,
+    ])
+}
+
+/// Parse `bh-project cell show` output.
+///
+/// # Errors
+/// Malformed JSON, an unsupported `schema_version`, or a missing required field.
+pub fn parse_cell_detail(stdout: &str) -> Result<CellDetail, OwnerError> {
+    let raw: RawCellDetail = serde_json::from_str(stdout.trim())
+        .map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    if raw.schema_version != SUPPORTED_CELL_SCHEMA {
+        return Err(OwnerError::UnsupportedSchema {
+            found: raw.schema_version,
+            supported: SUPPORTED_CELL_SCHEMA,
+        });
+    }
+    let intent = raw.intent;
+    Ok(CellDetail {
+        cell_id: raw.cell_id,
+        project_id: raw.project_id,
+        name: raw.name,
+        question: intent.as_ref().and_then(|item| item.question.clone()),
+        purpose: intent.as_ref().and_then(|item| item.purpose.clone()),
+        scope: intent.as_ref().and_then(|item| item.scope.clone()),
+        expected_delivery: intent
+            .as_ref()
+            .and_then(|item| item.expected_delivery.clone()),
+        parent_cell_id: raw.parent_cell_id,
+        workdir: raw.workdir,
+        capability_refs: raw.capability_refs,
+        request_ids: raw.request_ids,
+        session_refs: raw.session_refs,
+        record_refs: raw
+            .record_refs
+            .into_iter()
+            .map(|item| RecordRef {
+                record_id: item.record_id,
+                sha256: item.sha256,
+            })
+            .collect(),
+        has_handoff: raw.last_handoff.is_some(),
+    })
+}
+
+/// [[`validate_identifier`]] keeps owner ids off the command line unless they look like ids.
+fn validate_identifier(value: &str, field: &str) -> Result<String, OwnerError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 {
+        return Err(OwnerError::InvalidIdentifier {
+            field: field.to_owned(),
+            detail: "长度需在 1–128 之间".to_owned(),
+        });
+    }
+    if !trimmed
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+    {
+        return Err(OwnerError::InvalidIdentifier {
+            field: field.to_owned(),
+            detail: "只允许字母、数字、- _ .".to_owned(),
+        });
+    }
+    Ok(trimmed.to_owned())
 }
 
 /// The `schema_version` this build understands for Cell payloads.
@@ -379,5 +552,97 @@ mod tests {
     fn ignores_extra_owner_fields() {
         let raw = r#"[{"schema_version": 1, "cell_id": "c1", "project_id": "p1", "name": "n", "future_field": {"x": 1}}]"#;
         assert!(parse_cells(raw).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod detail_tests {
+    use super::{
+        cell_show_argv, parse_cell_detail, record_read_argv, OwnerError, SUPPORTED_CELL_SCHEMA,
+    };
+
+    const CELL_SHOW: &str = r#"{
+      "schema_version": 1,
+      "cell_id": "8463ab34-977d-4404-bad5-69b5d6186de4",
+      "project_id": "cc60a550-b673-482e-9fa3-73a9ff3c924b",
+      "name": "示例 Cell",
+      "intent": {
+        "question": "问题",
+        "purpose": "目的",
+        "scope": "范围",
+        "expected_delivery": null
+      },
+      "parent_cell_id": null,
+      "workdir": null,
+      "capability_refs": ["bh-mod-demo"],
+      "request_ids": ["req-1"],
+      "session_refs": [],
+      "record_refs": [
+        {"cell_id": "c", "record_id": "rec-1", "sha256": "aa" },
+        {"cell_id": "c", "record_id": "rec-2", "sha256": "bb" }
+      ],
+      "last_handoff": null
+    }"#;
+
+    #[test]
+    fn parses_cell_detail_and_keeps_digests_verbatim() {
+        let detail = parse_cell_detail(CELL_SHOW).expect("parse");
+        assert_eq!(detail.name, "示例 Cell");
+        assert_eq!(detail.question.as_deref(), Some("问题"));
+        assert_eq!(detail.expected_delivery, None);
+        assert_eq!(detail.capability_refs, vec!["bh-mod-demo".to_owned()]);
+        assert_eq!(detail.request_ids, vec!["req-1".to_owned()]);
+        assert_eq!(detail.record_refs.len(), 2);
+        assert_eq!(detail.record_refs[1].record_id, "rec-2");
+        assert_eq!(detail.record_refs[1].sha256, "bb");
+        assert!(!detail.has_handoff);
+    }
+
+    #[test]
+    fn refuses_an_unknown_cell_schema() {
+        let raw = CELL_SHOW.replace("\"schema_version\": 1", "\"schema_version\": 2");
+        match parse_cell_detail(&raw) {
+            Err(OwnerError::UnsupportedSchema { found, supported }) => {
+                assert_eq!(found, 2);
+                assert_eq!(supported, SUPPORTED_CELL_SCHEMA);
+            }
+            other => panic!("expected UnsupportedSchema, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn builds_cell_show_argv() {
+        assert_eq!(
+            cell_show_argv("/srv/owner/workspace/PPGR", "cell-1").expect("argv"),
+            vec![
+                "--root",
+                "/srv/owner/workspace/PPGR",
+                "cell",
+                "show",
+                "cell-1"
+            ]
+        );
+        assert!(matches!(
+            cell_show_argv("/srv/owner/workspace/PPGR", "cell 1; rm -rf /"),
+            Err(OwnerError::InvalidIdentifier { .. })
+        ));
+    }
+
+    #[test]
+    fn builds_record_read_argv_and_lowercases_the_digest() {
+        let digest = "A".repeat(64);
+        let argv = record_read_argv("/srv/owner/workspace/PPGR", "cell-1", "rec-1", &digest)
+            .expect("argv");
+        assert_eq!(&argv[3..], ["cell-1", "rec-1", "--sha256", &"a".repeat(64)]);
+    }
+
+    #[test]
+    fn rejects_a_digest_that_is_not_64_hex() {
+        for bad in ["", "abc", &"z".repeat(64)] {
+            assert!(matches!(
+                record_read_argv("/srv/owner/workspace/PPGR", "cell-1", "rec-1", bad),
+                Err(OwnerError::InvalidIdentifier { .. })
+            ));
+        }
     }
 }
