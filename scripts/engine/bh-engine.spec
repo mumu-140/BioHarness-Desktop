@@ -73,7 +73,13 @@ EXCLUDES = [
     "pandas",
 ]
 
-datas = collect_data_files("bioharness") + collect_data_files("bioharness_projects")
+datas = (
+    collect_data_files("bioharness")
+    + collect_data_files("bioharness_projects")
+    # The Host reads RESEARCH_RULES.md at runtime; without it `doctor` reports a
+    # PROBLEM and the rules endpoint has nothing to serve.
+    + collect_data_files("bioharness_host")
+)
 
 a1 = Analysis(
     [console_script("bh-project")],
