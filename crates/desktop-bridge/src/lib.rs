@@ -11,6 +11,7 @@
 //! unknown writes. Nothing here writes to an owner.
 
 pub mod argv;
+pub mod binding;
 pub mod core;
 pub mod opid;
 pub mod owner;
@@ -23,6 +24,10 @@ pub mod status;
 pub mod stream;
 
 pub use argv::{build_local_argv, build_ssh_argv, SshCommandError, ALLOWED_REMOTE_PROGRAMS};
+pub use binding::{
+    authorize_remote_dispatch, BindingError, HostPlatform, RemoteExecutionBinding,
+    BINDING_SCHEMA_VERSION,
+};
 pub use core::{
     core_now_argv, parse_core_now, CoreNowOutcome, CoreNowSnapshot, CoreProblem, CoreRefusal,
     BH_HOST,

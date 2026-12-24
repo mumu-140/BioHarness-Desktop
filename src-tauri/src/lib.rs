@@ -13,12 +13,12 @@ pub mod runner;
 use tauri::Manager;
 
 use desktop_bridge::{
-    build_local_argv, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
+    authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
     events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
     parse_record_document, pick_port, plan_sidecar, pump_stream, read_model_config,
     record_read_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
-    Decoder, LayerStatus, ScientificStatus, Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST,
-    BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
+    Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, Transport,
+    ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
 
 use std::path::PathBuf;
@@ -49,6 +49,80 @@ fn build_ssh_command(
         return Err("profile transport must be ssh".to_owned());
     }
     build_ssh_argv(&profile, &program, &args).map_err(|error| error.to_string())
+}
+
+/// Validate a `RemoteExecutionBinding` payload and echo the normalised form.
+///
+/// # Errors
+/// Returns the schema or validation refusal verbatim (`HYBRID_PATH_UNBOUND`,
+/// `NON_POSIX_EXECUTION_PATH`, …) so the UI renders exactly what was wrong.
+#[tauri::command]
+fn binding_validate(raw: String) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    serde_json::to_string(&binding).map_err(|error| error.to_string())
+}
+
+/// Decide whether this host may dispatch one remote path under a binding.
+///
+/// `host_posix` is passed by the renderer only to exercise the Windows branch on a
+/// POSIX CI host; omitted, the real host classification is used.
+///
+/// # Errors
+/// `NON_POSIX_EXECUTION_PATH` for a Windows-style path, `HYBRID_PATH_UNBOUND` when a
+/// non-POSIX host has no binding, otherwise the binding's own refusal.
+#[tauri::command]
+fn binding_authorize(
+    raw: Option<String>,
+    requested_path: String,
+    host_posix: Option<bool>,
+) -> Result<String, String> {
+    let binding = match raw {
+        Some(raw) => Some(
+            RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?,
+        ),
+        None => None,
+    };
+    let host = match host_posix {
+        Some(true) => HostPlatform::Posix,
+        Some(false) => HostPlatform::NonPosix,
+        None => HostPlatform::current(),
+    };
+    let binding = authorize_remote_dispatch(host, binding.as_ref(), &requested_path)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "binding_id": binding.binding_id,
+        "remote_execution_root": binding.remote_execution_root,
+        "path": requested_path,
+    }))
+    .map_err(|error| error.to_string())
+}
+
+/// Pull-check: hash the landed artifact and compare it with the remote digest.
+///
+/// The file name is resolved inside the binding's evidence directory, so a caller
+/// cannot point this at an arbitrary path on the operator's disk.
+///
+/// # Errors
+/// `EVIDENCE_CONTENT_DRIFT` naming both digests, a rejected name, or a read failure.
+#[tauri::command]
+fn binding_verify_evidence(
+    raw: String,
+    file_name: String,
+    remote_sha256: String,
+) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    let path = binding.evidence_path(&file_name).map_err(|error| error.to_string())?;
+    let landed = std::fs::read(&path)
+        .map_err(|error| format!("cannot read evidence file {}: {error}", path.display()))?;
+    let digest = binding
+        .verify_evidence(&remote_sha256, &landed)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "sha256": digest,
+        "path": path.display().to_string(),
+        "anchored": true,
+    }))
+    .map_err(|error| error.to_string())
 }
 
 /// Compose the three-layer badge label from raw owner values.
@@ -608,6 +682,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             validate_profile,
             build_ssh_command,
+            binding_validate,
+            binding_authorize,
+            binding_verify_evidence,
             layer_badge,
             discover_projects,
             list_cells,
