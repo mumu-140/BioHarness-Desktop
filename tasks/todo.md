@@ -246,13 +246,30 @@ Defect 14 is the one that made the last two receptor failures look environmental
 **Description:** Execute the first acceptance line of `A5` end-to-end on a real workspace: create `Project`/`Cell` offline, run an actual `research` turn (not `chat`), record evidence, kill the process, restart, and resume. This is the first artifact a reviewer can *watch* rather than read.
 
 **Acceptance criteria:**
-- [ ] Seeds a `Project` + `Cell` on a clean machine with no network and no pre-existing `~/.bioharness` state.
-- [ ] A real `research` run completes through `bh-receptor` → `bh-hub` → model route → tool calls, with `request_id` host-pinned and the five Core lifecycle hooks observed.
+- [x] Seeds a `Project` + `Cell` on a clean machine with no network and no pre-existing `~/.bioharness` state.
+      Fresh per-run `HOME`/`LIBRARY` on both platforms; `bh-project init` is fully offline (no model, no network).
+- [x] A real `research` run completes through `bh-receptor` → `bh-hub` → model route → tool calls, with `request_id` host-pinned and the five Core lifecycle hooks observed.
+      Both platforms: `run-f949bc4de675b324` (macOS) and `run-fa16c73da266b76a` (Windows) reach `FINISHED`; `request_id` (`sci-*`) is minted host-side and echoed in stderr; the Ledger records the hook/event stream plus one row per tool call (`projects file.list` ×2 + `file.read`, all `SUCCEEDED`).
 - [ ] Evidence rows land in the Ledger with SHA-256, and the run survives a hard `kill` + relaunch with the session resumable from the UI.
-- [ ] Reproduced on macOS **and** Windows from the *installed* app, not from the dev tree.
+      Ledger rows with SHA-256 are in place (`T3` record `sha256` per run, cited file `sha256` in the answer). **Hard `kill` + resume is still open** — it needs the UI restore path from `A5-2`'s session work.
+- [x] Reproduced on macOS **and** Windows from the *installed* app, not from the dev tree.
+      Windows: NSIS `BioHarness_0.1.0_x64-setup.exe` (106,301,150 B) silently installed, `engine/bh-engine` byte-identical to the frozen payload, `research` from that install answers `GRF 2 / ERF 1` and cites `01data/counts.tsv`, 73 B, `497a1890…`.
+      macOS: `BioHarness_0.1.0_aarch64.dmg` (116,987,886 B) carries the same payload (`bh-receptor` `sha256 07a297e9…` inside the image and in `src-tauri/engine`), and `research` from that payload answers `GRF 2 / ERF 1`, `01data/counts.tsv`, 66 B, `006f46c6…`.
+
+**Defects found and fixed while closing R1** (each was a real block on "install and it works"):
+
+| # | Symptom | Fix | Repo |
+|---|---------|-----|------|
+| 1 | Staging reclaim judged leftovers "unsafe" on NTFS because a single-name file reports `st_nlink == 2` | Drop the `st_nlink` predicate; keep regular-file + owner + strict `.workspace-template-<uuid4>` name + inside own metadata dir, with a comment that NTFS link counts are not trustworthy | Projects `0010119` |
+| 2 | Core boundary guard crashed on AppleDouble `._*.py` copied from macOS (`UnicodeDecodeError` in `ast.parse`) | `check_receptor_tests` skips dot-prefixed files; genuinely non-UTF-8 `.py` raises an `AssertionError` naming the file | Modules `a7414b1` |
+| 3 | A refused project path was reported as a host failure: `owner_json` parsed an empty reply and re-raised, failing the whole run | `OwnerRefusal(ValueError)` with `.code`, `refusals` set on `owner_json`, op recorded `REFUSED`, `research.py` returns `{"ok": false, "error_type": "OWNER_REFUSED", …}` to the model | Modules `b35025a` |
+| 4 | The model could only *read* files, never list a directory, so it guessed `counts.tsv` / `data/counts.tsv` and gave up with "PARTIAL" while the real file was `01data/counts.tsv` | `validated_data_dir` + `bh-project file list` (`os.scandir`, single level, dot/symlink skipped, `truncated` past limit) and a `project_file_list` tool wired into the standalone receptor | Projects `23f57db`, Modules `55a0b84` |
+
+Defect 4 is the one that mattered for the product story: with a listing tool in the loop, the same prompt that used to end in a "PARTIAL, evidence gap" answer now finds the table on the first try and cites it.
 
 **Verification:**
-- [ ] Captured trace (request_ids, ledger rows, SHA-256 list) + screen recording per platform.
+- [x] Captured trace (request_ids, ledger rows, SHA-256 list) per platform.
+- [ ] Screen recording per platform — still missing; the traces above are textual (`C:\build\vlog\win-r3-run.txt`, `/tmp/bh-r4/payload-*.txt`, ledger SQLite).
 
 **Dependencies:** `C1` (R0)
 **Estimated scope:** Medium — mostly fixture + fault-injection work, little new product code
