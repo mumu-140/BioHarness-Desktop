@@ -26,7 +26,7 @@ pub mod stream;
 pub use argv::{build_local_argv, build_ssh_argv, SshCommandError, ALLOWED_REMOTE_PROGRAMS};
 pub use binding::{
     authorize_remote_dispatch, BindingError, BindingSet, HostPlatform, RemoteExecutionBinding,
-    BINDING_SCHEMA_VERSION,
+    SshHop, BINDING_SCHEMA_VERSION,
 };
 pub use core::{
     core_now_argv, parse_core_now, CoreNowOutcome, CoreNowSnapshot, CoreProblem, CoreRefusal,
@@ -42,7 +42,8 @@ pub use profile::{ConnectionProfile, ProfileError, Transport};
 pub use receptor::{events_argv, validate_loopback_url, ReceptorError, BH_RECEPTOR};
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
 pub use sidecar::{
-    bearer_token, exe_name, model_config, pick_port, plan_sidecar, read_model_config,
+    bearer_token, exe_name, model_config, pick_port, plan_sidecar, plan_sidecar_with_direct,
+    read_model_config,
     render_routes, validate_base_url, wait_until_listening, write_model_config, ModelConfig,
     SidecarPlan, ROUTES_ENV, SIDECAR_PROGRAM
 };

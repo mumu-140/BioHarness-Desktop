@@ -313,7 +313,7 @@ export function App(): ReactElement {
           </Panel>
         )}
 
-        {area === "host" && <BindingsPanel />}
+        {area === "host" && <BindingsPanel rawProfile={toBridgeJson(form)} />}
 
         {area === "settings" && (
           <Panel title="运行时与安全策略" state="ready">

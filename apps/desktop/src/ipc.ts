@@ -273,6 +273,8 @@ export interface LocalReceptorStatus {
   readonly port?: number;
   readonly workspace?: string;
   readonly reused?: boolean;
+  /** Only present in mixed mode: the derived profile the Receptor is serving. */
+  readonly directProfile?: string;
 }
 
 /** Read the configured local model route without exposing the key. */
@@ -312,6 +314,30 @@ export async function startLocalReceptor(
   }
   return JSON.parse(
     await invoke<string>("local_receptor_start", { rawProfile, workspace }),
+  ) as LocalReceptorStatus;
+}
+
+/**
+ * Start the Receptor in mixed mode: local Cells keep authority, execution runs on the bound
+ * remote root. The shell derives the Direct profile from the binding and refuses a workspace
+ * that is not the binding's Cell root.
+ */
+export async function startMixedReceptor(
+  rawProfile: string,
+  workspace: string,
+  rawBinding: string,
+  rawHop: string,
+): Promise<LocalReceptorStatus> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合模式必须由桌面壳拉起";
+  }
+  return JSON.parse(
+    await invoke<string>("local_receptor_mixed_start", {
+      rawProfile,
+      workspace,
+      rawBinding,
+      rawHop,
+    }),
   ) as LocalReceptorStatus;
 }
 

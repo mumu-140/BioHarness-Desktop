@@ -14,7 +14,9 @@ import {
   bindingDirectProfile,
   bindingSave,
   bindingsList,
+  startMixedReceptor,
   toBridgeError,
+  type LocalReceptorStatus,
 } from "./ipc.js";
 
 interface StoredBinding {
@@ -57,11 +59,13 @@ function template(): string {
   );
 }
 
-export function BindingsPanel(): ReactElement {
+export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): ReactElement {
   const [draft, setDraft] = useState("");
   const [stored, setStored] = useState<StoredBinding[]>([]);
   const [hop, setHop] = useState({ target: "", port: 22, identity: "", knownHosts: "" });
   const [profile, setProfile] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState("");
+  const [mixed, setMixed] = useState<LocalReceptorStatus | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,6 +117,32 @@ export function BindingsPanel(): ReactElement {
     [hop],
   );
 
+  const startMixed = useCallback(
+    async (binding: StoredBinding) => {
+      setNotice(null);
+      setError(null);
+      try {
+        const next = await startMixedReceptor(
+          rawProfile,
+          workspace.trim(),
+          JSON.stringify(binding),
+          JSON.stringify({
+            target: hop.target,
+            port: hop.port,
+            identity_file: hop.identity,
+            known_hosts: hop.knownHosts,
+          }),
+        );
+        setMixed(next);
+        setNotice("混合模式 Receptor 已就绪：本地 Cell 权威不变，执行走绑定远端根");
+      } catch (failure) {
+        setMixed(null);
+        setError(toBridgeError(failure).message);
+      }
+    },
+    [rawProfile, workspace, hop],
+  );
+
   const remove = useCallback(async (bindingId: string) => {
     setNotice(null);
     setError(null);
@@ -159,6 +189,13 @@ export function BindingsPanel(): ReactElement {
                 </button>
                 <button
                   type="button"
+                  onClick={() => void startMixed(binding)}
+                  className="rounded-md bg-slate-900 px-2 py-1 text-[11px] text-white"
+                >
+                  以混合模式启动
+                </button>
+                <button
+                  type="button"
                   onClick={() => void remove(binding.binding_id)}
                   className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
                 >
@@ -168,6 +205,29 @@ export function BindingsPanel(): ReactElement {
             </li>
           ))}
         </ul>
+      )}
+
+      <label className="mt-4 block text-xs text-slate-500">
+        本机 Cell 目录（必须等于绑定授权的本机根，否则桌面壳拒绝启动）
+        <input
+          className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+          value={workspace}
+          onChange={(event) => setWorkspace(event.target.value)}
+        />
+      </label>
+
+      {mixed !== null && (
+        <div className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">
+          <p>
+            服务地址 <span className="font-mono">{mixed.url ?? "—"}</span>
+          </p>
+          <p className="mt-1 break-all">
+            令牌文件 <span className="font-mono">{mixed.tokenFile ?? "—"}</span>
+          </p>
+          <p className="mt-1 break-all">
+            派生 Direct 配置 <span className="font-mono">{mixed.directProfile ?? "—"}</span>
+          </p>
+        </div>
       )}
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2">

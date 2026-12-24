@@ -49,6 +49,35 @@ pub struct RemoteExecutionBinding {
     pub require_sha256_verification: bool,
 }
 
+/// The owner's SSH hop: where the derived profile connects, and with which owner-private files.
+///
+/// Kept as data (not loose IPC arguments) so the hop and the grant travel as one reviewed
+/// payload: unknown fields are rejected, exactly like the binding itself.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SshHop {
+    /// `user@host`; option-shaped targets are refused when the profile is rendered.
+    pub target: String,
+    /// Explicit port; `0` is refused rather than silently read as 22.
+    pub port: u16,
+    /// Absolute path to the owner-private identity file.
+    pub identity_file: String,
+    /// Absolute path to the pinned `known_hosts` file.
+    pub known_hosts: String,
+}
+
+impl SshHop {
+    /// Parse a hop payload, rejecting unknown or missing fields.
+    ///
+    /// # Errors
+    /// [`BindingError::Malformed`] when the payload is not exactly a hop.
+    pub fn from_json(raw: &str) -> Result<Self, BindingError> {
+        serde_json::from_str(raw).map_err(|error| BindingError::Malformed {
+            reason: format!("ssh hop: {error}"),
+        })
+    }
+}
+
 /// Every refusal names the offending field and the exact rule it broke.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BindingError {
@@ -420,6 +449,14 @@ impl RemoteExecutionBinding {
         })
     }
 
+    /// Same as [`Self::direct_profile`], with the hop supplied as one payload.
+    ///
+    /// # Errors
+    /// Any hop or binding refusal.
+    pub fn direct_profile_for(&self, hop: &SshHop) -> Result<String, BindingError> {
+        self.direct_profile(&hop.target, hop.port, &hop.identity_file, &hop.known_hosts)
+    }
+
     /// Where a pulled artifact lands, inside `local_cell_workdir`.
     ///
     /// # Errors
@@ -689,6 +726,24 @@ mod tests {
                 field: "ssh_identity_file",
                 value: ".ssh/id".to_owned()
             })
+        );
+    }
+
+    #[test]
+    fn a_hop_payload_rejects_unknown_fields() {
+        let raw = r#"{"target":"bhdev@h","port":22,"identity_file":"/k","known_hosts":"/kh","password":"x"}"#;
+        assert!(SshHop::from_json(raw).is_err());
+    }
+
+    #[test]
+    fn a_hop_and_a_binding_render_the_same_profile_as_loose_arguments() {
+        let hop = SshHop::from_json(
+            r#"{"target":"bhdev@h","port":2222,"identity_file":"/k","known_hosts":"/kh"}"#,
+        )
+        .expect("hop");
+        assert_eq!(
+            binding().direct_profile_for(&hop),
+            binding().direct_profile("bhdev@h", 2222, "/k", "/kh")
         );
     }
 

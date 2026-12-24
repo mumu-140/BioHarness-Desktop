@@ -186,6 +186,23 @@ pub fn plan_sidecar(
     config: &ModelConfig,
     port: u16,
 ) -> Result<SidecarPlan, String> {
+    plan_sidecar_with_direct(bin_dir, workspace, config, port, None)
+}
+
+/// Same plan, optionally serving a bound remote root through `--direct-profile`.
+///
+/// The profile path is passed as an owner-private file the caller already wrote; nothing here
+/// reads or authors it, so the grant stays the binding's grant (see `binding::direct_profile`).
+///
+/// # Errors
+/// As [`plan_sidecar`], plus a direct profile that is missing or group/world-readable.
+pub fn plan_sidecar_with_direct(
+    bin_dir: Option<&Path>,
+    workspace: &Path,
+    config: &ModelConfig,
+    port: u16,
+    direct: Option<&Path>,
+) -> Result<SidecarPlan, String> {
     if !workspace.is_dir() {
         return Err(format!("工作区不存在：{}", workspace.display()));
     }
@@ -203,6 +220,26 @@ pub fn plan_sidecar(
         Some(dir) => dir.join(exe_name("bh-receptor")),
         None => PathBuf::from(exe_name("bh-receptor")),
     };
+    if let Some(path) = direct {
+        if !path.is_file() {
+            return Err(format!("Direct 配置不存在：{}", path.display()));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(path)
+                .map_err(|error| format!("无法读取 Direct 配置权限：{error}"))?
+                .permissions()
+                .mode();
+            if mode & 0o077 != 0 {
+                return Err(format!(
+                    "Direct 配置必须是属主私有（0600）：{} 当前 {:o}",
+                    path.display(),
+                    mode & 0o777
+                ));
+            }
+        }
+    }
     let argv = vec![
         binary.to_string_lossy().to_string(),
         "serve".to_owned(),
@@ -215,6 +252,11 @@ pub fn plan_sidecar(
         "--port".to_owned(),
         port.to_string(),
     ];
+    let mut argv = argv;
+    if let Some(path) = direct {
+        argv.push("--direct-profile".to_owned());
+        argv.push(path.to_string_lossy().to_string());
+    }
     Ok(SidecarPlan {
         argv,
         port,
@@ -332,6 +374,43 @@ mod tests {
             validate_base_url("http://127.0.0.1:8000/v1").unwrap(),
             "http://127.0.0.1:8000/v1"
         );
+    }
+
+    #[test]
+    fn a_direct_profile_becomes_a_serve_flag() {
+        let workspace = std::env::temp_dir().join(format!("bh-sidecar-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&workspace).unwrap();
+        let config = model_config(&workspace).unwrap();
+        write_model_config(&config, "https://api.example.com/v1", "m", "sk-x", 2).unwrap();
+        let direct = workspace.join("direct.json");
+        std::fs::write(&direct, "{}").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&direct, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let plan = plan_sidecar_with_direct(None, &workspace, &config, 8765, Some(&direct)).unwrap();
+        let flag = plan.argv.iter().position(|argument| argument == "--direct-profile");
+        assert_eq!(flag.map(|index| plan.argv[index + 1].clone()), Some(direct.display().to_string()));
+        std::fs::remove_dir_all(&workspace).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_world_readable_direct_profile_is_refused() {
+        let workspace = std::env::temp_dir().join(format!("bh-sidecar-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&workspace).unwrap();
+        let config = model_config(&workspace).unwrap();
+        write_model_config(&config, "https://api.example.com/v1", "m", "sk-x", 2).unwrap();
+        let direct = workspace.join("direct.json");
+        std::fs::write(&direct, "{}").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&direct, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let refused = plan_sidecar_with_direct(None, &workspace, &config, 8765, Some(&direct));
+        assert!(refused.unwrap_err().contains("属主私有"));
+        std::fs::remove_dir_all(&workspace).ok();
     }
 
     #[test]

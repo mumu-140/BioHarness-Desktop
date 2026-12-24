@@ -15,9 +15,10 @@ use tauri::Manager;
 use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
     events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
-    parse_record_document, pick_port, plan_sidecar, pump_stream, read_model_config,
+    parse_record_document, pick_port, plan_sidecar_with_direct, pump_stream, read_model_config,
     record_read_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
-    Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, Transport,
+    Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
+    Transport,
     ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
 
@@ -672,7 +673,84 @@ fn local_receptor_start(
     raw_profile: String,
     workspace: String,
 ) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    start_receptor(app, &state, &raw_profile, &workspace, None)
+}
+
+/// Write an owner-private file (0600 on POSIX) through a temp file + rename.
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let temp = path.with_extension("tmp");
+    {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&temp)
+            .map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
+        file.write_all(bytes)
+            .map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
+    }
+    std::fs::rename(&temp, path).map_err(|error| format!("无法提交 {}：{error}", path.display()))
+}
+
+/// Start the Receptor in mixed mode: local Cells keep their authority, execution runs on the
+/// bound remote root through the derived SSH Direct profile.
+///
+/// The grant is the binding's grant: the profile is derived (never hand-written), the workspace
+/// must be the binding's authoritative Cell root, and the file is owner-private before the
+/// Receptor is allowed to read it.
+///
+/// # Errors
+/// Any binding refusal, a workspace that is not the binding's Cell root, or a start failure.
+#[tauri::command]
+fn local_receptor_mixed_start(
+    app: tauri::AppHandle,
+    state: tauri::State<SidecarState>,
+    raw_profile: String,
+    workspace: String,
+    raw_binding: String,
+    raw_hop: String,
+) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw_binding).map_err(|error| error.to_string())?;
+    let granted = std::path::Path::new(&binding.local_cell_workdir);
+    let served = std::path::Path::new(&workspace);
+    let same = match (granted.canonicalize(), served.canonicalize()) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => granted == served,
+    };
+    if !same {
+        return Err(format!(
+            "绑定授权的本机根 {} 与本次要服务的 Cell 目录 {} 不一致：请先保存与该 Cell 相符的绑定",
+            binding.local_cell_workdir, workspace
+        ));
+    }
+    let hop = SshHop::from_json(&raw_hop).map_err(|error| error.to_string())?;
+    let profile = binding
+        .direct_profile_for(&hop)
+        .map_err(|error| error.to_string())?;
+    let dir = model_config_dir(&app)?;
+    let path = dir.join(format!("direct-{}.json", binding.binding_id));
+    write_private_file(&path, profile.as_bytes())?;
+    let started = start_receptor(app, &state, &raw_profile, &workspace, Some(path.clone()))?;
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&started).map_err(|error| format!("无法解析 Receptor 启动结果：{error}"))?;
+    payload["directProfile"] = serde_json::json!(path.to_string_lossy());
+    Ok(payload.to_string())
+}
+
+fn start_receptor(
+    app: tauri::AppHandle,
+    state: &tauri::State<SidecarState>,
+    raw_profile: &str,
+    workspace: &str,
+    direct: Option<std::path::PathBuf>,
+) -> Result<String, String> {
+    let workspace = workspace.to_owned();
+    let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
     if profile.transport != Transport::Local {
         return Err("本机 Receptor 只适用于 local 配置".to_owned());
     }
@@ -698,7 +776,7 @@ fn local_receptor_start(
     let workspace_path = std::path::Path::new(&workspace);
     let port = pick_port()?;
     let bin_dir = profile.local_bin_dir.as_deref().map(std::path::Path::new);
-    let plan = plan_sidecar(bin_dir, workspace_path, &config, port)?;
+    let plan = plan_sidecar_with_direct(bin_dir, workspace_path, &config, port, direct.as_deref())?;
 
     let log_path = dir.join("receptor.log");
     let log = std::fs::OpenOptions::new()
@@ -810,6 +888,7 @@ pub fn run() {
             local_model_config,
             save_local_model_config,
             local_receptor_start,
+            local_receptor_mixed_start,
             local_receptor_stop,
             local_receptor_status
         ])
