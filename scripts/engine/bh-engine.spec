@@ -18,7 +18,7 @@ asyncio accelerator, the Postgres driver and the Web package stay on the server.
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 BLD = os.environ.get("BH_BUILD_VENV")
 if not BLD:
@@ -69,6 +69,10 @@ datas = (
     # The Host reads RESEARCH_RULES.md at runtime; without it `doctor` reports a
     # PROBLEM and the rules endpoint has nothing to serve.
     + collect_data_files("bioharness_host")
+    # `pydantic_ai` asks importlib.metadata for the installed price catalogue
+    # while it imports, so a frozen tree without this dist-info makes the first
+    # model call die with PackageNotFoundError instead of reporting a price gap.
+    + copy_metadata("genai-prices")
 )
 
 HIDDEN = [
