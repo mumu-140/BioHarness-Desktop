@@ -78,6 +78,27 @@ pub fn validate_base_url(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_owned())
 }
 
+/// Escape one value so it can sit inside a TOML basic string.
+///
+/// A Windows owner path is backslash-heavy (`C:\Users\owner\...\api-key`) and TOML reads `\U`
+/// as an escape, so the route file the shell wrote there was rejected as invalid TOML and the
+/// Receptor refused to start. Doubling the separator keeps the path byte-identical once TOML
+/// decodes it, without switching the file to literal-string quoting.
+fn escape_toml_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 8);
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Render the owner route file for one OpenAI-compatible chat route.
 #[must_use]
 pub fn render_routes(base_url: &str, model: &str, key_path: &Path, max_retries: u32) -> String {
@@ -85,9 +106,9 @@ pub fn render_routes(base_url: &str, model: &str, key_path: &Path, max_retries: 
         "schema_version = 1\n\n[routes.default]\nkind = \"chat\"\nprotocol = \"openai\"\n\
          model = \"{model}\"\nbase_url = \"{base_url}\"\napi_key_file = \"{key}\"\n\
          limits = {{ timeout = 120, max_retries = {max_retries} }}\n",
-        model = model,
-        base_url = base_url,
-        key = key_path.display(),
+        model = escape_toml_string(model),
+        base_url = escape_toml_string(base_url),
+        key = escape_toml_string(&key_path.display().to_string()),
         max_retries = max_retries
     )
 }
@@ -322,8 +343,28 @@ mod tests {
         assert_eq!(model, "gpt-4o-mini");
         assert_eq!(base_url, "https://api.example.com/v1");
         let rendered = std::fs::read_to_string(&config.routes).unwrap();
-        assert!(rendered.contains(&config.key.display().to_string()));
+        assert!(rendered.contains(&escape_toml_string(&config.key.display().to_string())));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn routes_file_escapes_windows_owner_paths() {
+        let rendered = render_routes(
+            "https://api.example.com/v1",
+            "gpt-4o-mini",
+            Path::new(r"C:\Users\owner\app\model\api-key"),
+            2,
+        );
+        assert!(rendered.contains(r#"api_key_file = "C:\\Users\\owner\\app\\model\\api-key""#));
+        // A POSIX owner path carries no separator to escape, so the file is unchanged there.
+        let posix = render_routes(
+            "https://api.example.com/v1",
+            "gpt-4o-mini",
+            Path::new("/home/owner/app/model/api-key"),
+            2,
+        );
+        assert!(!posix.contains('\\'));
+        assert!(posix.contains(r#"api_key_file = "/home/owner/app/model/api-key""#));
     }
 
     #[test]
