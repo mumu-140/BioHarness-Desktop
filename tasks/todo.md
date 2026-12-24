@@ -299,6 +299,14 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 **Dependencies:** `C1` (R0); `C3` after `C2`
 **Estimated scope:** Large — 6–8 files across `receptor` + schema
 
+**Progress (2026-12-24, `C2` increment 1 — `BioHarness-Modules` #258)**
+- [x] `receptor/direct_ssh.py`: `transport: "ssh"` variant of the same Direct authority — same owner profile, same Project/`dev_` device/remote-root grant, same SHA-256-pinned helper re-verified on the remote.
+- [x] One controlled hop: `BatchMode`, `StrictHostKeyChecking=yes` against a pinned `UserKnownHostsFile`, no agent/X11 forwarding, no password or keyboard-interactive auth, `-T`, target validated against option injection.
+- [x] Terminal-only by construction (no daemon to poll): no `direct_session_status`, no unresolvable `direct.session` reference; the receipt carries `exit_code`.
+- [x] `ssh` 255 ⇒ `DirectOutcomeUnknown` (reconcile, never resubmit). 20 new tests; `test_direct_agentdock.py` unaffected (44 passed together).
+- [ ] `C2` increment 2: an acceptance run over a real SSH hop (customer ARM server) producing an artifact whose SHA-256 matches the receipt.
+- [ ] `C3`: `RemoteExecutionBinding` CRUD + fail-closed path rules + dual-hash `binding_verify_evidence` in the desktop bridge.
+
 ### Task R4: Distribution Compliance
 **Description:** Everything required before the build is handed over as a signed product rather than a test artifact.
 
