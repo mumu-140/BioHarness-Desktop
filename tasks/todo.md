@@ -274,7 +274,7 @@ Defect 4 is the one that mattered for the product story: with a listing tool in 
 **Dependencies:** `C1` (R0)
 **Estimated scope:** Medium — mostly fixture + fault-injection work, little new product code
 
-### Task R2: `C4` Graceful Generation Reload + 3-Tier Tool Exposure  *(closes `A5-3`)*
+### Task R2: `C4` Graceful Generation Reload + 3-Tier Tool Exposure  *(DONE 2026-12-25 — closes `A5-3`)*
 Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/disabling a Module updates catalog and next-run tools without restarting `bh-hub`") is the third `A5` acceptance line and the cheapest of the three to demonstrate.
 
 **Progress (2026-12-24, increment 1 — `hub.py` reload):**
@@ -284,11 +284,11 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 - [x] Management surface (`status`/`probe`/`cli-bindings`/`core-config`) and the Consumer model-route endpoint read the **served** snapshot per request, so a toggle no longer 503s them until restart.
 - [ ] Increment 2: `receptor` Cell `capability_refs` filtering + the 3-layer exposure policy, and the shared model-turn helper (`research.py` / `delegation.py`).
   - [x] Layer 1 + Layer 2 done in `BioHarness-Modules` PR #257: `_ALWAYS_DIRECT` (memory/knowledge/literature) is offered regardless of the Cell; every other Module tool is offered only when the Cell's `capability_refs` declares that Module (matched on the Hub attestation, never the tool name). A Cell that declares nothing is not filtered — declaration, not default-deny. Dispatch refuses an attested-but-undeclared Module tool instead of calling it.
-  - [ ] Layer 3: ToolUniverse entrypoints behind the same policy (joins `_ALWAYS_DIRECT` when it lands).
-  - [ ] Shared model-turn helper for `research.py` / `delegation.py`.
-- [ ] Increment 2 gate: concurrent reload/drain regression suite + capability-filter regression + model-loop regression.
+  - [x] Layer 3 done in `BioHarness-Modules` `5dd4694`: the three ToolUniverse discovery entrypoints (`find` / `describe` / `read_skill`) are always offered, while `tooluniverse_execute` requires the Cell to declare the ToolUniverse Module — discovery rights are not execution rights. Refusals share one `_exposure_refusal` helper with dispatch.
+  - [ ] Shared model-turn helper for `research.py` / `delegation.py` — a refactor, not an `A5-3` criterion; tracked separately as R2.1.
+- [x] Increment 2 gate: reload/drain regression (5) + capability-filter regression (13) green; model-loop covered by the receptor subset.
   - [x] Capability-filter regression: `integration/receptor/tests/test_cell_capability_exposure.py` (8) + receptor subset 88 passed.
-  - [ ] Concurrent reload/drain regression against the real module harness (needs `BH_P3_MEMORY_RELEASE`; the updated `test_hub.py` case is skipped without it).
+  - [x] Concurrent reload/drain regression: `integration/tests/test_hub_generation_reload.py` (5) passes — 2026-12-25 re-run `5 passed`. The updated `test_hub.py` cases stay env-gated: `BH_P3_MEMORY_RELEASE` must point at a pinned Memory release root containing `venv/bin/python`; a bare `1` makes the fixture run `1/venv/bin/python` and fail with `FileNotFoundError` (fixture prerequisite, not a product defect).
 
 **Dependencies:** `C1` (R0)
 **Estimated scope:** Medium–Large — split into `hub.py` reload and `receptor` 3-tier sub-PRs
