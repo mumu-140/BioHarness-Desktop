@@ -114,10 +114,17 @@ rm -rf src-tauri/engine
 mkdir -p src-tauri/engine
 cp -R "$DIST/bh-engine" "$OUT"
 
-# The owner CLIs call `importlib.metadata.version()`, and the payload is not
-# pip-installed, so drop the synthesised dist-info next to the frozen modules where
-# metadata discovery looks (`_internal` is on sys.path in a onedir bundle).
+# `importlib.metadata.version()` is called at import time by several bundled
+# dependencies (`genai_prices`, `pydantic_graph`, the owner CLIs), and metadata
+# discovery looks for `*.dist-info` on sys.path -- `_internal` in a onedir bundle.
+# Copy every wheel's dist-info plus the synthesised ones for the staged packages.
 cp -R "$META"/*.dist-info "$OUT/_internal/"
+SITE="$BUILD/lib/python3.12/site-packages"
+for info in "$SITE"/*.dist-info; do
+  [ -d "$info" ] || continue
+  name=$(basename "$info")
+  [ -e "$OUT/_internal/$name" ] || cp -R "$info" "$OUT/_internal/"
+done
 
 # Fail closed: a payload that cannot answer --help without the build venv is not a
 # payload, and shipping it would only fail on the user's machine.

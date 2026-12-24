@@ -156,6 +156,10 @@ fn local_executable(dir: &str, program: &str) -> String {
     bare
 }
 
+/// Build the argv for a local spawn, resolving the program against the profile's bin directory.
+///
+/// # Errors
+/// Returns [`SshCommandError::WrongTransport`] for a non-`local` profile.
 pub fn build_local_argv(
     profile: &ConnectionProfile,
     program: &str,

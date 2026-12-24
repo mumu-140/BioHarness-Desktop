@@ -18,6 +18,7 @@ pub mod profile;
 pub mod receptor;
 pub mod reconcile;
 pub mod sse;
+pub mod sidecar;
 pub mod status;
 pub mod stream;
 
@@ -35,6 +36,11 @@ pub use owner::{
 pub use profile::{ConnectionProfile, ProfileError, Transport};
 pub use receptor::{events_argv, validate_loopback_url, ReceptorError, BH_RECEPTOR};
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
+pub use sidecar::{
+    bearer_token, exe_name, model_config, pick_port, plan_sidecar, read_model_config,
+    render_routes, validate_base_url, wait_until_listening, write_model_config, ModelConfig,
+    SidecarPlan, ROUTES_ENV, SIDECAR_PROGRAM
+};
 pub use sse::{Decoder, Frame, SseError, StreamEnd};
 pub use status::{ExecutionStatus, LayerStatus, ScientificStatus, TransportStatus};
 pub use stream::{pump_stream, PumpedStream, StreamError};

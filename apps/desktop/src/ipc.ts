@@ -187,3 +187,70 @@ export async function bundledEngineDir(): Promise<string | null> {
   }
   return invoke<string | null>("bundled_engine");
 }
+
+/** What the shell has on disk for the local model route (never the key itself). */
+export interface LocalModelConfig {
+  readonly configured: boolean;
+  readonly dir: string;
+  readonly routesFile: string;
+  readonly model: string;
+  readonly baseUrl: string;
+}
+
+/** State of the local Receptor the shell started, if any. */
+export interface LocalReceptorStatus {
+  readonly running: boolean;
+  readonly url?: string;
+  readonly tokenFile?: string;
+  readonly port?: number;
+  readonly workspace?: string;
+  readonly reused?: boolean;
+}
+
+/** Read the configured local model route without exposing the key. */
+export async function localModelConfig(): Promise<LocalModelConfig> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机模型配置必须由桌面壳读取";
+  }
+  return JSON.parse(await invoke<string>("local_model_config")) as LocalModelConfig;
+}
+
+/** Persist one OpenAI-compatible chat route; the shell keeps it owner-private. */
+export async function saveLocalModelConfig(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+): Promise<LocalModelConfig> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机模型配置必须由桌面壳写入";
+  }
+  return JSON.parse(
+    await invoke<string>("save_local_model_config", { baseUrl, model, apiKey }),
+  ) as LocalModelConfig;
+}
+
+/**
+ * Start the local Receptor for one workspace and return its loopback address and token file.
+ *
+ * The shell refuses without a configured model and refuses any non-`local` profile: a service
+ * that cannot reach a model would answer nothing while looking alive.
+ */
+export async function startLocalReceptor(
+  rawProfile: string,
+  workspace: string,
+): Promise<LocalReceptorStatus> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机 Receptor 必须由桌面壳拉起";
+  }
+  return JSON.parse(
+    await invoke<string>("local_receptor_start", { rawProfile, workspace }),
+  ) as LocalReceptorStatus;
+}
+
+/** Stop the Receptor this shell started (a no-op when nothing is running). */
+export async function stopLocalReceptor(): Promise<LocalReceptorStatus> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机 Receptor 必须由桌面壳停止";
+  }
+  return JSON.parse(await invoke<string>("local_receptor_stop")) as LocalReceptorStatus;
+}

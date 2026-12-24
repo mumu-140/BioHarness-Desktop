@@ -14,11 +14,15 @@ use tauri::Manager;
 
 use desktop_bridge::{
     build_local_argv, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
-    events_argv, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
-    parse_record_document, pump_stream, record_read_argv, ConnectionProfile, CoreNowOutcome,
+    events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
+    parse_record_document, pick_port, plan_sidecar, pump_stream, read_model_config,
+    record_read_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
     Decoder, LayerStatus, ScientificStatus, Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST,
-    BH_PROJECT, BH_RECEPTOR,
+    BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
+
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// Validate a JSON profile and echo the normalised form.
 ///
@@ -400,12 +404,207 @@ fn bundled_engine(app: tauri::AppHandle) -> Option<String> {
     resolved
 }
 
+/// A running local Receptor, owned by the shell so nothing is left behind.
+struct Sidecar {
+    child: std::process::Child,
+    url: String,
+    token_file: String,
+    port: u16,
+    workspace: String,
+}
+
+/// Registry for the single local Receptor this shell may run.
+#[derive(Default)]
+struct SidecarState(Mutex<Option<Sidecar>>);
+
+/// Where the model route file and API key live for this install.
+///
+/// The app config directory, not the research workspace: `bioharness_model_api` refuses a route
+/// file inside the workspace, and it is right to — writing a key next to a Project's records is
+/// how it ends up in a bundle someone shares.
+fn model_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("无法定位配置目录：{error}"))?;
+    model_config(&base.join("model"))
+        .map(|config| config.dir)
+}
+
+/// Report whether a local model route is configured (never the key itself).
+///
+/// # Errors
+/// Returns the config-directory error verbatim.
+#[tauri::command]
+fn local_model_config(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = model_config_dir(&app)?;
+    let config = model_config(&dir)?;
+    let configured = config.routes.is_file() && config.key.is_file();
+    let (model, base_url) = match read_model_config(&config) {
+        Some((model, base_url)) if configured => (model, base_url),
+        _ => (String::new(), String::new()),
+    };
+    Ok(serde_json::json!({
+        "configured": configured,
+        "dir": dir.to_string_lossy(),
+        "routesFile": config.routes.to_string_lossy(),
+        "model": model,
+        "baseUrl": base_url,
+    })
+    .to_string())
+}
+
+/// Persist one OpenAI-compatible chat route, owner-private.
+///
+/// # Errors
+/// Rejects an unsafe base URL, an empty model or key, and any I/O failure.
+#[tauri::command]
+fn save_local_model_config(
+    app: tauri::AppHandle,
+    base_url: String,
+    model: String,
+    api_key: String,
+) -> Result<String, String> {
+    let dir = model_config_dir(&app)?;
+    let config = model_config(&dir)?;
+    write_model_config(&config, &base_url, &model, &api_key, 3)?;
+    Ok(serde_json::json!({
+        "configured": true,
+        "dir": dir.to_string_lossy(),
+        "routesFile": config.routes.to_string_lossy(),
+        "model": model.trim(),
+        "baseUrl": base_url.trim(),
+    })
+    .to_string())
+}
+
+/// Start the local Receptor for one workspace and hand the UI its address and token file.
+///
+/// # Errors
+/// Refuses without a model route (a service that cannot call a model is not a service), refuses
+/// a non-`local` profile, and surfaces spawn/timeout failures verbatim.
+#[tauri::command]
+fn local_receptor_start(
+    app: tauri::AppHandle,
+    state: tauri::State<SidecarState>,
+    raw_profile: String,
+    workspace: String,
+) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Local {
+        return Err("本机 Receptor 只适用于 local 配置".to_owned());
+    }
+    let dir = model_config_dir(&app)?;
+    let config = model_config(&dir)?;
+    if !config.routes.is_file() || !config.key.is_file() {
+        return Err("尚未配置模型：请先填写模型地址、模型名和 API key".to_owned());
+    }
+
+    let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    if let Some(running) = guard.as_ref() {
+        return Ok(serde_json::json!({
+            "running": true,
+            "url": running.url,
+            "tokenFile": running.token_file,
+            "port": running.port,
+            "workspace": running.workspace,
+            "reused": true,
+        })
+        .to_string());
+    }
+
+    let workspace_path = std::path::Path::new(&workspace);
+    let port = pick_port()?;
+    let bin_dir = profile.local_bin_dir.as_deref().map(std::path::Path::new);
+    let plan = plan_sidecar(bin_dir, workspace_path, &config, port)?;
+
+    let log_path = dir.join("receptor.log");
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|error| format!("无法打开 Receptor 日志：{error}"))?;
+    let err_log = log
+        .try_clone()
+        .map_err(|error| format!("无法复用 Receptor 日志句柄：{error}"))?;
+
+    let mut command = std::process::Command::new(&plan.argv[0]);
+    command
+        .args(&plan.argv[1..])
+        .env(ROUTES_ENV, &plan.routes)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::from(err_log));
+    let child = command
+        .spawn()
+        .map_err(|error| format!("无法启动 Receptor（{}）：{error}", plan.argv[0]))?;
+
+    if let Err(error) = wait_until_listening(plan.port, std::time::Duration::from_secs(20)) {
+        let mut child = child;
+        let _ = child.kill();
+        return Err(format!("{error}（日志：{}）", log_path.display()));
+    }
+
+    let payload = serde_json::json!({
+        "running": true,
+        "url": plan.url,
+        "tokenFile": plan.token_file.to_string_lossy(),
+        "port": plan.port,
+        "workspace": workspace,
+        "reused": false,
+    })
+    .to_string();
+    *guard = Some(Sidecar {
+        child,
+        url: plan.url,
+        token_file: plan.token_file.to_string_lossy().to_string(),
+        port: plan.port,
+        workspace,
+    });
+    Ok(payload)
+}
+
+/// Stop the local Receptor this shell started, if any.
+///
+/// # Errors
+/// Returns the state-lock error; a child that already exited is not an error.
+#[tauri::command]
+fn local_receptor_stop(state: tauri::State<SidecarState>) -> Result<String, String> {
+    let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    if let Some(mut running) = guard.take() {
+        let _ = running.child.kill();
+        let _ = running.child.wait();
+    }
+    Ok(serde_json::json!({ "running": false }).to_string())
+}
+
+/// Report the local Receptor state without starting anything.
+///
+/// # Errors
+/// Returns the state-lock error only.
+#[tauri::command]
+fn local_receptor_status(state: tauri::State<SidecarState>) -> Result<String, String> {
+    let guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    let payload = match guard.as_ref() {
+        Some(running) => serde_json::json!({
+            "running": true,
+            "url": running.url,
+            "tokenFile": running.token_file,
+            "port": running.port,
+            "workspace": running.workspace,
+        }),
+        None => serde_json::json!({ "running": false }),
+    };
+    Ok(payload.to_string())
+}
+
 /// Run the desktop shell.
 ///
 /// # Panics
 /// Panics only when the webview or IPC handler cannot be constructed at startup.
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .manage(SidecarState::default())
         .invoke_handler(tauri::generate_handler![
             validate_profile,
             build_ssh_command,
@@ -418,8 +617,25 @@ pub fn run() {
             read_run_events,
             stream_run_events,
             local_probe,
-            bundled_engine
+            bundled_engine,
+            local_model_config,
+            save_local_model_config,
+            local_receptor_start,
+            local_receptor_stop,
+            local_receptor_status
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("failed to start the BioHarness desktop shell");
+
+    // A Receptor left running would keep a Ledger open and a port busy after the window closes.
+    app.run(|handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Ok(mut guard) = handle.state::<SidecarState>().0.lock() {
+                if let Some(mut running) = guard.take() {
+                    let _ = running.child.kill();
+                    let _ = running.child.wait();
+                }
+            }
+        }
+    });
 }

@@ -8,7 +8,7 @@
 //! 3. Anything the upstream contracts do not publish is declared `UNAVAILABLE (Gap ID)`
 //!    instead of being approximated.
 
-import { useCallback, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import {
   parseCoreNow,
@@ -30,7 +30,18 @@ import {
 } from "@bioharness/shared-ui";
 
 import { NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
-import { coreNow, readRunEvents, streamRunEvents, toBridgeError } from "./ipc.js";
+import {
+  coreNow,
+  localModelConfig,
+  readRunEvents,
+  saveLocalModelConfig,
+  startLocalReceptor,
+  stopLocalReceptor,
+  streamRunEvents,
+  toBridgeError,
+  type LocalModelConfig,
+  type LocalReceptorStatus,
+} from "./ipc.js";
 
 /** Convert Core's answer into the four-banner signals we can actually justify. */
 function bannersFor(now: CoreNowView | null): AlertSignals {
@@ -164,7 +175,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
   );
 }
 
-export function TraceArea({ rawProfile, selection }: AreaProps): ReactElement {
+export function TraceArea({ rawProfile, transport, selection }: AreaProps): ReactElement {
   const [url, setUrl] = useState("http://127.0.0.1:8197");
   const [tokenFile, setTokenFile] = useState("");
   const [runId, setRunId] = useState("");
@@ -173,6 +184,83 @@ export function TraceArea({ rawProfile, selection }: AreaProps): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<{ active: boolean; timedOut: boolean } | null>(null);
+
+  // Local service controls. Kept in this panel because this is the only place that needs a
+  // running Receptor, and filling the two inputs below is the whole point of starting one.
+  const [modelForm, setModelForm] = useState({ baseUrl: "", model: "", apiKey: "" });
+  const [config, setConfig] = useState<LocalModelConfig | null>(null);
+  const [service, setService] = useState<LocalReceptorStatus | null>(null);
+  const [serviceError, setServiceError] = useState<string | null>(null);
+  const [serviceBusy, setServiceBusy] = useState(false);
+  const [workspace, setWorkspace] = useState(selection?.root ?? "");
+
+  useEffect(() => {
+    if (transport !== "local") {
+      return;
+    }
+    let cancelled = false;
+    void localModelConfig()
+      .then((next) => {
+        if (!cancelled) {
+          setConfig(next);
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setServiceError(toBridgeError(caught).message);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [transport]);
+
+  const saveModel = useCallback(async () => {
+    setServiceBusy(true);
+    setServiceError(null);
+    try {
+      setConfig(
+        await saveLocalModelConfig(modelForm.baseUrl, modelForm.model, modelForm.apiKey),
+      );
+      setModelForm({ baseUrl: "", model: "", apiKey: "" });
+    } catch (caught) {
+      setServiceError(toBridgeError(caught).message);
+    } finally {
+      setServiceBusy(false);
+    }
+  }, [modelForm]);
+
+  const startService = useCallback(async () => {
+    setServiceBusy(true);
+    setServiceError(null);
+    try {
+      const next = await startLocalReceptor(rawProfile, workspace.trim());
+      setService(next);
+      // The address and token file come from the shell, never from a guess.
+      if (next.url !== undefined) {
+        setUrl(next.url);
+      }
+      if (next.tokenFile !== undefined) {
+        setTokenFile(next.tokenFile);
+      }
+    } catch (caught) {
+      setServiceError(toBridgeError(caught).message);
+    } finally {
+      setServiceBusy(false);
+    }
+  }, [rawProfile, workspace]);
+
+  const stopService = useCallback(async () => {
+    setServiceBusy(true);
+    setServiceError(null);
+    try {
+      setService(await stopLocalReceptor());
+    } catch (caught) {
+      setServiceError(toBridgeError(caught).message);
+    } finally {
+      setServiceBusy(false);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -251,6 +339,103 @@ export function TraceArea({ rawProfile, selection }: AreaProps): ReactElement {
       title={selection === null ? "执行追踪" : `执行追踪 · ${selection.name}`}
       state={stream === null ? "pending" : "ready"}
     >
+      {transport === "local" && (
+        <div className="mb-4 max-w-3xl space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3">
+          <p className="text-xs text-slate-600">
+            本机科研服务：模型路由与 Receptor 都由桌面壳管。模型 key 只写进应用配置目录
+            （目录 0700 / 文件 0600），不落进研究工作区。
+          </p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="text-xs text-slate-500">
+              模型地址（https 或本机 127.0.0.1）
+              <input
+                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                placeholder="https://api.example.com/v1"
+                value={modelForm.baseUrl}
+                onChange={(event) =>
+                  setModelForm((prev) => ({ ...prev, baseUrl: event.target.value }))
+                }
+              />
+            </label>
+            <label className="text-xs text-slate-500">
+              模型名
+              <input
+                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                placeholder="gpt-4o-mini"
+                value={modelForm.model}
+                onChange={(event) =>
+                  setModelForm((prev) => ({ ...prev, model: event.target.value }))
+                }
+              />
+            </label>
+            <label className="text-xs text-slate-500">
+              API key（只写不读）
+              <input
+                type="password"
+                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                value={modelForm.apiKey}
+                onChange={(event) =>
+                  setModelForm((prev) => ({ ...prev, apiKey: event.target.value }))
+                }
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void saveModel()}
+              disabled={serviceBusy}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+            >
+              保存模型配置
+            </button>
+            {config !== null && (
+              <span className="text-[11px] text-slate-500">
+                {config.configured
+                  ? `已配置：${config.model} @ ${config.baseUrl}`
+                  : "尚未配置模型"}{" "}
+                · {config.routesFile}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="min-w-64 text-xs text-slate-500">
+              工作区（owner 根目录，脚本会在此建 .bioharness/）
+              <input
+                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                placeholder="/Users/me/research"
+                value={workspace}
+                onChange={(event) => setWorkspace(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void startService()}
+              disabled={serviceBusy || workspace.trim() === ""}
+              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+            >
+              {serviceBusy ? "处理中…" : "启动本机 Receptor"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void stopService()}
+              disabled={serviceBusy || service?.running !== true}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+            >
+              停止
+            </button>
+            {service?.running === true && (
+              <span className="text-[11px] text-emerald-700">
+                {service.url} · token 文件已填好（{service.tokenFile}）
+              </span>
+            )}
+            {serviceError !== null && (
+              <span className="text-xs text-amber-700">{serviceError}</span>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
         <label className="text-xs text-slate-500">
           Receptor 地址（仅 loopback）

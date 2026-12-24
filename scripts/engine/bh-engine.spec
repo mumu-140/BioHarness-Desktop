@@ -50,7 +50,6 @@ EXCLUDES = [
     "bioharness_web",
     "tkinter",
     "test",
-    "unittest",
     "idlelib",
     "lib2to3",
     "ensurepip",
