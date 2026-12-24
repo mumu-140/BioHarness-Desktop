@@ -135,8 +135,8 @@
   - Server/POSIX-only modules (`cell_bindings.py`, `rsi_memory.py`, `team_cell_mapping.py`, `team_cell_writeback.py`, `team_evidence.py`): either adopt the shared platform helper or keep explicit Fail-Closed Linux-only feature gating when running on Windows/macOS local mode.
 
 **Acceptance criteria:**
-- [ ] Zero `fcntl`, `os.geteuid()`, `O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`, or `/proc/self/fd` import or runtime failures across `Core`, `Projects`, `shared/model-api`, and local-mode `receptor` on Windows and macOS.
-- [ ] Windows local mode enforces owner-private directory/file safety (Windows ACL / user-profile scoping + symlink/reparse-point refusal) without silently dropping security checks.
+- [~] Zero `fcntl`, `os.geteuid()`, `O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`, or `/proc/self/fd` import or runtime failures across `Core`, `Projects`, `shared/model-api`, and local-mode `receptor` on Windows and macOS. _(2026-12-24: code complete — shared `_platform.py` adapters in all four packages, including 12 `receptor` files + 7 POSIX-only server modules; Windows binaries proven live by the four-CLI smoke test. Held at `[~]` pending the Windows pytest half of the matrix — see `R0`.)_
+- [~] Windows local mode enforces owner-private directory/file safety (Windows ACL / user-profile scoping + symlink/reparse-point refusal) without silently dropping security checks. _(2026-12-24: implemented as `msvcrt` byte-range lock + open-then-`fstat`-vs-`lstat` identity check + `os.rename` no-replace; ACL bit checks intentionally return `False` on Windows because DACLs, not mode bits, govern access. Needs the symlink/reparse-point negative tests run on Windows to close — folded into `R0`.)_
 - [ ] All existing Linux concurrency, symlink/TOCTOU, `RootChanged`, `model-api` permission, and `receptor` Ledger lock tests continue passing unchanged.
 
 **Verification:**
@@ -190,7 +190,106 @@
 
 ---
 
+## Track R: Release Sequencing (opened 2026-12-24)
+
+**Where we actually stand:** both installers exist and are smoke-verified — macOS `dmg` 111 MB, Windows NSIS 106,881,668 B, four bundled CLIs (`bh-core` / `bh-project` / `bh-hub` / `bh-receptor`), Chinese `chat` round-trip through the pipe, in-shell `bh-receptor serve` answering `client info` with the full capability set (`chat` / `research` / `subagents` / `t3` / `events_sse` / `ledger` / `interrupt` / `cell_entry` / `cell_activation` all `true`). That proves **"installs and runs"**. It does not prove the accepted scope.
+
+**Ordering rule:** the accepted scope is Track A `A5` (three acceptance lines), which depends on `C1` (code done, evidence missing) → `C4` (open) → `C2`+`C3` (open). Release order follows `A5`, not feature appeal. `P4` compliance never blocks `R0`–`R3`.
+
+### Task R0: Windows Verification Matrix for `C1`  *(priority P0 — cheapest close of an already-done task)*
+**Description:** `C1`'s cross-platform adapter work is complete on all four packages and runs in production paths on Windows, but the acceptance line "existing tests continue passing" has only ever been executed on macOS. Produce the Windows half of the matrix so `C1` can be closed on evidence rather than on five CLI smoke tests.
+
+**Acceptance criteria:**
+- [~] `Core` (`src/bioharness`, `src/bioharness_host`), `Projects`, `shared/model-api`, and `integration/receptor` pytest suites all execute on Windows against the same commit SHAs as the macOS run. _(all four suites now run; receptor re-run after the `_platform.same_*` fix is still owed — the Windows host stopped accepting shell commands, see "Blocked" below)_
+- [~] Failure sets diffed **by test id**, not by count: identical set ⇒ "environmental, zero regression"; any Windows-only id classified as `platform-env` (optional dep absent) or `real defect`. _(receptor diverged 50 ids → 8 ids, all 8 classified; two remain open)_
+- [~] Every `real defect` filed and fixed before `C1` is closed; `platform-env` ids listed explicitly with the missing package named. _(13 real defects fixed in `BioHarness-Modules` `c16203d` / `224b133` / `acbda5b`, `BioHarness` `8d24774`, `BioHarness-Projects` `f5bc00d`; residue in the table below)_
+- [ ] Matrix recorded here: suite × {macOS, Windows} × {passed, failed, skipped} + divergent ids.
+- [ ] `C1` acceptance boxes ticked with a pointer to this matrix.
+
+**Verification:**
+- [ ] `pytest` run log per suite per platform attached to PR #254 / #145 / #18 comments.
+
+#### R0 matrix (measured 2026-12-24, engine tree = Modules `feat/lazy-provider-sdks` + Core/Projects `feat/*`)
+
+| suite | macOS | Windows (before fixes) | Windows (after fixes) |
+| --- | --- | --- | --- |
+| `Projects` | 199 passed | all green | all green |
+| `shared/model-api` | 100 passed / 6 skipped | 98 passed / 8 skipped | 98 passed / 8 skipped |
+| `Modules` root `tests` | 31 passed / 5 skipped | 31 passed / 5 skipped | 31 passed / 5 skipped |
+| `integration/receptor` | 349 passed / 11 skipped | 50 failed / 295 passed / 14 skipped | 8 failed / 303 passed / 48 skipped |
+
+`receptor` is the only divergent suite. The 48 Windows skips are two declared classes, not silent losses: AgentDock **Direct** (21 ids — a POSIX-node transport, grants carry node-absolute POSIX paths and the runner is bash) and assertions that need real mode bits or symlink creation (Windows reports synthetic `0o777`, and symlinks need developer mode). Both classes still run in full on macOS.
+
+Windows-only defects found and fixed (each one invisible to the installer smoke test):
+
+1. fixture TOML escaping (`C:\...` inside a TOML basic string) — 19 sites via one `toml_str()`.
+2. `os.geteuid` in a store-asset script + a symlinked module config.
+3. `bh-project` vs `bh-project.exe` console-script resolution in every owner spawn.
+4. owner child env missing `SYSTEMROOT`/`PATHEXT`/`TEMP`/`APPDATA`.
+5. CLI receipts encoded with the ANSI code page on a pipe → UTF-8 pinned at every CLI entry.
+6. `stat` mode-bit privacy assertions (ACL decides on Windows).
+7. `cell_bindings` source snapshot written through a text stream → LF became CRLF and every `context_sha256` was wrong; `releases` digests had the same bug.
+8. fixture line endings (`newline=""`) so recorded digests mean the same bytes.
+9. POSIX-shaped fixture roots (`/isolated/...`, `/tmp/...`) that Windows does not treat as absolute.
+10. `stage_verified_team_evidence`/`stage_verified_swarm_evidence` only recognised paths starting with `/` → a native Team artifact was silently downgraded to text evidence.
+11. `st_ctime` compared across a descriptor close → every Core-accepted Team artifact publish aborted as "changed during staging".
+12. `os.uname` used as a skip guard.
+
+Still open in the matrix:
+
+| id | class | note |
+| --- | --- | --- |
+| `owner_tests/test_scientific_loop.py::test_streamed_model_core_science_and_two_full_t3_handoffs` | real defect (open) | run ends `FAILED — research remains open without observed progress` when the file runs after another research test in one process; passes alone |
+| `owner_tests/test_scientific_loop.py::test_research_cli_foreground_and_source_status` | real defect (open) | `bh-receptor research` exits 1 on Windows; stderr not yet captured |
+
+**Blocked:** after the third full matrix run the Windows host stopped answering shell commands (even `Get-Item` on the log timed out, `Read` of a 5 KB file timed out), so the post-fix re-run of the two open ids above is owed on that machine. Nothing else in the matrix is waiting on it.
+
+**Dependencies:** none (Windows source tree + build venv already exist from the D0 packaging work)
+**Estimated scope:** Small–Medium (CI-free, two machines, one venv pair)
+
+### Task R1: `A5-1` Standalone Offline Scientific Loop
+**Description:** Execute the first acceptance line of `A5` end-to-end on a real workspace: create `Project`/`Cell` offline, run an actual `research` turn (not `chat`), record evidence, kill the process, restart, and resume. This is the first artifact a reviewer can *watch* rather than read.
+
+**Acceptance criteria:**
+- [ ] Seeds a `Project` + `Cell` on a clean machine with no network and no pre-existing `~/.bioharness` state.
+- [ ] A real `research` run completes through `bh-receptor` → `bh-hub` → model route → tool calls, with `request_id` host-pinned and the five Core lifecycle hooks observed.
+- [ ] Evidence rows land in the Ledger with SHA-256, and the run survives a hard `kill` + relaunch with the session resumable from the UI.
+- [ ] Reproduced on macOS **and** Windows from the *installed* app, not from the dev tree.
+
+**Verification:**
+- [ ] Captured trace (request_ids, ledger rows, SHA-256 list) + screen recording per platform.
+
+**Dependencies:** `C1` (R0)
+**Estimated scope:** Medium — mostly fixture + fault-injection work, little new product code
+
+### Task R2: `C4` Graceful Generation Reload + 3-Tier Tool Exposure  *(closes `A5-3`)*
+Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/disabling a Module updates catalog and next-run tools without restarting `bh-hub`") is the third `A5` acceptance line and the cheapest of the three to demonstrate.
+
+**Dependencies:** `C1` (R0)
+**Estimated scope:** Medium–Large — split into `hub.py` reload and `receptor` 3-tier sub-PRs
+
+### Task R3: `C2` + `C3` Remote Execution Binding  *(closes `A5-2` + the client's "可远程操控")*
+`C2` (pure-SSH `Direct` adapter) then `C3` (hybrid `RemoteExecutionBinding` with SHA-256-verified evidence retrieval) as one line of work; `A5-2` cannot be demonstrated without both. This is not new scope — the client's remote-control requirement **is** `A5-2`.
+
+**Dependencies:** `C1` (R0); `C3` after `C2`
+**Estimated scope:** Large — 6–8 files across `receptor` + schema
+
+### Task R4: Distribution Compliance
+**Description:** Everything required before the build is handed over as a signed product rather than a test artifact.
+
+**Acceptance criteria:**
+- [ ] macOS codesign + notarization (or an explicit written decision to ship unsigned with documented first-launch bypass).
+- [ ] Decision + work item on Intel `x86_64` universal or separate target.
+- [ ] Windows WebView2 strategy settled: online bootstrapper vs `fixed-version` offline runtime (the client's intranet cannot reach Microsoft CDN).
+- [ ] Written confirmation on redistributing the frozen engine payload (private-repo code inside a customer installer).
+- [ ] Reproducible build path out of `C:\build\*` scratch dirs and `/tmp/engine-src*` into a documented script in-repo.
+
+**Estimated scope:** Medium — mostly external decisions, then mechanical
+
+---
+
 ## Checkpoint Final: Release Readiness
 - [x] Track 0 merged and verified upstream (`BioHarness-Modules` PR #241 / `548a57f`; Desktop bridge E2E remains gated in Task A3)
 - [ ] Track A D0–D2 verified on Linux Docker `sshd` sandbox
 - [ ] Track C C1–C4 verified and integrated into D3
+- [ ] Track R `R0`–`R4` closed (`R0`→`C1`, `R1`/`R3`→`A5-1`/`A5-2`, `R2`→`A5-3`, `R4`→signable build)
