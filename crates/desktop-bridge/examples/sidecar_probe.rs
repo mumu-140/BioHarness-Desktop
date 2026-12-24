@@ -22,13 +22,16 @@ fn main() -> Result<(), String> {
     let bin_dir = Path::new(&args[0]);
     let workspace = Path::new(&args[1]);
     let config = model_config(Path::new(&args[2]))?;
-    write_model_config(
-        &config,
-        "https://api.example.invalid/v1",
-        "gpt-4o-mini",
-        "sk-test-not-a-real-key",
-        1,
-    )?;
+    // Never overwrite a real route: this probe is also pointed at the installed config.
+    if !config.routes.is_file() || !config.key.is_file() {
+        write_model_config(
+            &config,
+            "https://api.example.invalid/v1",
+            "gpt-4o-mini",
+            "sk-test-not-a-real-key",
+            1,
+        )?;
+    }
 
     let port = pick_port()?;
     let plan = plan_sidecar(Some(bin_dir), workspace, &config, port)?;
