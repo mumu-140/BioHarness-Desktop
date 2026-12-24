@@ -34,6 +34,26 @@ export async function validateProfile(raw: string): Promise<string> {
   return invoke<string>("validate_profile", { raw });
 }
 
+/** Derive the `bh-receptor` SSH profile a stored binding dispatches through. */
+export async function bindingDirectProfile(
+  raw: string,
+  sshTarget: string,
+  sshPort: number,
+  sshIdentityFile: string,
+  sshKnownHosts: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：SSH 配置必须由桌面壳派生";
+  }
+  return invoke<string>("binding_direct_profile", {
+    raw,
+    sshTarget,
+    sshPort,
+    sshIdentityFile,
+    sshKnownHosts,
+  });
+}
+
 /** List stored hybrid bindings (the bridge validates each one as it reads). */
 export async function bindingsList(): Promise<string> {
   if (!isTauriRuntime()) {

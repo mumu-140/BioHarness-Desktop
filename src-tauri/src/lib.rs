@@ -125,6 +125,27 @@ fn binding_verify_evidence(
     .map_err(|error| error.to_string())
 }
 
+/// Render the SSH Direct profile this binding dispatches through.
+///
+/// The profile is derived from the stored binding rather than authored separately, so the
+/// remote root granted to `bh-receptor` cannot drift from the root the operator approved.
+///
+/// # Errors
+/// Any binding refusal, or a malformed `ssh_target` / port / owner path.
+#[tauri::command]
+fn binding_direct_profile(
+    raw: String,
+    ssh_target: String,
+    ssh_port: u16,
+    ssh_identity_file: String,
+    ssh_known_hosts: String,
+) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    binding
+        .direct_profile(&ssh_target, ssh_port, &ssh_identity_file, &ssh_known_hosts)
+        .map_err(|error| error.to_string())
+}
+
 /// Where the operator's bindings live: app config, never inside a research Project.
 ///
 /// A binding names a local Cell directory and a remote root; keeping it beside records is how
@@ -772,6 +793,7 @@ pub fn run() {
             binding_validate,
             binding_authorize,
             binding_verify_evidence,
+            binding_direct_profile,
             bindings_list,
             binding_save,
             binding_delete,

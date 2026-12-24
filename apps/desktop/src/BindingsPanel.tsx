@@ -9,7 +9,13 @@ import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { Panel } from "@bioharness/shared-ui";
 
-import { bindingDelete, bindingSave, bindingsList, toBridgeError } from "./ipc.js";
+import {
+  bindingDelete,
+  bindingDirectProfile,
+  bindingSave,
+  bindingsList,
+  toBridgeError,
+} from "./ipc.js";
 
 interface StoredBinding {
   readonly binding_id: string;
@@ -54,6 +60,8 @@ function template(): string {
 export function BindingsPanel(): ReactElement {
   const [draft, setDraft] = useState("");
   const [stored, setStored] = useState<StoredBinding[]>([]);
+  const [hop, setHop] = useState({ target: "", port: 22, identity: "", knownHosts: "" });
+  const [profile, setProfile] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,6 +89,29 @@ export function BindingsPanel(): ReactElement {
       setError(toBridgeError(failure).message);
     }
   }, [draft]);
+
+  const derive = useCallback(
+    async (binding: StoredBinding) => {
+      setNotice(null);
+      setError(null);
+      try {
+        setProfile(
+          await bindingDirectProfile(
+            JSON.stringify(binding),
+            hop.target,
+            hop.port,
+            hop.identity,
+            hop.knownHosts,
+          ),
+        );
+        setNotice("SSH 配置已按该绑定派生：远端根与设备取自绑定本身，不能改写");
+      } catch (failure) {
+        setProfile(null);
+        setError(toBridgeError(failure).message);
+      }
+    },
+    [hop],
+  );
 
   const remove = useCallback(async (bindingId: string) => {
     setNotice(null);
@@ -118,16 +149,69 @@ export function BindingsPanel(): ReactElement {
                   证据落点 {binding.local_cell_workdir}/{binding.local_evidence_subdir}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void remove(binding.binding_id)}
-                className="ml-3 shrink-0 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
-              >
-                删除
-              </button>
+              <div className="ml-3 flex shrink-0 flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => void derive(binding)}
+                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                >
+                  生成 SSH 配置
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void remove(binding.binding_id)}
+                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
+                >
+                  删除
+                </button>
+              </div>
             </li>
           ))}
         </ul>
+      )}
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        <label className="text-xs text-slate-500">
+          SSH 目标（user@host）
+          <input
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            value={hop.target}
+            onChange={(event) => setHop({ ...hop, target: event.target.value })}
+          />
+        </label>
+        <label className="text-xs text-slate-500">
+          端口
+          <input
+            type="number"
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            value={hop.port}
+            onChange={(event) => setHop({ ...hop, port: Number(event.target.value) })}
+          />
+        </label>
+        <label className="text-xs text-slate-500">
+          私钥（绝对路径）
+          <input
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            value={hop.identity}
+            onChange={(event) => setHop({ ...hop, identity: event.target.value })}
+          />
+        </label>
+        <label className="text-xs text-slate-500">
+          known_hosts（绝对路径，固定钉住）
+          <input
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            value={hop.knownHosts}
+            onChange={(event) => setHop({ ...hop, knownHosts: event.target.value })}
+          />
+        </label>
+      </div>
+
+      {profile !== null && (
+        <textarea
+          readOnly
+          className="mt-3 h-48 w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 font-mono text-[11px]"
+          value={profile}
+        />
       )}
 
       <div className="mt-3">

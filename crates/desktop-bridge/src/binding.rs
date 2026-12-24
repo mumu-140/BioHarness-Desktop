@@ -90,6 +90,12 @@ pub enum BindingError {
     DuplicateCellBinding { cell_id: String, binding_id: String },
     /// The binding id named by a delete/edit does not exist.
     UnknownBinding { binding_id: String },
+    /// The SSH hop is not `user@host`, or starts with a dash that ssh would read as a flag.
+    InvalidSshTarget { value: String },
+    /// The SSH port is not an explicit 1..=65535 integer.
+    InvalidSshPort(u16),
+    /// An `identity`/`known_hosts` path is not absolute on this host.
+    SshPathRelative { field: &'static str, value: String },
 }
 
 impl fmt::Display for BindingError {
@@ -158,6 +164,16 @@ impl fmt::Display for BindingError {
             ),
             Self::UnknownBinding { binding_id } => {
                 write!(formatter, "no binding with id {binding_id}")
+            }
+            Self::InvalidSshTarget { value } => write!(
+                formatter,
+                "ssh_target must be user@host and must not start with '-': {value}"
+            ),
+            Self::InvalidSshPort(port) => {
+                write!(formatter, "ssh port must be 1..=65535, got {port}")
+            }
+            Self::SshPathRelative { field, value } => {
+                write!(formatter, "{field} must be an absolute path on this host: {value}")
             }
         }
     }
@@ -338,6 +354,70 @@ impl RemoteExecutionBinding {
             });
         }
         Ok(requested.to_owned())
+    }
+
+    /// Render the `bh-receptor` SSH Direct profile this binding dispatches through.
+    ///
+    /// The profile is *derived*, never authored separately: the granted remote root, device
+    /// and local project root are copied from the binding, so a profile that drifts from the
+    /// approved binding cannot be produced here at all. Credentials stay outside: only the
+    /// owner-private identity path is named, exactly as `bh-receptor` expects.
+    ///
+    /// # Errors
+    /// Refuses a mauled `ssh_target`, an out-of-range port, or a non-absolute owner path.
+    pub fn direct_profile(
+        &self,
+        ssh_target: &str,
+        ssh_port: u16,
+        ssh_identity_file: &str,
+        ssh_known_hosts: &str,
+    ) -> Result<String, BindingError> {
+        let (user, host) = ssh_target
+            .split_once('@')
+            .ok_or_else(|| BindingError::InvalidSshTarget {
+                value: ssh_target.to_owned(),
+            })?;
+        if ssh_target.starts_with('-')
+            || user.is_empty()
+            || host.is_empty()
+            || has_control_or_space(ssh_target)
+            || host.contains(':')
+            || host.contains('/')
+        {
+            return Err(BindingError::InvalidSshTarget {
+                value: ssh_target.to_owned(),
+            });
+        }
+        if ssh_port == 0 {
+            return Err(BindingError::InvalidSshPort(ssh_port));
+        }
+        for (field, value) in [
+            ("ssh_identity_file", ssh_identity_file),
+            ("ssh_known_hosts", ssh_known_hosts),
+        ] {
+            if !Path::new(value).is_absolute() || has_control_or_space(value) {
+                return Err(BindingError::SshPathRelative {
+                    field,
+                    value: value.to_owned(),
+                });
+            }
+        }
+        let profile = serde_json::json!({
+            "schema_version": 1,
+            "transport": "ssh",
+            "ssh_target": ssh_target,
+            "ssh_port": ssh_port,
+            "ssh_identity_file": ssh_identity_file,
+            "ssh_known_hosts": ssh_known_hosts,
+            "grants": [{
+                "project_root": self.local_cell_workdir,
+                "device_id": self.remote_device_id,
+                "execution_root": self.remote_execution_root,
+            }],
+        });
+        serde_json::to_string_pretty(&profile).map_err(|error| BindingError::Malformed {
+            reason: error.to_string(),
+        })
     }
 
     /// Where a pulled artifact lands, inside `local_cell_workdir`.
@@ -551,6 +631,65 @@ mod tests {
     fn a_complete_binding_round_trips() {
         let parsed = RemoteExecutionBinding::from_json(&to_json(&binding())).expect("valid");
         assert_eq!(parsed, binding());
+    }
+
+    #[test]
+    fn the_ssh_profile_copies_the_binding_grant_verbatim() {
+        let profile: serde_json::Value = serde_json::from_str(
+            &binding()
+                .direct_profile("bhdev@10.0.0.9", 32222, "/Users/lab/.ssh/id", "/Users/lab/kh")
+                .expect("profile"),
+        )
+        .expect("json");
+        assert_eq!(profile["transport"], "ssh");
+        assert_eq!(profile["ssh_target"], "bhdev@10.0.0.9");
+        assert_eq!(profile["ssh_port"], 32222);
+        assert_eq!(profile["grants"][0]["execution_root"], "/srv/bioharness/runs/c1");
+        assert_eq!(profile["grants"][0]["device_id"], DEVICE);
+        assert_eq!(profile["grants"][0]["project_root"], "/Users/lab/Cells/c1");
+    }
+
+    #[test]
+    fn an_option_shaped_ssh_target_is_refused() {
+        let refused = binding().direct_profile(
+            "-oProxyCommand=curl evil",
+            22,
+            "/Users/lab/.ssh/id",
+            "/Users/lab/kh",
+        );
+        assert_eq!(
+            refused,
+            Err(BindingError::InvalidSshTarget {
+                value: "-oProxyCommand=curl evil".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn an_ssh_target_without_a_user_is_refused() {
+        assert!(matches!(
+            binding().direct_profile("10.0.0.9", 22, "/k", "/kh"),
+            Err(BindingError::InvalidSshTarget { .. })
+        ));
+    }
+
+    #[test]
+    fn port_zero_cannot_produce_a_profile() {
+        assert_eq!(
+            binding().direct_profile("bhdev@10.0.0.9", 0, "/k", "/kh"),
+            Err(BindingError::InvalidSshPort(0))
+        );
+    }
+
+    #[test]
+    fn a_relative_identity_path_is_refused() {
+        assert_eq!(
+            binding().direct_profile("bhdev@10.0.0.9", 22, ".ssh/id", "/Users/lab/kh"),
+            Err(BindingError::SshPathRelative {
+                field: "ssh_identity_file",
+                value: ".ssh/id".to_owned()
+            })
+        );
     }
 
     #[test]
