@@ -283,7 +283,12 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 - [x] `notifications/tools/list_changed` is emitted once per swap on the requesting session's own stream; an undeliverable notification cannot fail the request.
 - [x] Management surface (`status`/`probe`/`cli-bindings`/`core-config`) and the Consumer model-route endpoint read the **served** snapshot per request, so a toggle no longer 503s them until restart.
 - [ ] Increment 2: `receptor` Cell `capability_refs` filtering + the 3-layer exposure policy, and the shared model-turn helper (`research.py` / `delegation.py`).
+  - [x] Layer 1 + Layer 2 done in `BioHarness-Modules` PR #257: `_ALWAYS_DIRECT` (memory/knowledge/literature) is offered regardless of the Cell; every other Module tool is offered only when the Cell's `capability_refs` declares that Module (matched on the Hub attestation, never the tool name). A Cell that declares nothing is not filtered — declaration, not default-deny. Dispatch refuses an attested-but-undeclared Module tool instead of calling it.
+  - [ ] Layer 3: ToolUniverse entrypoints behind the same policy (joins `_ALWAYS_DIRECT` when it lands).
+  - [ ] Shared model-turn helper for `research.py` / `delegation.py`.
 - [ ] Increment 2 gate: concurrent reload/drain regression suite + capability-filter regression + model-loop regression.
+  - [x] Capability-filter regression: `integration/receptor/tests/test_cell_capability_exposure.py` (8) + receptor subset 88 passed.
+  - [ ] Concurrent reload/drain regression against the real module harness (needs `BH_P3_MEMORY_RELEASE`; the updated `test_hub.py` case is skipped without it).
 
 **Dependencies:** `C1` (R0)
 **Estimated scope:** Medium–Large — split into `hub.py` reload and `receptor` 3-tier sub-PRs
