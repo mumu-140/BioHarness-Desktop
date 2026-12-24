@@ -277,6 +277,14 @@ Defect 4 is the one that mattered for the product story: with a listing tool in 
 ### Task R2: `C4` Graceful Generation Reload + 3-Tier Tool Exposure  *(closes `A5-3`)*
 Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/disabling a Module updates catalog and next-run tools without restarting `bh-hub`") is the third `A5` acceptance line and the cheapest of the three to demonstrate.
 
+**Progress (2026-12-24, increment 1 — `hub.py` reload):**
+- [x] Committed `N → N+1` is adopted **in place**: `Hub.reload()` builds `Snapshot`+worker pool for `N+1` at the next admission (`tools/list`, `tools/call`, management probe), starts it beside `N`, swaps the routing table, and retires `N`'s workers; the HTTP listener and the connected session never restart. (`BioHarness-Modules` issue #256, branch `feat/c4-generation-reload`)
+- [x] In-flight calls stay pinned to `N` (their worker keeps its own `Snapshot`); queued calls for a retired generation are refused by `N`'s own check, never replayed on `N+1`.
+- [x] `notifications/tools/list_changed` is emitted once per swap on the requesting session's own stream; an undeliverable notification cannot fail the request.
+- [x] Management surface (`status`/`probe`/`cli-bindings`/`core-config`) and the Consumer model-route endpoint read the **served** snapshot per request, so a toggle no longer 503s them until restart.
+- [ ] Increment 2: `receptor` Cell `capability_refs` filtering + the 3-layer exposure policy, and the shared model-turn helper (`research.py` / `delegation.py`).
+- [ ] Increment 2 gate: concurrent reload/drain regression suite + capability-filter regression + model-loop regression.
+
 **Dependencies:** `C1` (R0)
 **Estimated scope:** Medium–Large — split into `hub.py` reload and `receptor` 3-tier sub-PRs
 
