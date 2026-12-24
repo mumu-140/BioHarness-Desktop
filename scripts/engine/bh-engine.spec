@@ -1,64 +1,53 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Bundle the two desktop-side owner CLIs into one onedir payload.
+"""Bundle the desktop-side CLIs into one onedir payload.
 
-One COLLECT so both executables share a single lib/ tree: two separate PyInstaller
-runs would ship the whole stdlib and every dependency twice.
+One COLLECT so every executable shares a single lib/ tree: separate PyInstaller
+runs would ship the whole stdlib and every dependency once per binary.
 
-Only what `bh-project` and `bioharness-host` import is pulled in; the model
-clients, the asyncio accelerator, the Postgres driver and the Web package belong
-to the server side and are excluded on purpose.
+Four CLIs ship: the two owner CLIs (`bh-project`, `bioharness-host`) and the two
+host CLIs a local scientific run and module management need (`bh-receptor`,
+`bh-mod`). Entries are the small wrappers in `scripts/engine/entry/`, not the build
+venv's console scripts, so POSIX and Windows freeze the identical callable.
+
+`pydantic_ai` is the model loop receptor runs on and stays in, together with the
+OpenAI-compatible provider path (every chat route in `model-routes.toml` that talks
+to an OpenAI-style endpoint needs it). `anthropic` / `google` provider SDKs, the
+asyncio accelerator, the Postgres driver and the Web package stay on the server.
 """
 
 import os
+import sys
+
 from PyInstaller.utils.hooks import collect_data_files
 
 BLD = os.environ.get("BH_BUILD_VENV")
 if not BLD:
     raise SystemExit("BH_BUILD_VENV must point at the build venv (see scripts/build-engine.sh)")
-BIN = os.path.join(BLD, "Scripts" if os.name == "nt" else "bin")
 
+# Sources are staged (never installed) so a packaging run cannot mutate an owner
+# checkout: setuptools cannot write `*.egg-info` into a read-only or shared tree.
+ROOT = os.environ.get("BH_ENGINE_SRCROOT", os.path.join(BLD, "src"))
+ENTRY = os.path.join(SPECPATH, "entry")
 
-def console_script(name):
-    """Return a path PyInstaller can read as the entry script for `name`.
-
-    On POSIX the venv writes each console script as a small Python file, which
-    PyInstaller parses directly. On Windows it writes `.exe` launchers instead --
-    opaque binaries -- so the same entry point is materialised as source in a
-    scratch directory first. Both branches resolve to the identical callable, so
-    the bundled payload stays the same shape on either platform.
-    """
-    path = os.path.join(BIN, name)
-    if os.name != "nt":
-        return path
-
-    import importlib.metadata as metadata
-    import tempfile
-
-    for dist in metadata.distributions():
-        for ep in dist.entry_points:
-            if ep.group != "console_scripts" or ep.name != name:
-                continue
-            module, _, target = ep.value.partition(":")
-            target = target.strip().split("[")[0].strip()
-            scratch = os.path.join(tempfile.mkdtemp(prefix="bh-entry-"), name + ".py")
-            with open(scratch, "w", encoding="utf-8") as fh:
-                fh.write("import sys\n")
-                fh.write("from %s import %s\n" % (module, target.split(".")[0]))
-                fh.write("sys.exit(%s())\n" % target)
-            return scratch
-    raise SystemExit("the build venv has no console script named %r" % name)
+PATHEX = [
+    os.path.join(ROOT, "BioHarness", "src"),
+    os.path.join(ROOT, "BioHarness-Projects", "src"),
+    os.path.join(ROOT, "model-api", "src"),
+    os.path.join(ROOT, "integration", "src"),
+    os.path.join(ROOT, "receptor", "src"),
+]
+for entry_path in reversed(PATHEX):
+    if not os.path.isdir(entry_path):
+        raise SystemExit("missing staged source tree: %s" % entry_path)
+    sys.path.insert(0, entry_path)
 
 EXCLUDES = [
     "anthropic",
-    "openai",
-    "pydantic_ai",
     "pydantic_ai_harness",
     "uvloop",
     "psycopg",
     "psycopg_binary",
     "bioharness_web",
-    "bioharness_receptor",
-    "bioharness_model_api",
     "tkinter",
     "test",
     "unittest",
@@ -81,40 +70,58 @@ datas = (
     + collect_data_files("bioharness_host")
 )
 
-a1 = Analysis(
-    [console_script("bh-project")],
-    pathex=[],
-    binaries=[],
-    datas=datas,
-    hiddenimports=["bioharness_projects"],
-    hookspath=[],
-    runtime_hooks=[],
-    excludes=EXCLUDES,
-    noarchive=False,
-)
-a2 = Analysis(
-    [console_script("bioharness-host")],
-    pathex=[],
-    binaries=[],
-    datas=datas,
-    hiddenimports=["bioharness_host", "bioharness"],
-    hookspath=[],
-    runtime_hooks=[],
-    excludes=EXCLUDES,
-    noarchive=False,
-)
+HIDDEN = [
+    "bioharness",
+    "bioharness_host",
+    "bioharness_projects",
+    "bioharness_receptor",
+    "bioharness_model_api",
+    "bioharness_integration",
+    # Model routes resolve their provider lazily, so PyInstaller cannot see these.
+    "openai",
+    "pydantic_ai.models.openai",
+    "pydantic_ai.providers.openai",
+]
+
+
+def analysis(entry_name, extra_hidden=()):
+    return Analysis(
+        [os.path.join(ENTRY, entry_name + ".py")],
+        pathex=PATHEX,
+        binaries=[],
+        datas=datas,
+        hiddenimports=HIDDEN + list(extra_hidden),
+        hookspath=[],
+        runtime_hooks=[],
+        excludes=EXCLUDES,
+        noarchive=False,
+    )
+
+
+a1 = analysis("bh-project", ["bioharness_projects.cli"])
+a2 = analysis("bioharness-host", ["bioharness_host.cli"])
+a3 = analysis("bh-receptor", ["bioharness_receptor.cli"])
+a4 = analysis("bh-mod", ["bioharness_integration.manager"])
 
 pyz1 = PYZ(a1.pure)
 pyz2 = PYZ(a2.pure)
+pyz3 = PYZ(a3.pure)
+pyz4 = PYZ(a4.pure)
 
 exe1 = EXE(pyz1, a1.scripts, a1.binaries, a1.datas, exclude_binaries=True,
            name="bh-project", console=True)
 exe2 = EXE(pyz2, a2.scripts, a2.binaries, a2.datas, exclude_binaries=True,
            name="bioharness-host", console=True)
+exe3 = EXE(pyz3, a3.scripts, a3.binaries, a3.datas, exclude_binaries=True,
+           name="bh-receptor", console=True)
+exe4 = EXE(pyz4, a4.scripts, a4.binaries, a4.datas, exclude_binaries=True,
+           name="bh-mod", console=True)
 
 coll = COLLECT(
     exe1, a1.binaries, a1.datas,
     exe2, a2.binaries, a2.datas,
+    exe3, a3.binaries, a3.datas,
+    exe4, a4.binaries, a4.datas,
     strip=False,
     upx=False,
     name="bh-engine",

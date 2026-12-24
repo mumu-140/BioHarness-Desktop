@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
-# Build the embedded engine payload (bh-project + bioharness-host) into
-# src-tauri/engine/bh-engine, where the Tauri bundler picks it up as a resource.
+# Build the embedded engine payload into src-tauri/engine/bh-engine, where the
+# Tauri bundler picks it up as a resource.
 #
-# Deliberately trimmed: only the two owner CLIs the desktop shell actually spawns are
-# bundled. The model clients, the asyncio accelerator, the Postgres driver and the Web
-# package stay on the server side (see scripts/engine/bh-engine.spec for the exclusions
-# and the measured savings).
+# The payload carries the four CLIs the desktop shell actually spawns: the two
+# owner CLIs (bh-project, bioharness-host) and the two host CLIs a local
+# scientific run and module management need (bh-receptor, bh-mod).
+#
+# Sources are staged into the build dir and put on PyInstaller's `pathex`; they are
+# never installed. setuptools writes `*.egg-info` next to the sources, which fails
+# outright on a read-only or foreign-owner checkout, and a packaging run has no
+# business mutating an owner repo anyway. Only third-party dependencies -- wheels --
+# are installed into the build venv.
 #
 # Usage:
-#   BH_ENGINE_SRC=/path/to/repos scripts/build-engine.sh
-# where the directory holds the BioHarness and BioHarness-Projects checkouts.
+#   BH_ENGINE_SRC=/path/to/dir-with/BioHarness+BioHarness-Projects \
+#   BH_ENGINE_MODULES=/path/to/BioHarness-Modules \
+#   scripts/build-engine.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -17,6 +23,12 @@ cd "$(dirname "$0")/.."
 SRC=${BH_ENGINE_SRC:-}
 if [ -z "$SRC" ] || [ ! -d "$SRC/BioHarness" ] || [ ! -d "$SRC/BioHarness-Projects" ]; then
   echo "BH_ENGINE_SRC must point at a directory containing BioHarness/ and BioHarness-Projects/" >&2
+  exit 1
+fi
+
+MODULES=${BH_ENGINE_MODULES:-}
+if [ -z "$MODULES" ] || [ ! -d "$MODULES/integration/receptor" ] || [ ! -d "$MODULES/shared/model-api" ]; then
+  echo "BH_ENGINE_MODULES must point at the BioHarness-Modules checkout (integration/receptor + shared/model-api)" >&2
   exit 1
 fi
 
@@ -29,29 +41,93 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "== 1/4 python 3.12 build venv"
+echo "== 1/5 python 3.12 build venv"
 uv python install 3.12 >/dev/null
 rm -rf "$BUILD"
 uv venv -p 3.12 "$BUILD" >/dev/null
 
-echo "== 2/4 install engine + pyinstaller"
-VIRTUAL_ENV=$BUILD uv pip install -q pyinstaller "$SRC/BioHarness" "$SRC/BioHarness-Projects"
-"$BUILD/bin/python" -c "import bioharness, bioharness_projects; print('engine imports ok')"
+echo "== 2/5 stage the five source trees"
+COPY=(rsync -a --exclude .git --exclude '*.egg-info' --exclude __pycache__)
+mkdir -p "$BUILD/src"
+"${COPY[@]}" "$SRC/BioHarness" "$BUILD/src/"
+"${COPY[@]}" "$SRC/BioHarness-Projects" "$BUILD/src/"
+"${COPY[@]}" "$MODULES/shared/model-api" "$BUILD/src/"
+"${COPY[@]}" --exclude receptor "$MODULES/integration" "$BUILD/src/"
+"${COPY[@]}" "$MODULES/integration/receptor" "$BUILD/src/"
 
-echo "== 3/4 freeze to a single shared onedir payload"
-BH_BUILD_VENV=$BUILD "$BUILD/bin/pyinstaller" \
+STAGED=$BUILD/src
+
+echo "== 2b/5 synthesise distribution metadata"
+# The payload is not pip-installed, so `importlib.metadata.version()` inside the
+# owner CLIs would raise PackageNotFoundError. Ship a minimal dist-info per staged
+# package: name + version are the only fields any of them read.
+META=$BUILD/dist-info
+mkdir -p "$META"
+"$BUILD/bin/python" - "$STAGED" "$META" <<'METAEOF'
+import pathlib, sys, tomllib
+
+staged, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+for pyproject in sorted(staged.glob("*/pyproject.toml")):
+    data = tomllib.loads(pyproject.read_text())["project"]
+    name, version = data["name"], data["version"]
+    info = out / ("%s-%s.dist-info" % (name.replace("-", "_"), version))
+    info.mkdir(parents=True, exist_ok=True)
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: %s\nVersion: %s\n" % (name, version),
+        encoding="utf-8",
+    )
+    print("  %s %s" % (name, version))
+METAEOF
+ENGINE_PATH="$STAGED/BioHarness/src:$STAGED/BioHarness-Projects/src:$STAGED/model-api/src:$STAGED/integration/src:$STAGED/receptor/src"
+
+echo "== 3/5 install third-party dependencies (wheels only)"
+VIRTUAL_ENV=$BUILD uv pip install -q pyinstaller \
+  "pydantic>=2.9,<3" \
+  "mcp==2.3.0" \
+  "SQLAlchemy>=2.0,<3" \
+  "alembic>=1.13,<2" \
+  "psycopg[binary]>=3.2,<4" \
+  "typer>=0.12,<1" \
+  "rfc8785>=0.1,<1" \
+  "jsonschema>=4.23,<5" \
+  "networkx>=3,<4" \
+  "pydantic-ai-slim[openai,retries]>=2.75,<3" \
+  "tomlkit>=0.13.3,<1" \
+  "starlette>=0.47,<2" \
+  "uvicorn>=0.38,<1" \
+  "httpx>=0.28,<1" \
+  "tenacity>=8.2.3,<10"
+
+PYTHONPATH=$ENGINE_PATH "$BUILD/bin/python" - <<'PY'
+import bioharness, bioharness_host, bioharness_projects
+import bioharness_receptor.cli, bioharness_integration.manager, bioharness_model_api
+print("staged sources import ok")
+PY
+
+echo "== 4/5 freeze to a single shared onedir payload"
+BH_BUILD_VENV=$BUILD BH_ENGINE_SRCROOT=$STAGED "$BUILD/bin/pyinstaller" \
   --distpath "$DIST" --workpath "$BUILD/work" --clean --noconfirm \
   scripts/engine/bh-engine.spec >"$BUILD/pyinstaller.log" 2>&1
 
-echo "== 4/4 stage into src-tauri/engine"
+echo "== 5/5 stage into src-tauri/engine"
 rm -rf src-tauri/engine
 mkdir -p src-tauri/engine
 cp -R "$DIST/bh-engine" "$OUT"
 
-# Fail closed: a payload that cannot answer --help without the build venv is not
-# a payload, and shipping it would only fail on the user's machine.
-env -u PYTHONPATH -u VIRTUAL_ENV "$OUT/bioharness-host" --help >/dev/null
-env -u PYTHONPATH -u VIRTUAL_ENV "$OUT/bh-project" --help >/dev/null
+# The owner CLIs call `importlib.metadata.version()`, and the payload is not
+# pip-installed, so drop the synthesised dist-info next to the frozen modules where
+# metadata discovery looks (`_internal` is on sys.path in a onedir bundle).
+cp -R "$META"/*.dist-info "$OUT/_internal/"
+
+# Fail closed: a payload that cannot answer --help without the build venv is not a
+# payload, and shipping it would only fail on the user's machine.
+for cli in bh-project bioharness-host bh-receptor bh-mod; do
+  env -u PYTHONPATH -u VIRTUAL_ENV "$OUT/$cli" --help >/dev/null
+done
+
+for cli in bh-project bioharness-host bh-receptor bh-mod; do
+  printf '  %-16s %s\n' "$cli" "$(env -u PYTHONPATH -u VIRTUAL_ENV "$OUT/$cli" --version 2>/dev/null | head -1)"
+done
 
 du -sh "$OUT"
 echo "engine payload ready: $OUT"
