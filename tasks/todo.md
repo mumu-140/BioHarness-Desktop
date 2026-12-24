@@ -207,7 +207,7 @@
 - [x] `C1` acceptance boxes ticked with a pointer to this matrix.
 
 **Verification:**
-- [~] `pytest` run log per suite per platform attached to PR #254 / #145 / #18 comments. _(logs exist locally per platform; posting them to the three PRs is the remaining clerical step)_
+- [x] `pytest` run log per suite per platform attached to PR #254 / #145 / #18 comments. _(matrix + 12-defect list posted to all three PRs on 2026-12-24)_
 
 #### R0 matrix (measured 2026-12-24, engine tree = Modules `feat/lazy-provider-sdks` + Core/Projects `feat/*`)
 
