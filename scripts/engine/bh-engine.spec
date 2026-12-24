@@ -30,6 +30,8 @@ ROOT = os.environ.get("BH_ENGINE_SRCROOT", os.path.join(BLD, "src"))
 ENTRY = os.path.join(SPECPATH, "entry")
 
 PATHEX = [
+    # The entry wrappers import their shared stdio guard from this directory.
+    ENTRY,
     os.path.join(ROOT, "BioHarness", "src"),
     os.path.join(ROOT, "BioHarness-Projects", "src"),
     os.path.join(ROOT, "model-api", "src"),
