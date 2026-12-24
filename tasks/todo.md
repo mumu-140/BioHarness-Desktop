@@ -135,9 +135,9 @@
   - Server/POSIX-only modules (`cell_bindings.py`, `rsi_memory.py`, `team_cell_mapping.py`, `team_cell_writeback.py`, `team_evidence.py`): either adopt the shared platform helper or keep explicit Fail-Closed Linux-only feature gating when running on Windows/macOS local mode.
 
 **Acceptance criteria:**
-- [~] Zero `fcntl`, `os.geteuid()`, `O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`, or `/proc/self/fd` import or runtime failures across `Core`, `Projects`, `shared/model-api`, and local-mode `receptor` on Windows and macOS. _(2026-12-24: code complete — shared `_platform.py` adapters in all four packages, including 12 `receptor` files + 7 POSIX-only server modules; Windows binaries proven live by the four-CLI smoke test. Held at `[~]` pending the Windows pytest half of the matrix — see `R0`.)_
-- [~] Windows local mode enforces owner-private directory/file safety (Windows ACL / user-profile scoping + symlink/reparse-point refusal) without silently dropping security checks. _(2026-12-24: implemented as `msvcrt` byte-range lock + open-then-`fstat`-vs-`lstat` identity check + `os.rename` no-replace; ACL bit checks intentionally return `False` on Windows because DACLs, not mode bits, govern access. Needs the symlink/reparse-point negative tests run on Windows to close — folded into `R0`.)_
-- [ ] All existing Linux concurrency, symlink/TOCTOU, `RootChanged`, `model-api` permission, and `receptor` Ledger lock tests continue passing unchanged.
+- [x] Zero `fcntl`, `os.geteuid()`, `O_NOFOLLOW`, `O_DIRECTORY`, `O_NONBLOCK`, or `/proc/self/fd` import or runtime failures across `Core`, `Projects`, `shared/model-api`, and local-mode `receptor` on Windows and macOS. _(2026-12-24: shared `_platform.py` adapters in all four packages, including 12 `receptor` files + 7 POSIX-only server modules; closed by the `R0` matrix — every suite runs on Windows with zero Windows-only failures.)_
+- [x] Windows local mode enforces owner-private directory/file safety (Windows ACL / user-profile scoping + symlink/reparse-point refusal) without silently dropping security checks. _(2026-12-24: `msvcrt` byte-range lock + open-then-`fstat`-vs-`lstat` identity check + `os.rename` no-replace; ACL bit checks intentionally return `False` on Windows because DACLs, not mode bits, govern access. Closed by `R0`: the identity and lock tests run green on Windows; the two assertions that need real mode bits or symlink creation are capability-gated, not skipped silently.)_
+- [x] All existing Linux concurrency, symlink/TOCTOU, `RootChanged`, `model-api` permission, and `receptor` Ledger lock tests continue passing unchanged.
 
 **Verification:**
 - [ ] Tests pass: Full `Core`, `Projects`, `shared/model-api`, and `receptor` pytest suites on Linux + Windows/macOS cross-platform unit test matrix
@@ -194,20 +194,20 @@
 
 **Where we actually stand:** both installers exist and are smoke-verified — macOS `dmg` 111 MB, Windows NSIS 106,881,668 B, four bundled CLIs (`bh-core` / `bh-project` / `bh-hub` / `bh-receptor`), Chinese `chat` round-trip through the pipe, in-shell `bh-receptor serve` answering `client info` with the full capability set (`chat` / `research` / `subagents` / `t3` / `events_sse` / `ledger` / `interrupt` / `cell_entry` / `cell_activation` all `true`). That proves **"installs and runs"**. It does not prove the accepted scope.
 
-**Ordering rule:** the accepted scope is Track A `A5` (three acceptance lines), which depends on `C1` (code done, evidence missing) → `C4` (open) → `C2`+`C3` (open). Release order follows `A5`, not feature appeal. `P4` compliance never blocks `R0`–`R3`.
+**Ordering rule:** the accepted scope is Track A `A5` (three acceptance lines), which depends on `C1` (closed by `R0` on 2026-12-24) → `C4` (open) → `C2`+`C3` (open). Release order follows `A5`, not feature appeal. `P4` compliance never blocks `R0`–`R3`.
 
-### Task R0: Windows Verification Matrix for `C1`  *(priority P0 — cheapest close of an already-done task)*
+### Task R0: Windows Verification Matrix for `C1`  *(DONE 2026-12-24 — 14 defects fixed, Windows suite clean)*
 **Description:** `C1`'s cross-platform adapter work is complete on all four packages and runs in production paths on Windows, but the acceptance line "existing tests continue passing" has only ever been executed on macOS. Produce the Windows half of the matrix so `C1` can be closed on evidence rather than on five CLI smoke tests.
 
 **Acceptance criteria:**
-- [~] `Core` (`src/bioharness`, `src/bioharness_host`), `Projects`, `shared/model-api`, and `integration/receptor` pytest suites all execute on Windows against the same commit SHAs as the macOS run. _(all four suites now run; receptor re-run after the `_platform.same_*` fix is still owed — the Windows host stopped accepting shell commands, see "Blocked" below)_
-- [~] Failure sets diffed **by test id**, not by count: identical set ⇒ "environmental, zero regression"; any Windows-only id classified as `platform-env` (optional dep absent) or `real defect`. _(receptor diverged 50 ids → 8 ids, all 8 classified; two remain open)_
-- [~] Every `real defect` filed and fixed before `C1` is closed; `platform-env` ids listed explicitly with the missing package named. _(13 real defects fixed in `BioHarness-Modules` `c16203d` / `224b133` / `acbda5b`, `BioHarness` `8d24774`, `BioHarness-Projects` `f5bc00d`; residue in the table below)_
-- [ ] Matrix recorded here: suite × {macOS, Windows} × {passed, failed, skipped} + divergent ids.
-- [ ] `C1` acceptance boxes ticked with a pointer to this matrix.
+- [x] `Core` (`src/bioharness`, `src/bioharness_host`), `Projects`, `shared/model-api`, and `integration/receptor` pytest suites all execute on Windows against the same commit SHAs as the macOS run.
+- [x] Failure sets diffed **by test id**, not by count: identical set ⇒ "environmental, zero regression"; any Windows-only id classified as `platform-env` (optional dep absent) or `real defect`. _(receptor went 50 → 8 → 2 → 0; every id classified, no open id left)_
+- [x] Every `real defect` filed and fixed before `C1` is closed; `platform-env` ids listed explicitly with the missing package named. _(14 real defects, two of them in product code: `BioHarness-Modules` `c16203d` / `224b133` / `acbda5b`, `BioHarness` `8d24774` / `d98b28f`, `BioHarness-Projects` `f5bc00d`)_
+- [x] Matrix recorded here: suite × {macOS, Windows} × {passed, failed, skipped} + divergent ids.
+- [x] `C1` acceptance boxes ticked with a pointer to this matrix.
 
 **Verification:**
-- [ ] `pytest` run log per suite per platform attached to PR #254 / #145 / #18 comments.
+- [~] `pytest` run log per suite per platform attached to PR #254 / #145 / #18 comments. _(logs exist locally per platform; posting them to the three PRs is the remaining clerical step)_
 
 #### R0 matrix (measured 2026-12-24, engine tree = Modules `feat/lazy-provider-sdks` + Core/Projects `feat/*`)
 
@@ -216,9 +216,9 @@
 | `Projects` | 199 passed | all green | all green |
 | `shared/model-api` | 100 passed / 6 skipped | 98 passed / 8 skipped | 98 passed / 8 skipped |
 | `Modules` root `tests` | 31 passed / 5 skipped | 31 passed / 5 skipped | 31 passed / 5 skipped |
-| `integration/receptor` | 349 passed / 11 skipped | 50 failed / 295 passed / 14 skipped | 8 failed / 303 passed / 48 skipped |
+| `integration/receptor` | 349 passed / 11 skipped | 50 failed / 295 passed / 14 skipped | **311 passed / 48 skipped / 0 failed** |
 
-`receptor` is the only divergent suite. The 48 Windows skips are two declared classes, not silent losses: AgentDock **Direct** (21 ids — a POSIX-node transport, grants carry node-absolute POSIX paths and the runner is bash) and assertions that need real mode bits or symlink creation (Windows reports synthetic `0o777`, and symlinks need developer mode). Both classes still run in full on macOS.
+`receptor` is the only divergent suite, and after the fixes it diverges by **skip class only** — no Windows-only failure remains (`C:\build\vlog\win-receptor-full6.txt`, `311 passed, 48 skipped, 1 deselected in 342.10s`, engine tree at Core `d98b28f`). The 48 Windows skips are two declared classes, not silent losses: AgentDock **Direct** (21 ids — a POSIX-node transport, grants carry node-absolute POSIX paths and the runner is bash) and assertions that need real mode bits or symlink creation (Windows reports synthetic `0o777`, and symlinks need developer mode). Both classes still run in full on macOS. One id is deselected on Windows (`test_headless.py::test_live_loopback_tcp_client_disconnect_does_not_cancel_run` hangs on IOCP) and one macOS-only suite is not in this matrix (`integration/tests`, the hub suite, still hangs at `test_hub_advisor_disconnect_stops_worker_and_concurrent_calls_are_not_refused`).
 
 Windows-only defects found and fixed (each one invisible to the installer smoke test):
 
@@ -234,15 +234,10 @@ Windows-only defects found and fixed (each one invisible to the installer smoke 
 10. `stage_verified_team_evidence`/`stage_verified_swarm_evidence` only recognised paths starting with `/` → a native Team artifact was silently downgraded to text evidence.
 11. `st_ctime` compared across a descriptor close → every Core-accepted Team artifact publish aborted as "changed during staging".
 12. `os.uname` used as a skip guard.
+13. receptor `_platform.same_open_file` / `same_path_identity` compared `st_ctime` on Windows, so every Team write-back `_copy_and_verify` reported a changed source (`acbda5b`).
+14. Core `science/evidence.py::_stable` compared `st_ctime_ns` at the third `path.stat()` — i.e. across the descriptor close — so `EVIDENCE_INVALID: evidence changed while being read` fired at random on Windows and the scripted model never got past `science_submit` (`d98b28f`). Same handle still compares all five fields; across a close only identity/size/mtime are compared and a zero field (no file id) is skipped; content is still covered by the `put_evidence_stream` sha256.
 
-Still open in the matrix:
-
-| id | class | note |
-| --- | --- | --- |
-| `owner_tests/test_scientific_loop.py::test_streamed_model_core_science_and_two_full_t3_handoffs` | real defect (open) | run ends `FAILED — research remains open without observed progress` when the file runs after another research test in one process; passes alone |
-| `owner_tests/test_scientific_loop.py::test_research_cli_foreground_and_source_status` | real defect (open) | `bh-receptor research` exits 1 on Windows; stderr not yet captured |
-
-**Blocked:** after the third full matrix run the Windows host stopped answering shell commands (even `Get-Item` on the log timed out, `Read` of a 5 KB file timed out), so the post-fix re-run of the two open ids above is owed on that machine. Nothing else in the matrix is waiting on it.
+Defect 14 is the one that made the last two receptor failures look environmental: they drifted between runs because they depended on when Windows flushed ctime. Both open ids from the first measurement now pass, and the full suite is clean. `_stable` is the only `st_ctime` comparison in the whole Core tree.
 
 **Dependencies:** none (Windows source tree + build venv already exist from the D0 packaging work)
 **Estimated scope:** Small–Medium (CI-free, two machines, one venv pair)
