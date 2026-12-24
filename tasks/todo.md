@@ -304,8 +304,10 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 - [x] One controlled hop: `BatchMode`, `StrictHostKeyChecking=yes` against a pinned `UserKnownHostsFile`, no agent/X11 forwarding, no password or keyboard-interactive auth, `-T`, target validated against option injection.
 - [x] Terminal-only by construction (no daemon to poll): no `direct_session_status`, no unresolvable `direct.session` reference; the receipt carries `exit_code`.
 - [x] `ssh` 255 ⇒ `DirectOutcomeUnknown` (reconcile, never resubmit). 20 new tests; `test_direct_agentdock.py` unaffected (44 passed together).
-- [ ] `C2` increment 2: an acceptance run over a real SSH hop (customer ARM server) producing an artifact whose SHA-256 matches the receipt.
-- [ ] `C3`: `RemoteExecutionBinding` CRUD + fail-closed path rules + dual-hash `binding_verify_evidence` in the desktop bridge.
+- [x] `C2` increment 2 (2026-12-24): acceptance over a real SSH hop on the customer aarch64 server — `state=exited exit_code=0 provider=OpenSSH/Direct`, artifact `counts.tsv` 23 B, remote = landed = `38cc2001404be…36efc6`. Reproduce with `integration/receptor/scripts/accept_direct_ssh.py`.
+- [x] `C3` increment 1 (Desktop `037efac`): `RemoteExecutionBinding` (`deny_unknown_fields`, schema 1, canonical UUID, `dev_` device, POSIX-normalised remote root, non-escaping relative evidence dir, verification that cannot be switched off), `authorize_remote_dispatch` giving `NON_POSIX_EXECUTION_PATH` / `HYBRID_PATH_UNBOUND` / `PathOutsideBinding`, `verify_evidence` giving `EVIDENCE_CONTENT_DRIFT`, plus `binding_validate` / `binding_authorize` / `binding_verify_evidence` IPC.
+- [ ] `C3` increment 2: persist bindings in AppData (`binding_list` / `binding_save` / `binding_delete` with duplicate-id handling) and surface them in the UI next to the connection profile.
+- [ ] `A5-2` demo: mixed mode end to end from the packaged desktop (local Cell authority + bound remote root + verified evidence) with a screen recording.
 
 ### Task R4: Distribution Compliance
 **Description:** Everything required before the build is handed over as a signed product rather than a test artifact.
