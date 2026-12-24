@@ -13,7 +13,7 @@ pub mod runner;
 use tauri::Manager;
 
 use desktop_bridge::{
-    authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
+    authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
     events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
     parse_record_document, pick_port, plan_sidecar, pump_stream, read_model_config,
     record_read_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
@@ -21,7 +21,7 @@ use desktop_bridge::{
     ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Validate a JSON profile and echo the normalised form.
@@ -123,6 +123,93 @@ fn binding_verify_evidence(
         "anchored": true,
     }))
     .map_err(|error| error.to_string())
+}
+
+/// Where the operator's bindings live: app config, never inside a research Project.
+///
+/// A binding names a local Cell directory and a remote root; keeping it beside records is how
+/// it ends up in a shared bundle. Config directory, owner-private file, one document.
+fn binding_store_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("无法定位配置目录：{error}"))?;
+    std::fs::create_dir_all(&base).map_err(|error| format!("无法创建配置目录：{error}"))?;
+    Ok(base.join("bindings.json"))
+}
+
+/// Read the stored set, treating "no file yet" as empty and anything else as a real answer.
+///
+/// # Errors
+/// A read failure other than absence, or a stored document that no longer validates.
+fn read_binding_set(path: &Path) -> Result<BindingSet, String> {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => BindingSet::from_json(&raw).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BindingSet::empty()),
+        Err(error) => Err(format!("无法读取绑定文件 {}：{error}", path.display())),
+    }
+}
+
+/// Replace the stored set atomically, owner-private on POSIX hosts.
+///
+/// A half-written file would be worse than no file: the next start would read a document that
+/// neither validates nor can be trusted, so the write goes to a temp file and is renamed.
+///
+/// # Errors
+/// Any write, permission or rename failure.
+fn write_binding_set(path: &Path, set: &BindingSet) -> Result<(), String> {
+    let body = set.to_json().map_err(|error| error.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, body).map_err(|error| format!("无法写入绑定临时文件：{error}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("无法设置绑定文件权限：{error}"))?;
+    }
+    std::fs::rename(&temp, path).map_err(|error| format!("无法提交绑定文件：{error}"))
+}
+
+/// List stored bindings (validated on read).
+///
+/// # Errors
+/// The store path or stored-document refusal verbatim.
+#[tauri::command]
+fn bindings_list(app: tauri::AppHandle) -> Result<String, String> {
+    let path = binding_store_path(&app)?;
+    let set = read_binding_set(&path)?;
+    set.to_json().map_err(|error| error.to_string())
+}
+
+/// Validate and save one binding, returning the whole updated set.
+///
+/// Saving an existing `binding_id` replaces it; a second id for a Cell that already has one is
+/// refused, so "which root does this Cell use" keeps exactly one answer.
+///
+/// # Errors
+/// The binding's own refusal (unknown fields, non-POSIX root, duplicate Cell, …).
+#[tauri::command]
+fn binding_save(app: tauri::AppHandle, raw: String) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    let path = binding_store_path(&app)?;
+    let mut set = read_binding_set(&path)?;
+    set.upsert(binding).map_err(|error| error.to_string())?;
+    write_binding_set(&path, &set)?;
+    set.to_json().map_err(|error| error.to_string())
+}
+
+/// Delete one binding by id, returning the whole updated set.
+///
+/// # Errors
+/// `UnknownBinding` when the id was never stored, so the UI cannot report a delete that did
+/// not happen; otherwise a write failure.
+#[tauri::command]
+fn binding_delete(app: tauri::AppHandle, binding_id: String) -> Result<String, String> {
+    let path = binding_store_path(&app)?;
+    let mut set = read_binding_set(&path)?;
+    set.remove(&binding_id).map_err(|error| error.to_string())?;
+    write_binding_set(&path, &set)?;
+    set.to_json().map_err(|error| error.to_string())
 }
 
 /// Compose the three-layer badge label from raw owner values.
@@ -685,6 +772,9 @@ pub fn run() {
             binding_validate,
             binding_authorize,
             binding_verify_evidence,
+            bindings_list,
+            binding_save,
+            binding_delete,
             layer_badge,
             discover_projects,
             list_cells,

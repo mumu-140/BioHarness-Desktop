@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isTauriRuntime, toBridgeError } from "./ipc.js";
+import { bindingDelete, bindingSave, isTauriRuntime, toBridgeError } from "./ipc.js";
 
 describe("toBridgeError", () => {
   it("unwraps a plain string rejection from the bridge", () => {
@@ -24,5 +24,17 @@ describe("toBridgeError", () => {
 describe("isTauriRuntime", () => {
   it("is false under vitest (no Tauri internals)", () => {
     expect(isTauriRuntime()).toBe(false);
+  });
+});
+
+describe("binding IPC outside the desktop shell", () => {
+  it("refuses to fake a save instead of calling into nothing", async () => {
+    await expect(bindingSave("{}")).rejects.toBe("当前在浏览器里预览：混合绑定必须由桌面壳校验");
+  });
+
+  it("refuses a delete for the same reason", async () => {
+    await expect(bindingDelete("any")).rejects.toBe(
+      "当前在浏览器里预览：混合绑定必须由桌面壳校验",
+    );
   });
 });

@@ -34,6 +34,54 @@ export async function validateProfile(raw: string): Promise<string> {
   return invoke<string>("validate_profile", { raw });
 }
 
+/** List stored hybrid bindings (the bridge validates each one as it reads). */
+export async function bindingsList(): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合绑定必须由桌面壳校验";
+  }
+  return invoke<string>("bindings_list");
+}
+
+/** Validate and store one `RemoteExecutionBinding`; returns the whole updated set. */
+export async function bindingSave(raw: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合绑定必须由桌面壳校验";
+  }
+  return invoke<string>("binding_save", { raw });
+}
+
+/** Delete one binding by id; the bridge refuses an id it never stored. */
+export async function bindingDelete(bindingId: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合绑定必须由桌面壳校验";
+  }
+  return invoke<string>("binding_delete", { bindingId });
+}
+
+/** Ask the bridge whether this host may dispatch one remote path under a binding. */
+export async function bindingAuthorize(
+  raw: string | null,
+  requestedPath: string,
+  hostPosix: boolean,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合路径必须由桌面壳判定";
+  }
+  return invoke<string>("binding_authorize", { raw, requestedPath, hostPosix });
+}
+
+/** Hash the landed artifact inside the binding's evidence dir and compare digests. */
+export async function bindingVerifyEvidence(
+  raw: string,
+  fileName: string,
+  remoteSha256: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：证据核验必须由桌面壳执行";
+  }
+  return invoke<string>("binding_verify_evidence", { raw, fileName, remoteSha256 });
+}
+
 /** Ask the Rust bridge for the verbatim three-layer badge label. */
 export async function layerBadge(
   transport: string,

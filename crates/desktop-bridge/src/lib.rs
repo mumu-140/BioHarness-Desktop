@@ -25,7 +25,7 @@ pub mod stream;
 
 pub use argv::{build_local_argv, build_ssh_argv, SshCommandError, ALLOWED_REMOTE_PROGRAMS};
 pub use binding::{
-    authorize_remote_dispatch, BindingError, HostPlatform, RemoteExecutionBinding,
+    authorize_remote_dispatch, BindingError, BindingSet, HostPlatform, RemoteExecutionBinding,
     BINDING_SCHEMA_VERSION,
 };
 pub use core::{

@@ -84,6 +84,12 @@ pub enum BindingError {
     EvidenceContentDrift { remote: String, local: String },
     /// An evidence file name was absolute or tried to climb out.
     EvidenceNameRejected { value: String },
+    /// A stored document could not be parsed as the expected shape.
+    Malformed { reason: String },
+    /// A Cell already has a different binding; delete it first, never silently replace.
+    DuplicateCellBinding { cell_id: String, binding_id: String },
+    /// The binding id named by a delete/edit does not exist.
+    UnknownBinding { binding_id: String },
 }
 
 impl fmt::Display for BindingError {
@@ -145,6 +151,14 @@ impl fmt::Display for BindingError {
                 formatter,
                 "evidence file name must be a plain relative name inside the evidence directory: {value}"
             ),
+            Self::Malformed { reason } => write!(formatter, "malformed binding record: {reason}"),
+            Self::DuplicateCellBinding { cell_id, binding_id } => write!(
+                formatter,
+                "Cell {cell_id} already has a binding ({binding_id}); delete it before adding another"
+            ),
+            Self::UnknownBinding { binding_id } => {
+                write!(formatter, "no binding with id {binding_id}")
+            }
         }
     }
 }
@@ -396,6 +410,118 @@ pub fn authorize_remote_dispatch<'a>(
     Ok(binding)
 }
 
+/// The owner-private document that holds every binding for this install.
+///
+/// One Cell, one binding: a second binding for the same `(project_id, cell_id)` is refused
+/// instead of silently shadowing the first, because two accepted authorities for one Cell is
+/// exactly how "which root did that run use" becomes unanswerable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BindingSet {
+    /// Always [`BINDING_SCHEMA_VERSION`].
+    pub schema_version: u8,
+    /// Bindings in the order the operator saved them.
+    pub bindings: Vec<RemoteExecutionBinding>,
+}
+
+impl Default for BindingSet {
+    fn default() -> Self {
+        Self { schema_version: BINDING_SCHEMA_VERSION, bindings: Vec::new() }
+    }
+}
+
+impl BindingSet {
+    /// An empty set at the current schema version.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// Parse a stored document; every binding in it is re-validated.
+    ///
+    /// # Errors
+    /// `Malformed` for a shape mismatch, otherwise the first invalid binding's refusal: a
+    /// file edited by hand is not trusted just because it parses.
+    pub fn from_json(raw: &str) -> Result<Self, BindingError> {
+        let set: Self = serde_json::from_str(raw)
+            .map_err(|error| BindingError::Malformed { reason: error.to_string() })?;
+        if set.schema_version != BINDING_SCHEMA_VERSION {
+            return Err(BindingError::UnsupportedSchema(set.schema_version));
+        }
+        for binding in &set.bindings {
+            binding.validate()?;
+        }
+        Ok(set)
+    }
+
+    /// Serialise for the store. `serde_json` cannot fail on this shape, but the error is
+    /// surfaced rather than unwrapped.
+    ///
+    /// # Errors
+    /// `Malformed` if serialisation fails.
+    pub fn to_json(&self) -> Result<String, BindingError> {
+        serde_json::to_string_pretty(self)
+            .map_err(|error| BindingError::Malformed { reason: error.to_string() })
+    }
+
+    /// The binding with this id, if the operator saved one.
+    #[must_use]
+    pub fn get(&self, binding_id: &str) -> Option<&RemoteExecutionBinding> {
+        self.bindings.iter().find(|binding| binding.binding_id == binding_id)
+    }
+
+    /// Insert or replace the binding with the same `binding_id`.
+    ///
+    /// # Errors
+    /// The binding's own validation refusal, or `DuplicateCellBinding` when another id
+    /// already claims the same Cell.
+    pub fn upsert(&mut self, binding: RemoteExecutionBinding) -> Result<(), BindingError> {
+        binding.validate()?;
+        if let Some(other) = self.bindings.iter().find(|existing| {
+            existing.binding_id != binding.binding_id
+                && existing.project_id == binding.project_id
+                && existing.cell_id == binding.cell_id
+        }) {
+            return Err(BindingError::DuplicateCellBinding {
+                cell_id: binding.cell_id.clone(),
+                binding_id: other.binding_id.clone(),
+            });
+        }
+        match self
+            .bindings
+            .iter_mut()
+            .find(|existing| existing.binding_id == binding.binding_id)
+        {
+            Some(slot) => *slot = binding,
+            None => self.bindings.push(binding),
+        }
+        Ok(())
+    }
+
+    /// Remove one binding by id.
+    ///
+    /// # Errors
+    /// `UnknownBinding` when the id is not present, so a UI never reports a delete that
+    /// did not happen.
+    pub fn remove(&mut self, binding_id: &str) -> Result<RemoteExecutionBinding, BindingError> {
+        let index = self
+            .bindings
+            .iter()
+            .position(|binding| binding.binding_id == binding_id)
+            .ok_or_else(|| BindingError::UnknownBinding { binding_id: binding_id.to_owned() })?;
+        Ok(self.bindings.remove(index))
+    }
+
+    /// Every binding that belongs to one Cell (normally zero or one).
+    #[must_use]
+    pub fn for_cell(&self, project_id: &str, cell_id: &str) -> Vec<&RemoteExecutionBinding> {
+        self.bindings
+            .iter()
+            .filter(|binding| binding.project_id == project_id && binding.cell_id == cell_id)
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,6 +705,77 @@ mod tests {
         assert!(matches!(drifted, Err(BindingError::EvidenceContentDrift { .. })));
         let message = drifted.expect_err("drift").to_string();
         assert!(message.starts_with("EVIDENCE_CONTENT_DRIFT"));
+    }
+
+    fn stored(binding: &RemoteExecutionBinding) -> String {
+        let mut set = BindingSet::empty();
+        set.upsert(binding.clone()).expect("valid binding is stored");
+        set.to_json().expect("store serialises")
+    }
+
+    #[test]
+    fn a_store_round_trips_and_validates_what_it_reads() {
+        let set = BindingSet::from_json(&stored(&binding())).expect("valid store");
+        assert_eq!(set.bindings.len(), 1);
+        assert!(set.get(BINDING_ID).is_some());
+
+        let mut tampered = serde_json::to_value(&set).expect("value");
+        tampered["bindings"][0]["remote_execution_root"] = serde_json::json!("C:\\runs");
+        let refused = BindingSet::from_json(&tampered.to_string());
+        assert!(matches!(refused, Err(BindingError::NonPosixRemoteRoot { .. })));
+
+        let future = BindingSet::from_json(r#"{"schema_version":9,"bindings":[]}"#);
+        assert_eq!(future, Err(BindingError::UnsupportedSchema(9)));
+        assert!(matches!(
+            BindingSet::from_json("{\"schema_version\":1,\"bindings\":[],\"extra\":1}"),
+            Err(BindingError::Malformed { .. })
+        ));
+    }
+
+    #[test]
+    fn one_cell_holds_exactly_one_binding() {
+        let mut set = BindingSet::empty();
+        set.upsert(binding()).expect("first binding");
+        let mut second = binding();
+        second.binding_id = "11111111-2222-4333-8444-555566667777".to_owned();
+        second.remote_execution_root = "/srv/bioharness/runs/c1-again".to_owned();
+        assert!(matches!(
+            set.upsert(second),
+            Err(BindingError::DuplicateCellBinding { .. })
+        ));
+        assert_eq!(set.bindings.len(), 1);
+    }
+
+    #[test]
+    fn saving_an_existing_id_replaces_it_in_place() {
+        let mut set = BindingSet::empty();
+        set.upsert(binding()).expect("first");
+        let mut edited = binding();
+        edited.local_evidence_subdir = "evidence/verified".to_owned();
+        set.upsert(edited.clone()).expect("same id replaces");
+        assert_eq!(set.bindings.len(), 1);
+        assert_eq!(set.bindings[0], edited);
+    }
+
+    #[test]
+    fn deleting_something_absent_is_reported_not_swallowed() {
+        let mut set = BindingSet::empty();
+        set.upsert(binding()).expect("first");
+        assert_eq!(set.remove(BINDING_ID).expect("removed").binding_id, BINDING_ID);
+        assert_eq!(set.bindings.len(), 0);
+        assert_eq!(
+            set.remove(BINDING_ID),
+            Err(BindingError::UnknownBinding { binding_id: BINDING_ID.to_owned() })
+        );
+    }
+
+    #[test]
+    fn bindings_can_be_looked_up_by_cell() {
+        let mut set = BindingSet::empty();
+        let original = binding();
+        set.upsert(original.clone()).expect("first");
+        assert_eq!(set.for_cell(&original.project_id, &original.cell_id).len(), 1);
+        assert_eq!(set.for_cell(&original.project_id, "other-cell").len(), 0);
     }
 
     #[test]

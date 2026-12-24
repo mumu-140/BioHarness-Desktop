@@ -15,6 +15,7 @@ import {
 } from "@bioharness/owner-contracts";
 import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
+import { BindingsPanel } from "./BindingsPanel.js";
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
 import { CapabilitiesArea, TraceArea, WorkflowArea } from "./ScienceAreas.js";
 
@@ -311,6 +312,8 @@ export function App(): ReactElement {
             )}
           </Panel>
         )}
+
+        {area === "host" && <BindingsPanel />}
 
         {area === "settings" && (
           <Panel title="运行时与安全策略" state="ready">
