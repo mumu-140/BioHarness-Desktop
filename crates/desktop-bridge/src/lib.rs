@@ -5,13 +5,18 @@
 //!
 //! Scope so far: the pure-data contracts everything else depends on — connection profiles
 //! (fail-closed parsing), allowlisted `ssh` argv construction, deterministic operation
-//! identifiers, the three-layer status honesty mapping, and read-only owner payloads
-//! (`bh-project discover` / `cell list`, Task A2). Nothing here writes to an owner.
+//! identifiers, the three-layer status honesty mapping, read-only owner payloads
+//! (`bh-project discover` / `cell list`, Task A2), the Receptor event-stream decoder and
+//! argv (`client … events`, Task A3), and the reconcile state machine for unknown writes.
+//! Nothing here writes to an owner.
 
 pub mod argv;
 pub mod opid;
 pub mod owner;
 pub mod profile;
+pub mod receptor;
+pub mod reconcile;
+pub mod sse;
 pub mod status;
 
 pub use argv::{build_ssh_argv, SshCommandError};
@@ -21,4 +26,7 @@ pub use owner::{
     OwnerError, ProjectRef, BH_PROJECT,
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};
+pub use receptor::{events_argv, validate_loopback_url, ReceptorError, BH_RECEPTOR};
+pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
+pub use sse::{Decoder, Frame, SseError, StreamEnd};
 pub use status::{ExecutionStatus, LayerStatus, ScientificStatus, TransportStatus};

@@ -5,9 +5,11 @@ import {
   checkProfile,
   parseCellViews,
   parseDiscoveryView,
+  parseRunStream,
   toBridgeJson,
   type CellView,
   type DiscoveryView,
+  type RunStreamView,
 } from "@bioharness/owner-contracts";
 import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
@@ -16,6 +18,7 @@ import {
   isTauriRuntime,
   layerBadge,
   listCells,
+  readRunEvents,
   toBridgeError,
   validateProfile,
 } from "./ipc.js";
@@ -224,7 +227,9 @@ export function App(): ReactElement {
           </Panel>
         )}
 
-        {area !== "console" && area !== "host" && area !== "settings" && (
+        {area === "dialogue" && <DialogueArea rawProfile={toBridgeJson(form)} transport={form.transport} />}
+
+        {area !== "console" && area !== "dialogue" && area !== "host" && area !== "settings" && (
           <Panel title="尚未接入" state="pending">
             这一块等 Track A 的下一步：先只读 owner 契约，再接 Receptor 轮次。
           </Panel>
@@ -375,6 +380,127 @@ function ConsoleArea({ rawProfile, transport, root, onRootChange }: ConsoleProps
                 <p className="mt-0.5 text-[11px] text-slate-500">
                   {cell.question ?? "尚未填写科学问题"}
                 </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+interface DialogueProps {
+  readonly rawProfile: string;
+  readonly transport: "local" | "ssh";
+}
+
+function DialogueArea({ rawProfile, transport }: DialogueProps): ReactElement {
+  const [url, setUrl] = useState("http://127.0.0.1:8197");
+  const [tokenFile, setTokenFile] = useState("");
+  const [runId, setRunId] = useState("");
+  const [stream, setStream] = useState<RunStreamView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(
+    async (cursor: number | null) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const view = parseRunStream(
+          await readRunEvents(rawProfile, url, tokenFile, runId, cursor, 8000),
+        );
+        setStream(view);
+      } catch (caught) {
+        setError(toBridgeError(caught).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [rawProfile, url, tokenFile, runId],
+  );
+
+  if (transport !== "ssh") {
+    return (
+      <Panel title="对话 · Receptor 事件流" state="pending">
+        <p className="text-xs text-slate-600">
+          事件流走宿主上的 loopback Receptor，需要先在「宿主与通道」切成 SSH。
+        </p>
+      </Panel>
+    );
+  }
+
+  return (
+    <Panel title="对话 · Receptor 事件流（只读，可续传）" state="ready">
+      <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
+        <label className="text-xs text-slate-500">
+          Receptor 地址（仅 loopback）
+          <input
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+        </label>
+        <label className="text-xs text-slate-500">
+          token 文件绝对路径（不读取内容）
+          <input
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            value={tokenFile}
+            onChange={(event) => setTokenFile(event.target.value)}
+          />
+        </label>
+        <label className="text-xs text-slate-500 sm:col-span-2">
+          run id
+          <input
+            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            value={runId}
+            onChange={(event) => setRunId(event.target.value)}
+          />
+        </label>
+      </div>
+      <div className="mt-4 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => void load(null)}
+          disabled={busy}
+          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+        >
+          {busy ? "读取中…" : "读取事件流"}
+        </button>
+        {stream !== null && !stream.cleanEnd && (
+          <button
+            type="button"
+            onClick={() => void load(stream.lastEventId)}
+            disabled={busy || stream.lastEventId === null}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-700 disabled:opacity-50"
+          >
+            从 #{stream.lastEventId ?? "?"} 续传
+          </button>
+        )}
+        {error !== null && <span className="text-xs text-amber-700">{error}</span>}
+      </div>
+
+      {stream !== null && (
+        <div className="mt-4">
+          <p
+            className={`rounded-md border px-3 py-2 text-xs ${
+              stream.cleanEnd
+                ? "border-slate-300 bg-slate-50 text-slate-700"
+                : "border-amber-300 bg-amber-50 text-amber-900"
+            }`}
+          >
+            {stream.verdict}
+            {stream.timedOut ? "（本次读取到时限即停，宿主上的运行不受影响）" : ""}
+          </p>
+          <ul className="mt-3 space-y-1">
+            {stream.frames.map((frame, index) => (
+              <li
+                key={`${frame.id ?? "x"}-${index}`}
+                className="flex items-baseline gap-2 overflow-hidden rounded border border-slate-200 px-2 py-1 text-[11px] text-slate-600"
+              >
+                <span className="shrink-0 text-slate-400">#{frame.id ?? "-"}</span>
+                <span className="shrink-0 font-medium text-slate-800">{frame.event}</span>
+                <span className="truncate text-slate-500">{frame.data.slice(0, 160)}</span>
               </li>
             ))}
           </ul>

@@ -11,8 +11,8 @@
 pub mod runner;
 
 use desktop_bridge::{
-    build_ssh_argv, cells_argv, discover_argv, parse_cells, parse_discovery, ConnectionProfile,
-    LayerStatus, ScientificStatus, Transport, BH_PROJECT,
+    build_ssh_argv, cells_argv, discover_argv, events_argv, parse_cells, parse_discovery,
+    ConnectionProfile, Decoder, LayerStatus, ScientificStatus, Transport, BH_PROJECT, BH_RECEPTOR,
 };
 
 /// Validate a JSON profile and echo the normalised form.
@@ -104,6 +104,57 @@ fn list_cells(raw_profile: String, root: String) -> Result<String, String> {
     })
 }
 
+/// Read the Receptor event stream of one run, bounded by a deadline.
+///
+/// Returns the decoded frames plus the honest verdict: a stream that stops without a
+/// `run.ended` frame is resumable, never successful (FI-03).
+///
+/// # Errors
+/// Profile/argv rejection, transport failure, or a malformed frame. A deadline is not an
+/// error; it comes back as `cleanEnd=false` with whatever arrived.
+#[tauri::command]
+fn read_run_events(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    run_id: String,
+    last_event_id: Option<u64>,
+    wait_ms: u64,
+) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Ssh {
+        return Err("读取事件流需要 SSH 通道；本机形态等 Track C".to_owned());
+    }
+    let owner_args = events_argv(&url, &token_file, &run_id, last_event_id)
+        .map_err(|error| error.to_string())?;
+    let argv =
+        build_ssh_argv(&profile, BH_RECEPTOR, &owner_args).map_err(|error| error.to_string())?;
+
+    let budget = std::time::Duration::from_millis(wait_ms.clamp(1_000, 120_000));
+    let output = runner::run_program_bounded(&argv, budget)?;
+
+    let mut decoder = Decoder::new();
+    let frames = decoder
+        .push(&output.stdout)
+        .map_err(|error| error.to_string())?;
+    let end = decoder.finish();
+    let payload = serde_json::json!({
+        "frames": frames
+            .into_iter()
+            .map(|frame| serde_json::json!({
+                "id": frame.id,
+                "event": frame.event,
+                "data": frame.data,
+            }))
+            .collect::<Vec<_>>(),
+        "cleanEnd": end.clean_end,
+        "lastEventId": end.last_event_id,
+        "verdict": end.label(),
+        "timedOut": output.timed_out,
+    });
+    Ok(payload.to_string())
+}
+
 /// Run the desktop shell.
 ///
 /// # Panics
@@ -115,7 +166,8 @@ pub fn run() {
             build_ssh_command,
             layer_badge,
             discover_projects,
-            list_cells
+            list_cells,
+            read_run_events
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the BioHarness desktop shell");
