@@ -345,9 +345,24 @@ Before this commit no local run could ever be reviewed: the packaged payload had
 - [ ] Not yet done: the same run *clicked through the installed app* (dmg → Receptor → DELIVERY panel shows `REVIEWED:<verdict>` and 执行状态 reaches 已交付). Blocked only by the locked screen during desktop control; the payload path above already proves the behaviour, so this is visual evidence for 甲方, not an open defect.
 - [ ] Per-call cost to watch (unchanged, still to be measured on a real run): each stage consults the reviewer once, so `science_begin` and each `science_*` advance now wait on one model round trip. No timeout is written anywhere by design; the route's own limits apply.
 
+## Science layer visible in the app (2026-12-25, `a890f7f`)
+
+With the reviewer wired in (`7c0dbe8`) Core judged every stage, but no surface rendered the verdict: 科学工作流 showed only phase / action / instruction, so a delivered request and an unreviewed one looked identical in the installed app. That was the last functional hole — the third layer existed and was invisible.
+
+- [x] Bridge carries Core's own `review_summary`, `disclosure` and `open_concerns` in `CoreNowSnapshot`; all three are optional, so a payload without them still parses and a *missing* layer is never rendered as a verdict.
+- [x] Contracts (`owner-contracts`) parse them with the same strictness as every other field: a malformed review summary is refused, not guessed. Rust + TS tests cover both directions (present, absent, malformed).
+- [x] Workflow panel renders **第三层 · 科学评审**: plan and delivery verdicts verbatim (`REVIEWED:CONCERNS`), the `n/m 已评审` tally, any unreviewed steps, Core's disclosure line, and up to three concerns as claim-only (the reviewer's basis essay stays out of the panel).
+- [x] The stale “这个 Cell 还没有 request” banner now clears once a manual request id has been read (it used to stay after a successful read).
+- [x] Verified in the **installed bundle** (`/Applications/BioHarness.app`, rebuilt dmg `385a4f7f…`, 115,443,852 B) against a real delivered request: 计划 `REVIEWED:CONCERNS` · 步骤 1/1 已评审 · 交付 `REVIEWED:CONCERNS` + Core disclosure + 6 concerns.
+- [ ] Still open: the Cell's own `request_ids` stay empty when a request is created outside the project ledger (the panel then shows `UNAVAILABLE (G18)` and needs the manual id). Registering Core requests into the Cell is a separate, larger change.
+
+## The app is an observation surface, not a request driver
+
+Confirmed by clicking through the built app: 工作台 / 科学工作流 / 证据与交付 only *read* Core (cell show, `now`, records). A request is created by the Agent through the shipped payload's MCP/CLI, and the shell's job is to start the Receptor on the owner root (which is what writes `[advisor]`) and to display what Core says. So “a full round clicked through the GUI” is not a flow the product has; the honest acceptance pair is `scripts/accept-advisor.sh` (state machine) + the panel read above (visibility).
+
 ## Release state as of 2026-12-25
 
-- macOS `BioHarness_0.1.0_arm64.dmg` rebuilt from `6ad983a` with the quoting fix: 115,455,364 bytes, sha256 `86703f931dc20d80150f28cefe0fb9d6b554e4d9a0e6c42c96b4e02b7982fd3e`. The packaged binary was grepped for `UserKnownHostsFile=` to prove the new argv code is inside, not just in the tree.
+- macOS `BioHarness_0.1.0_arm64.dmg` rebuilt from `a890f7f` (science layer visible): 115,443,852 bytes, sha256 `385a4f7f7dcc8fce64a7a5a393779a6a64dcf9eebff3a4dcc3520f824bfbba1f`. The one before it was `86703f93…` from `6ad983a` (quoting fix only). The packaged binary was grepped for `UserKnownHostsFile=` to prove the new argv code is inside, not just in the tree.
 - Windows NSIS exes were **not** rebuilt: on `DESKTOP-FV6MK0H` this session exposes no shell (Bash refuses, no PowerShell tool is registered) and desktop control failed with `CU_PREPARATION_FAILED` / `CONTEXT_CLOSED`, so `package-windows.ps1` could not be driven. The two exes from the previous build therefore predate the quoting fix and must not be shipped as final.
 - Rebuild is one command once a shell is available: sync the tree, then `pwsh scripts\package-windows.ps1 -SkipEngine`.
 
