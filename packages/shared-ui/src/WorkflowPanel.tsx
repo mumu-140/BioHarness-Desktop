@@ -1,11 +1,28 @@
 import type { ReactElement } from "react";
 
+export interface CoreReviewView {
+  readonly plan: string | null;
+  readonly stepsWithWork: number;
+  readonly stepsReviewed: number;
+  readonly stepsUnreviewed: readonly string[];
+  readonly delivery: string | null;
+}
+
+export interface CoreConcernView {
+  readonly about: string;
+  readonly concern: string;
+}
+
 export interface CoreGuidanceView {
   readonly phase: string;
   readonly action: string;
   readonly mustNotStop: boolean;
   readonly instruction: string;
   readonly tool: string | null;
+  /** Omitted by callers that predate the science layer; `null` means "Core published none". */
+  readonly review?: CoreReviewView | null;
+  readonly disclosure?: string | null;
+  readonly concerns?: readonly CoreConcernView[];
 }
 
 export interface CoreRefusalView {
@@ -78,6 +95,7 @@ export function WorkflowPanel({ guidance, refusal, gaps }: WorkflowPanelProps): 
           <p data-testid="workflow-instruction" className="mt-3 text-sm text-slate-700">
             {guidance.instruction}
           </p>
+          <ScienceLayer guidance={guidance} />
         </section>
       ) : null}
 
@@ -90,6 +108,55 @@ export function WorkflowPanel({ guidance, refusal, gaps }: WorkflowPanelProps): 
   );
 }
 
+/** The third layer: what the reviewer decided, exactly as Core published it. */
+function ScienceLayer({ guidance }: { readonly guidance: CoreGuidanceView }): ReactElement | null {
+  const review = guidance.review ?? null;
+  if (review === null) {
+    return null;
+  }
+  const disclosure = guidance.disclosure ?? null;
+  const concerns = guidance.concerns ?? [];
+  return (
+    <section
+      data-testid="workflow-review"
+      className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3"
+    >
+      <p className="text-[11px] font-medium text-slate-600">
+        第三层 · 科学评审（Core 自己的判决，不换算成技术状态）
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Chip label="计划" value={review.plan ?? "未发布"} />
+        <Chip label="步骤" value={`${review.stepsReviewed}/${review.stepsWithWork} 已评审`} />
+        <Chip label="交付" value={review.delivery ?? "未发布"} />
+      </div>
+      {review.stepsUnreviewed.length > 0 ? (
+        <p data-testid="workflow-review-unreviewed" className="mt-2 text-[11px] text-amber-800">
+          未评审步骤：
+          <span className="font-mono">{review.stepsUnreviewed.join("、")}</span>
+        </p>
+      ) : null}
+      {disclosure !== null ? (
+        <p data-testid="workflow-disclosure" className="mt-2 text-xs text-slate-700">
+          {disclosure}
+        </p>
+      ) : null}
+      {concerns.length > 0 ? (
+        <div className="mt-2" data-testid="workflow-concerns">
+          <p className="text-[11px] text-slate-500">评审提出的关注点（{concerns.length}）</p>
+          <ul className="mt-1 space-y-1 text-[11px] text-slate-600">
+            {concerns.slice(0, 3).map((concern, index) => (
+              <li key={`${concern.about}-${index}`}>
+                <span className="font-mono text-slate-500">{concern.about}</span> ·{" "}
+                {firstSentence(concern.concern)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function Chip({ label, value }: { readonly label: string; readonly value: string }): ReactElement {
   return (
     <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
@@ -97,4 +164,11 @@ function Chip({ label, value }: { readonly label: string; readonly value: string
       <span className="ml-1 font-mono text-slate-700">{value}</span>
     </span>
   );
+}
+
+/** The reviewer writes long essays; the panel shows the claim, not the whole basis. */
+function firstSentence(text: string): string {
+  const cut = text.search(/[。.!?]\s/);
+  const head = cut > 0 ? text.slice(0, cut + 1) : text;
+  return head.length > 160 ? `${head.slice(0, 157)}…` : head;
 }

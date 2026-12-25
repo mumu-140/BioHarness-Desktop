@@ -95,23 +95,12 @@ export function NoSelection(): ReactElement {
   );
 }
 
-export function LocalTransport(): ReactElement {
-  return (
-    <Panel title="需要 SSH 通道" state="pending">
-      <p className="text-xs text-slate-600">
-        读取 owner 目前只走 SSH；本机通道要等 Track C 把宿主原生跨平台化之后才可用。
-      </p>
-    </Panel>
-  );
-}
-
 interface CanvasProps extends AreaProps {
   readonly onSelect: (selection: CellSelection) => void;
 }
 
 export function CanvasArea({
   rawProfile,
-  transport,
   selection,
   onSelect,
 }: CanvasProps): ReactElement {
@@ -143,9 +132,6 @@ export function CanvasArea({
       cancelled = true;
     };
   }, [rawProfile, root]);
-  if (transport !== "ssh") {
-    return <LocalTransport />;
-  }
   if (selection === null) {
     return <NoSelection />;
   }
@@ -206,7 +192,7 @@ export function CanvasArea({
   );
 }
 
-export function EvidenceArea({ rawProfile, transport, selection }: AreaProps): ReactElement {
+export function EvidenceArea({ rawProfile, selection }: AreaProps): ReactElement {
   const { detail, error, loading, reload } = useCellDetail(rawProfile, selection);
   const [readings, setReadings] = useState<readonly EvidenceReading[]>([]);
   const [busyRecordId, setBusyRecordId] = useState<string | null>(null);
@@ -237,9 +223,6 @@ export function EvidenceArea({ rawProfile, transport, selection }: AreaProps): R
     [rawProfile, selection],
   );
 
-  if (transport !== "ssh") {
-    return <LocalTransport />;
-  }
   if (selection === null) {
     return <NoSelection />;
   }

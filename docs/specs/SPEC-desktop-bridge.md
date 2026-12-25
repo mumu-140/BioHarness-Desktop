@@ -75,7 +75,8 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 
 # 连接本地 Docker sshd 沙箱运行真实 Owner 合约集成测试
-cargo test --manifest-path src-tauri/Cargo.toml --features sandbox-e2e
+# 自带容器、临时密钥与钉住的 host key，跑完自动拆除
+bash scripts/sandbox-e2e.sh
 ```
 
 ---

@@ -34,6 +34,74 @@ export async function validateProfile(raw: string): Promise<string> {
   return invoke<string>("validate_profile", { raw });
 }
 
+/** Derive the `bh-receptor` SSH profile a stored binding dispatches through. */
+export async function bindingDirectProfile(
+  raw: string,
+  sshTarget: string,
+  sshPort: number,
+  sshIdentityFile: string,
+  sshKnownHosts: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：SSH 配置必须由桌面壳派生";
+  }
+  return invoke<string>("binding_direct_profile", {
+    raw,
+    sshTarget,
+    sshPort,
+    sshIdentityFile,
+    sshKnownHosts,
+  });
+}
+
+/** List stored hybrid bindings (the bridge validates each one as it reads). */
+export async function bindingsList(): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合绑定必须由桌面壳校验";
+  }
+  return invoke<string>("bindings_list");
+}
+
+/** Validate and store one `RemoteExecutionBinding`; returns the whole updated set. */
+export async function bindingSave(raw: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合绑定必须由桌面壳校验";
+  }
+  return invoke<string>("binding_save", { raw });
+}
+
+/** Delete one binding by id; the bridge refuses an id it never stored. */
+export async function bindingDelete(bindingId: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合绑定必须由桌面壳校验";
+  }
+  return invoke<string>("binding_delete", { bindingId });
+}
+
+/** Ask the bridge whether this host may dispatch one remote path under a binding. */
+export async function bindingAuthorize(
+  raw: string | null,
+  requestedPath: string,
+  hostPosix: boolean,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合路径必须由桌面壳判定";
+  }
+  return invoke<string>("binding_authorize", { raw, requestedPath, hostPosix });
+}
+
+/** Hash the landed artifact inside the binding's evidence dir and compare digests. */
+export async function bindingVerifyEvidence(
+  raw: string,
+  fileName: string,
+  remoteSha256: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：证据核验必须由桌面壳执行";
+  }
+  return invoke<string>("binding_verify_evidence", { raw, fileName, remoteSha256 });
+}
+
 /** Ask the Rust bridge for the verbatim three-layer badge label. */
 export async function layerBadge(
   transport: string,
@@ -75,9 +143,40 @@ export async function cellDetail(
 }
 
 /**
- * Read one T3 with the digest the owner registered (`record-read`). The owner re-hashes the
- * record itself, so a rejection here is the drift verdict, not a UI guess (FI-04).
+ * Register a Request ID into its Cell (`bh-project request link`).
+ *
+ * This is the only write the shell makes on the owner's ledger, and it only records an ID
+ * Core already returned: without it the Cell owns no Request, the workflow panel falls back
+ * to a hand-typed id, and the owner keeps refusing with G18. The owner rejects a Request that
+ * already belongs to another Cell — that refusal is surfaced verbatim, never retried here.
  */
+export async function linkRequest(
+  rawProfile: string,
+  root: string,
+  cellId: string,
+  requestId: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：登记请求需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("link_request", { rawProfile, root, cellId, requestId });
+}
+
+/**
+ * List the requests the workspace custody already holds (`<state>/requests/*.json`).
+ *
+ * Read-only, and the only reason it exists: Core records each request on disk but publishes
+ * no listing call, so without this the panel can only accept a hand-typed id. A remote
+ * profile answers with a refusal message instead of a guessed list.
+ */
+export async function coreRequests(rawProfile: string, root: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：请求存档需要桌面壳";
+  }
+  return invoke<string>("core_requests", { rawProfile, root });
+}
+
+/** One T3 with the digest the owner registered (`record-read`); the owner re-hashes it. */
 export async function readRecord(
   rawProfile: string,
   root: string,
@@ -89,6 +188,89 @@ export async function readRecord(
     throw "当前在浏览器里预览：校验证据需要桌面壳的 SSH 通道";
   }
   return invoke<string>("read_record", { rawProfile, root, cellId, recordId, sha256 });
+}
+
+/** One Ledger run row as the owner lists it for a relaunched app. */
+export type RunListing = {
+  run_id: string;
+  conversation_id: string;
+  state: string;
+  cancel_requested: number;
+  started_at: string;
+  ended_at: string | null;
+  reason: string | null;
+  workspace: string;
+  mode: string;
+  project_root: string | null;
+  cell_id: string | null;
+  request_id: string | null;
+  last_event_seq: number | null;
+};
+
+export type RunListingPage = {
+  runs: RunListing[];
+  total: number;
+  offset: number;
+  limit: number;
+};
+
+/**
+ * List this Cell's runs from the durable Ledger (`bh-receptor client … runs`).
+ *
+ * This is how a hard `kill` stays recoverable: after relaunch the UI has no run list of its
+ * own, so it asks the Ledger what actually ran instead of guessing. A run the owner found
+ * unfinished comes back as `INTERRUPTED` — never silently retried, never shown as finished.
+ */
+export async function listRuns(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  projectRoot: string | null,
+  cellId: string | null,
+  limit = 20,
+): Promise<RunListingPage> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取运行列表需要桌面壳";
+  }
+  const raw = await invoke<string>("list_runs", {
+    rawProfile,
+    url,
+    tokenFile,
+    projectRoot,
+    cellId,
+    limit,
+  });
+  const page = JSON.parse(raw) as RunListingPage;
+  if (!Array.isArray(page.runs)) {
+    throw "运行列表格式不可识别：缺少 runs 数组";
+  }
+  return page;
+}
+
+/**
+ * Continue an interrupted session with a genuinely new message (`bh-receptor client … continue`).
+ *
+ * The owner refuses an empty message: resuming must never replay a side-effecting turn. The
+ * bridge derives a stable idempotency key from (conversation, message), so clicking twice
+ * yields a duplicate ACK, not a second turn.
+ */
+export async function continueTurn(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  conversationId: string,
+  userMessage: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：续跑会话需要桌面壳";
+  }
+  return invoke<string>("continue_turn", {
+    rawProfile,
+    url,
+    tokenFile,
+    conversationId,
+    userMessage,
+  });
 }
 
 /** Read one run's Receptor event stream, bounded by `waitMs` (read-only, resumable). */
@@ -160,4 +342,123 @@ export async function streamRunEvents(
     maxMs,
     onFrame: channel,
   });
+}
+
+/**
+ * Ask the bridge what the local owner CLIs actually answer (`<program> --help`).
+ *
+ * `local` mode cannot assume an installed stack: naming a directory proves nothing, so the
+ * answer — including "cannot start" — is returned verbatim.
+ */
+export async function localProbe(rawProfile: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机探活必须由桌面壳执行";
+  }
+  return invoke<string>("local_probe", { rawProfile });
+}
+
+/**
+ * Path of the engine payload shipped inside this build, or `null` when the build has none.
+ *
+ * The shell seeds the local profile from it, so "install and it works" does not depend on the
+ * user knowing where the bundled CLIs live.
+ */
+export async function bundledEngineDir(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>("bundled_engine");
+}
+
+/** What the shell has on disk for the local model route (never the key itself). */
+export interface LocalModelConfig {
+  readonly configured: boolean;
+  readonly dir: string;
+  readonly routesFile: string;
+  readonly model: string;
+  readonly baseUrl: string;
+}
+
+/** State of the local Receptor the shell started, if any. */
+export interface LocalReceptorStatus {
+  readonly running: boolean;
+  readonly url?: string;
+  readonly tokenFile?: string;
+  readonly port?: number;
+  readonly workspace?: string;
+  readonly reused?: boolean;
+  /** Only present in mixed mode: the derived profile the Receptor is serving. */
+  readonly directProfile?: string;
+}
+
+/** Read the configured local model route without exposing the key. */
+export async function localModelConfig(): Promise<LocalModelConfig> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机模型配置必须由桌面壳读取";
+  }
+  return JSON.parse(await invoke<string>("local_model_config")) as LocalModelConfig;
+}
+
+/** Persist one OpenAI-compatible chat route; the shell keeps it owner-private. */
+export async function saveLocalModelConfig(
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+): Promise<LocalModelConfig> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机模型配置必须由桌面壳写入";
+  }
+  return JSON.parse(
+    await invoke<string>("save_local_model_config", { baseUrl, model, apiKey }),
+  ) as LocalModelConfig;
+}
+
+/**
+ * Start the local Receptor for one workspace and return its loopback address and token file.
+ *
+ * The shell refuses without a configured model and refuses any non-`local` profile: a service
+ * that cannot reach a model would answer nothing while looking alive.
+ */
+export async function startLocalReceptor(
+  rawProfile: string,
+  workspace: string,
+): Promise<LocalReceptorStatus> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机 Receptor 必须由桌面壳拉起";
+  }
+  return JSON.parse(
+    await invoke<string>("local_receptor_start", { rawProfile, workspace }),
+  ) as LocalReceptorStatus;
+}
+
+/**
+ * Start the Receptor in mixed mode: local Cells keep authority, execution runs on the bound
+ * remote root. The shell derives the Direct profile from the binding and refuses a workspace
+ * that is not the binding's Cell root.
+ */
+export async function startMixedReceptor(
+  rawProfile: string,
+  workspace: string,
+  rawBinding: string,
+  rawHop: string,
+): Promise<LocalReceptorStatus> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：混合模式必须由桌面壳拉起";
+  }
+  return JSON.parse(
+    await invoke<string>("local_receptor_mixed_start", {
+      rawProfile,
+      workspace,
+      rawBinding,
+      rawHop,
+    }),
+  ) as LocalReceptorStatus;
+}
+
+/** Stop the Receptor this shell started (a no-op when nothing is running). */
+export async function stopLocalReceptor(): Promise<LocalReceptorStatus> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机 Receptor 必须由桌面壳停止";
+  }
+  return JSON.parse(await invoke<string>("local_receptor_stop")) as LocalReceptorStatus;
 }

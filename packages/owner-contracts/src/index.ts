@@ -13,6 +13,8 @@ export interface ConnectionProfileDraft {
   readonly sshPort?: number;
   readonly user?: string;
   readonly identityFile?: string;
+  /** Directory holding the local owner CLIs; only meaningful for `local` (Task A5). */
+  readonly localBinDir?: string;
 }
 
 export interface ProfileRejection {
@@ -50,20 +52,27 @@ export function checkProfile(draft: ConnectionProfileDraft): ProfileCheck {
   if (name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) {
     return reject("displayName", "名称不得含控制字符，且不超过 120 字");
   }
-  if (draft.transport === "ssh") {
-    const host = draft.host?.trim() ?? "";
-    if (!HOST_PATTERN.test(host)) {
-      return reject("host", "主机只能是字母、数字、点、下划线或短横线");
-    }
-    const port = draft.sshPort ?? 22;
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      return reject("sshPort", "端口需在 1–65535 之间");
-    }
-    const identity = draft.identityFile?.trim();
-    if (identity !== undefined && identity.length > 0) {
-      if (!identity.startsWith("/") || identity.split("/").includes("..")) {
-        return reject("identityFile", "私钥路径必须是绝对路径，且不含 ..");
+  if (draft.transport === "local") {
+    const binDir = draft.localBinDir?.trim();
+    if (binDir !== undefined && binDir.length > 0) {
+      if (!binDir.startsWith("/") || binDir.split("/").includes("..")) {
+        return reject("localBinDir", "本机 CLI 目录必须是绝对路径，且不含 ..");
       }
+    }
+    return { ok: true, profile: { ...draft, displayName: name } };
+  }
+  const host = draft.host?.trim() ?? "";
+  if (!HOST_PATTERN.test(host)) {
+    return reject("host", "主机只能是字母、数字、点、下划线或短横线");
+  }
+  const port = draft.sshPort ?? 22;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return reject("sshPort", "端口需在 1–65535 之间");
+  }
+  const identity = draft.identityFile?.trim();
+  if (identity !== undefined && identity.length > 0) {
+    if (!identity.startsWith("/") || identity.split("/").includes("..")) {
+      return reject("identityFile", "私钥路径必须是绝对路径，且不含 ..");
     }
   }
   return { ok: true, profile: { ...draft, displayName: name } };
@@ -76,6 +85,12 @@ export function toBridgeJson(draft: ConnectionProfileDraft): string {
     display_name: draft.displayName.trim(),
     transport: draft.transport,
   };
+  if (draft.transport === "local") {
+    const binDir = draft.localBinDir?.trim();
+    if (binDir !== undefined && binDir.length > 0) {
+      body["local_bin_dir"] = binDir;
+    }
+  }
   if (draft.transport === "ssh") {
     body["host"] = draft.host?.trim() ?? "";
     body["ssh_port"] = draft.sshPort ?? 22;
@@ -134,3 +149,9 @@ export type {
   CoreProblemView,
 } from "./coreNow.js";
 export { parseCoreNow } from "./coreNow.js";
+
+export { parseCoreRequests, unregisteredRequests } from "./coreRequests.js";
+export type { CoreRequestView } from "./coreRequests.js";
+
+export { parseLocalProbe } from "./localProbe.js";
+export type { LocalProbeView, LocalProgramProbe } from "./localProbe.js";

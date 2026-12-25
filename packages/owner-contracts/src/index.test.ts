@@ -110,3 +110,41 @@ describe("capability areas", () => {
     ]);
   });
 });
+
+describe("local transport profiles", () => {
+  it("accepts a local profile with an absolute bin directory", () => {
+    const check = checkProfile({
+      id: "here",
+      displayName: "本机",
+      transport: "local",
+      localBinDir: "/opt/bioharness/venv/bin",
+    });
+    expect(check.ok).toBe(true);
+  });
+
+  it("refuses a relative or traversing bin directory", () => {
+    for (const localBinDir of ["bin", "/opt/../etc"]) {
+      const check = checkProfile({ id: "here", displayName: "本机", transport: "local", localBinDir });
+      expect(check.ok).toBe(false);
+      if (!check.ok) {
+        expect(check.field).toBe("localBinDir");
+      }
+    }
+  });
+
+  it("sends local_bin_dir to the bridge and never sends ssh fields for local", () => {
+    const body = JSON.parse(
+      toBridgeJson({
+        id: "here",
+        displayName: " 本机 ",
+        transport: "local",
+        localBinDir: " /opt/bin ",
+        host: "ignored.example.org",
+      }),
+    ) as Record<string, unknown>;
+    expect(body["local_bin_dir"]).toBe("/opt/bin");
+    expect(body["host"]).toBeUndefined();
+    expect(body["transport"]).toBe("local");
+    expect(body["display_name"]).toBe("本机");
+  });
+});

@@ -31,3 +31,6 @@ Thumbs.db
 semgrep-results.json
 axe-results.json
 tmp/
+
+# embedded engine payload (built by scripts/build-engine.sh)
+src-tauri/engine/
