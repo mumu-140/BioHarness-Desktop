@@ -68,4 +68,57 @@ describe("WorkflowPanel", () => {
     expect(html).toContain("未声明");
     expect(html).toContain("keep going");
   });
+
+  it("shows the science layer with Core's own verdicts and its disclosure", () => {
+    const html = renderToStaticMarkup(
+      createElement(WorkflowPanel, {
+        guidance: {
+          phase: "DELIVERED",
+          action: "DONE",
+          mustNotStop: false,
+          instruction: "This request is delivered.",
+          tool: null,
+          review: {
+            plan: "REVIEWED:CONCERNS",
+            stepsWithWork: 2,
+            stepsReviewed: 1,
+            stepsUnreviewed: ["survey"],
+            delivery: "REVIEWED:CONCERNS",
+          },
+          disclosure: "科学评审状态：计划 已评审（CONCERNS）；交付 已评审（CONCERNS）。",
+          concerns: [{ about: "plan", concern: "KNOWLEDGE step cited no observation. Basis: none." }],
+        },
+        refusal: null,
+        gaps: [],
+      }),
+    );
+    expect(html).toContain('data-testid="workflow-review"');
+    expect(html).toContain("REVIEWED:CONCERNS");
+    expect(html).toContain("1/2 已评审");
+    expect(html).toContain('data-testid="workflow-review-unreviewed"');
+    expect(html).toContain("survey");
+    expect(html).toContain("科学评审状态");
+    expect(html).toContain('data-testid="workflow-concerns"');
+    // The panel shows the claim, not the reviewer's whole basis essay.
+    expect(html).toContain("KNOWLEDGE step cited no observation.");
+    expect(html).not.toContain("Basis: none.");
+  });
+
+  it("does not draw a science block when Core published no review summary", () => {
+    const html = renderToStaticMarkup(
+      createElement(WorkflowPanel, {
+        guidance: {
+          phase: "WORK",
+          action: "CONTINUE",
+          mustNotStop: false,
+          instruction: "do the step",
+          tool: "science_submit",
+        },
+        refusal: null,
+        gaps: [],
+      }),
+    );
+    expect(html).not.toContain('data-testid="workflow-review"');
+    expect(html).not.toContain("科学评审");
+  });
 });

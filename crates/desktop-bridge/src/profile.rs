@@ -44,6 +44,13 @@ pub struct ConnectionProfile {
     pub user: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_file: Option<String>,
+    /// Path of the `known_hosts` file that pins the host key.
+    ///
+    /// `None` leaves ssh's own default (`~/.ssh/known_hosts`) in place. A stated file keeps host
+    /// verification inside a store the app controls — needed on a machine with a shared home
+    /// directory, and needed by the loopback sandbox so a test never edits the real host keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_hosts_file: Option<String>,
     /// Directory holding the local owner CLIs (`bh-project`, `bioharness-host`, `bh-receptor`).
     ///
     /// Only meaningful for `local`: a GUI app does not inherit the shell `PATH`, so the exact
@@ -76,6 +83,8 @@ pub enum ProfileError {
     InvalidPort { port: u16 },
     /// Identity file must be an absolute path without `..` segments.
     InvalidIdentityPath { value: String },
+    /// Known-hosts file must be an absolute path without `..` segments.
+    InvalidKnownHostsPath { value: String },
     /// Local bin directory must be an absolute path without `..` segments.
     InvalidLocalBinDir { value: String },
     /// JSON payload did not match the schema (including unknown fields).
@@ -102,6 +111,12 @@ impl fmt::Display for ProfileError {
                 write!(f, "profile.{field} is required for ssh transport")
             }
             Self::InvalidPort { port } => write!(f, "profile.ssh_port {port} is out of range"),
+            Self::InvalidKnownHostsPath { value } => {
+                write!(
+                    f,
+                    "known_hosts file must be an absolute path without `..` segments: {value}"
+                )
+            }
             Self::InvalidIdentityPath { value } => {
                 write!(
                     f,
@@ -146,6 +161,32 @@ fn is_id_allowed(value: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
 }
 
+/// Whether `value` is an absolute path on the platform the shell runs on.
+///
+/// A Windows GUI gets Windows paths from its file dialogs (`C:\Users\me\.ssh\id_ed25519`), so
+/// accepting only POSIX paths would reject every path a Windows user can actually pick.
+fn is_absolute_path(value: &str) -> bool {
+    if cfg!(windows) {
+        let bytes = value.as_bytes();
+        let drive_absolute = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/');
+        // UNC share: \\server\share. POSIX-rooted paths stay valid because a Windows shell may
+        // legitimately carry one (e.g. a remote workspace path) and the remote side is POSIX.
+        drive_absolute || value.starts_with("\\\\") || value.starts_with('/')
+    } else {
+        value.starts_with('/')
+    }
+}
+
+/// Whether any path segment is the parent directory `..`, on either separator.
+fn has_parent_segment(value: &str) -> bool {
+    value
+        .split(['/', '\\'])
+        .any(|segment| segment == "..")
+}
+
 fn validate_identity_path(value: &str) -> Result<(), ProfileError> {
     if value.is_empty() {
         return Err(ProfileError::Empty {
@@ -157,8 +198,29 @@ fn validate_identity_path(value: &str) -> Result<(), ProfileError> {
             field: "identity_file",
         });
     }
-    if !value.starts_with('/') || value.split('/').any(|segment| segment == "..") {
+    if !is_absolute_path(value) || has_parent_segment(value) {
         return Err(ProfileError::InvalidIdentityPath {
+            value: value.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn validate_known_hosts_path(value: &str) -> Result<(), ProfileError> {
+    if value.is_empty() {
+        return Err(ProfileError::Empty {
+            field: "known_hosts_file",
+        });
+    }
+    // ssh parses `-o UserKnownHostsFile=<path>` as one config line, so a space or a control
+    // character would silently become a second option rather than part of the path.
+    if value.starts_with('-') || has_control_or_space(value) {
+        return Err(ProfileError::InvalidChars {
+            field: "known_hosts_file",
+        });
+    }
+    if !is_absolute_path(value) || has_parent_segment(value) {
+        return Err(ProfileError::InvalidKnownHostsPath {
             value: value.to_owned(),
         });
     }
@@ -176,7 +238,7 @@ fn validate_local_bin_dir(value: &str) -> Result<(), ProfileError> {
             field: "local_bin_dir",
         });
     }
-    if !value.starts_with('/') || value.split('/').any(|segment| segment == "..") {
+    if !is_absolute_path(value) || has_parent_segment(value) {
         return Err(ProfileError::InvalidLocalBinDir {
             value: value.to_owned(),
         });
@@ -255,6 +317,12 @@ impl ConnectionProfile {
                         transport: self.transport,
                     });
                 }
+                if self.known_hosts_file.is_some() {
+                    return Err(ProfileError::Unexpected {
+                        field: "known_hosts_file",
+                        transport: self.transport,
+                    });
+                }
                 if let Some(bin_dir) = self.local_bin_dir.as_deref() {
                     validate_local_bin_dir(bin_dir)?;
                 }
@@ -281,6 +349,9 @@ impl ConnectionProfile {
                 }
                 if let Some(identity) = self.identity_file.as_deref() {
                     validate_identity_path(identity)?;
+                }
+                if let Some(known) = self.known_hosts_file.as_deref() {
+                    validate_known_hosts_path(known)?;
                 }
                 if self.local_bin_dir.is_some() {
                     return Err(ProfileError::Unexpected {
@@ -314,7 +385,7 @@ mod tests {
         "transport": "ssh",
         "host": "hpc.example.org",
         "ssh_port": 2222,
-        "user": "bhdev",
+        "user": "user",
         "identity_file": "/home/sandbox/.ssh/id_ed25519"
     }"#;
 
@@ -324,7 +395,7 @@ mod tests {
         assert_eq!(profile.transport, Transport::Ssh);
         assert_eq!(
             profile.ssh_destination().as_deref(),
-            Some("bhdev@hpc.example.org")
+            Some("user@hpc.example.org")
         );
     }
 
@@ -335,6 +406,43 @@ mod tests {
         )
         .expect("valid profile");
         assert_eq!(profile.ssh_port, 22);
+    }
+
+    // A Windows GUI only ever gets Windows paths from its file pickers, so the fail-closed
+    // validators must accept drive-absolute paths there while still refusing `..`.
+    #[cfg(windows)]
+    #[test]
+    fn accepts_windows_absolute_paths_on_windows() {
+        let identity = ConnectionProfile::from_json(
+            r#"{"id":"w","display_name":"W","transport":"ssh","host":"h.example.org",
+                "user":"u","identity_file":"C:\\Users\\me\\.ssh\\id_ed25519"}"#,
+        )
+        .expect("drive-absolute identity file");
+        assert_eq!(
+            identity.identity_file.as_deref(),
+            Some("C:\\Users\\me\\.ssh\\id_ed25519")
+        );
+
+        let bin_dir = ConnectionProfile::from_json(
+            r#"{"id":"w","display_name":"W","transport":"local","local_bin_dir":"C:\\Python312\\Scripts"}"#,
+        )
+        .expect("drive-absolute bin dir");
+        assert_eq!(
+            bin_dir.local_bin_dir.as_deref(),
+            Some("C:\\Python312\\Scripts")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn still_rejects_parent_segments_in_windows_paths() {
+        match ConnectionProfile::from_json(
+            r#"{"id":"w","display_name":"W","transport":"ssh","host":"h.example.org",
+                "user":"u","identity_file":"C:\\Users\\..\\id_ed25519"}"#,
+        ) {
+            Err(ProfileError::InvalidIdentityPath { .. }) => {}
+            other => panic!("expected InvalidIdentityPath, got {other:?}"),
+        }
     }
 
     #[test]

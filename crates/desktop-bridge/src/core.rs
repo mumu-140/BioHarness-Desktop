@@ -33,6 +33,29 @@ pub struct CoreRefusal {
     pub known_request_ids: Vec<String>,
 }
 
+/// Core's own tally of the science layer, passed through without reinterpretation.
+///
+/// `plan` and `delivery` are Core's strings (`REVIEWED:CONCERNS`, `UNREVIEWED`, …). The UI must
+/// show them as given: a technical `FINISHED` is not a scientific verdict, and this layer is the
+/// only place the difference is visible.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreReviewSummary {
+    pub plan: Option<String>,
+    pub steps_with_work: u32,
+    pub steps_reviewed: u32,
+    pub steps_unreviewed: Vec<String>,
+    pub delivery: Option<String>,
+}
+
+/// One concern the reviewer raised, with the stage it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoreConcern {
+    pub about: String,
+    pub concern: String,
+}
+
 /// What Core says should happen now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +65,12 @@ pub struct CoreNowSnapshot {
     pub must_not_stop: bool,
     pub instruction: String,
     pub tool: Option<String>,
+    /// `review_summary` as Core reports it; `None` when the payload predates the field.
+    pub review: Option<CoreReviewSummary>,
+    /// Core's own one-line disclosure of the review outcome.
+    pub disclosure: Option<String>,
+    /// The reviewer's open concerns, verbatim.
+    pub concerns: Vec<CoreConcern>,
 }
 
 /// Either Core's guidance or Core's refusal — never a silent default.
@@ -65,7 +94,33 @@ struct RawCoreNow {
     #[serde(default)]
     call: Option<RawCoreCall>,
     #[serde(default)]
+    review_summary: Option<RawReviewSummary>,
+    #[serde(default)]
+    disclosure: Option<String>,
+    #[serde(default)]
+    open_concerns: Vec<RawConcern>,
+    #[serde(default)]
     error: Option<RawCoreRefusal>,
+}
+
+#[derive(Deserialize)]
+struct RawReviewSummary {
+    #[serde(default)]
+    plan: Option<String>,
+    #[serde(default)]
+    steps_with_work: u32,
+    #[serde(default)]
+    steps_reviewed: u32,
+    #[serde(default)]
+    steps_unreviewed: Vec<String>,
+    #[serde(default)]
+    delivery: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawConcern {
+    about: String,
+    concern: String,
 }
 
 #[derive(Deserialize)]
@@ -157,6 +212,19 @@ pub fn parse_core_now(stdout: &str) -> Result<CoreNowOutcome, OwnerError> {
         must_not_stop,
         instruction,
         tool: raw.call.and_then(|call| call.tool),
+        review: raw.review_summary.map(|summary| CoreReviewSummary {
+            plan: summary.plan,
+            steps_with_work: summary.steps_with_work,
+            steps_reviewed: summary.steps_reviewed,
+            steps_unreviewed: summary.steps_unreviewed,
+            delivery: summary.delivery,
+        }),
+        disclosure: raw.disclosure,
+        concerns: raw
+            .open_concerns
+            .into_iter()
+            .map(|concern| CoreConcern { about: concern.about, concern: concern.concern })
+            .collect(),
     }))
 }
 
@@ -229,6 +297,43 @@ mod tests {
                 assert!(!wire.contains("known_request_ids"), "{wire}");
             }
             CoreNowOutcome::Guidance(snapshot) => panic!("expected refusal, got {snapshot:?}"),
+        }
+    }
+
+    const REVIEWED: &str = r#"{"ok": true, "phase": "DELIVERED", "action": "DONE",
+        "must_not_stop": false,
+        "instruction": "This request is delivered.",
+        "review_summary": {"plan": "REVIEWED:CONCERNS", "steps_with_work": 1,
+            "steps_reviewed": 1, "steps_unreviewed": [], "delivery": "REVIEWED:CONCERNS"},
+        "disclosure": "科学评审状态：计划 已评审（CONCERNS）；交付 已评审（CONCERNS）。",
+        "open_concerns": [{"about": "plan", "concern": "KNOWLEDGE step cited no observation."}]}"#;
+
+    #[test]
+    fn passes_the_science_layer_through_verbatim() {
+        match parse_core_now(REVIEWED).expect("parse") {
+            CoreNowOutcome::Guidance(snapshot) => {
+                let review = snapshot.review.expect("review summary");
+                assert_eq!(review.plan.as_deref(), Some("REVIEWED:CONCERNS"));
+                assert_eq!(review.delivery.as_deref(), Some("REVIEWED:CONCERNS"));
+                assert_eq!(review.steps_reviewed, 1);
+                assert_eq!(review.steps_unreviewed.len(), 0);
+                assert!(snapshot.disclosure.is_some_and(|text| !text.is_empty()));
+                assert_eq!(snapshot.concerns.len(), 1);
+                assert_eq!(snapshot.concerns[0].about, "plan");
+            }
+            CoreNowOutcome::Refused(refusal) => panic!("expected guidance, got {refusal:?}"),
+        }
+    }
+
+    #[test]
+    fn an_older_payload_without_the_science_layer_still_parses() {
+        match parse_core_now(IDLE).expect("parse") {
+            CoreNowOutcome::Guidance(snapshot) => {
+                assert!(snapshot.review.is_none());
+                assert!(snapshot.disclosure.is_none());
+                assert_eq!(snapshot.concerns.len(), 0);
+            }
+            CoreNowOutcome::Refused(refusal) => panic!("expected guidance, got {refusal:?}"),
         }
     }
 

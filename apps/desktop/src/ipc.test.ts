@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { isTauriRuntime, toBridgeError } from "./ipc.js";
+import {
+  bindingDelete,
+  bindingSave,
+  continueTurn,
+  isTauriRuntime,
+  linkRequest,
+  listRuns,
+  toBridgeError,
+} from "./ipc.js";
 
 describe("toBridgeError", () => {
   it("unwraps a plain string rejection from the bridge", () => {
@@ -24,5 +32,39 @@ describe("toBridgeError", () => {
 describe("isTauriRuntime", () => {
   it("is false under vitest (no Tauri internals)", () => {
     expect(isTauriRuntime()).toBe(false);
+  });
+});
+
+describe("binding IPC outside the desktop shell", () => {
+  it("refuses to fake a save instead of calling into nothing", async () => {
+    await expect(bindingSave("{}")).rejects.toBe("当前在浏览器里预览：混合绑定必须由桌面壳校验");
+  });
+
+  it("refuses a delete for the same reason", async () => {
+    await expect(bindingDelete("any")).rejects.toBe(
+      "当前在浏览器里预览：混合绑定必须由桌面壳校验",
+    );
+  });
+});
+
+describe("会话恢复 IPC outside the desktop shell", () => {
+  it("refuses to invent a run list", async () => {
+    await expect(listRuns("{}", "http://127.0.0.1:8197", "/srv/token", "/srv/p", "cell-a")).rejects.toBe(
+      "当前在浏览器里预览：读取运行列表需要桌面壳",
+    );
+  });
+
+  it("refuses to fake a continuation", async () => {
+    await expect(
+      continueTurn("{}", "http://127.0.0.1:8197", "/srv/token", "conv-1", "再来一轮"),
+    ).rejects.toBe("当前在浏览器里预览：续跑会话需要桌面壳");
+  });
+});
+
+describe("请求登记 IPC outside the desktop shell", () => {
+  it("refuses to claim a request was registered", async () => {
+    await expect(
+      linkRequest("{}", "/srv/owner/workspace/PPGR", "cell-a", "sci-20261224-5352d1"),
+    ).rejects.toBe("当前在浏览器里预览：登记请求需要桌面壳的 SSH 通道");
   });
 });

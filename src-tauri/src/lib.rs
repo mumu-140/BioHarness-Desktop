@@ -10,13 +10,20 @@
 
 pub mod runner;
 
+use tauri::Manager;
+
 use desktop_bridge::{
-    build_local_argv, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
-    events_argv, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
-    parse_record_document, pump_stream, record_read_argv, ConnectionProfile, CoreNowOutcome,
-    Decoder, LayerStatus, ScientificStatus, Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST,
-    BH_PROJECT, BH_RECEPTOR,
+    authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
+    continue_argv, ensure_advisor, events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
+    parse_record_document, pick_port, plan_sidecar_with_direct, pump_stream, read_model_config,
+    record_read_argv, request_link_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
+    Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
+    Transport,
+    ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// Validate a JSON profile and echo the normalised form.
 ///
@@ -43,6 +50,188 @@ fn build_ssh_command(
         return Err("profile transport must be ssh".to_owned());
     }
     build_ssh_argv(&profile, &program, &args).map_err(|error| error.to_string())
+}
+
+/// Validate a `RemoteExecutionBinding` payload and echo the normalised form.
+///
+/// # Errors
+/// Returns the schema or validation refusal verbatim (`HYBRID_PATH_UNBOUND`,
+/// `NON_POSIX_EXECUTION_PATH`, …) so the UI renders exactly what was wrong.
+#[tauri::command]
+fn binding_validate(raw: String) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    serde_json::to_string(&binding).map_err(|error| error.to_string())
+}
+
+/// Decide whether this host may dispatch one remote path under a binding.
+///
+/// `host_posix` is passed by the renderer only to exercise the Windows branch on a
+/// POSIX CI host; omitted, the real host classification is used.
+///
+/// # Errors
+/// `NON_POSIX_EXECUTION_PATH` for a Windows-style path, `HYBRID_PATH_UNBOUND` when a
+/// non-POSIX host has no binding, otherwise the binding's own refusal.
+#[tauri::command]
+fn binding_authorize(
+    raw: Option<String>,
+    requested_path: String,
+    host_posix: Option<bool>,
+) -> Result<String, String> {
+    let binding = match raw {
+        Some(raw) => Some(
+            RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?,
+        ),
+        None => None,
+    };
+    let host = match host_posix {
+        Some(true) => HostPlatform::Posix,
+        Some(false) => HostPlatform::NonPosix,
+        None => HostPlatform::current(),
+    };
+    let binding = authorize_remote_dispatch(host, binding.as_ref(), &requested_path)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "binding_id": binding.binding_id,
+        "remote_execution_root": binding.remote_execution_root,
+        "path": requested_path,
+    }))
+    .map_err(|error| error.to_string())
+}
+
+/// Pull-check: hash the landed artifact and compare it with the remote digest.
+///
+/// The file name is resolved inside the binding's evidence directory, so a caller
+/// cannot point this at an arbitrary path on the operator's disk.
+///
+/// # Errors
+/// `EVIDENCE_CONTENT_DRIFT` naming both digests, a rejected name, or a read failure.
+#[tauri::command]
+fn binding_verify_evidence(
+    raw: String,
+    file_name: String,
+    remote_sha256: String,
+) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    let path = binding.evidence_path(&file_name).map_err(|error| error.to_string())?;
+    let landed = std::fs::read(&path)
+        .map_err(|error| format!("cannot read evidence file {}: {error}", path.display()))?;
+    let digest = binding
+        .verify_evidence(&remote_sha256, &landed)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string(&serde_json::json!({
+        "sha256": digest,
+        "path": path.display().to_string(),
+        "anchored": true,
+    }))
+    .map_err(|error| error.to_string())
+}
+
+/// Render the SSH Direct profile this binding dispatches through.
+///
+/// The profile is derived from the stored binding rather than authored separately, so the
+/// remote root granted to `bh-receptor` cannot drift from the root the operator approved.
+///
+/// # Errors
+/// Any binding refusal, or a malformed `ssh_target` / port / owner path.
+#[tauri::command]
+fn binding_direct_profile(
+    raw: String,
+    ssh_target: String,
+    ssh_port: u16,
+    ssh_identity_file: String,
+    ssh_known_hosts: String,
+) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    binding
+        .direct_profile(&ssh_target, ssh_port, &ssh_identity_file, &ssh_known_hosts)
+        .map_err(|error| error.to_string())
+}
+
+/// Where the operator's bindings live: app config, never inside a research Project.
+///
+/// A binding names a local Cell directory and a remote root; keeping it beside records is how
+/// it ends up in a shared bundle. Config directory, owner-private file, one document.
+fn binding_store_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("无法定位配置目录：{error}"))?;
+    std::fs::create_dir_all(&base).map_err(|error| format!("无法创建配置目录：{error}"))?;
+    Ok(base.join("bindings.json"))
+}
+
+/// Read the stored set, treating "no file yet" as empty and anything else as a real answer.
+///
+/// # Errors
+/// A read failure other than absence, or a stored document that no longer validates.
+fn read_binding_set(path: &Path) -> Result<BindingSet, String> {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => BindingSet::from_json(&raw).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BindingSet::empty()),
+        Err(error) => Err(format!("无法读取绑定文件 {}：{error}", path.display())),
+    }
+}
+
+/// Replace the stored set atomically, owner-private on POSIX hosts.
+///
+/// A half-written file would be worse than no file: the next start would read a document that
+/// neither validates nor can be trusted, so the write goes to a temp file and is renamed.
+///
+/// # Errors
+/// Any write, permission or rename failure.
+fn write_binding_set(path: &Path, set: &BindingSet) -> Result<(), String> {
+    let body = set.to_json().map_err(|error| error.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, body).map_err(|error| format!("无法写入绑定临时文件：{error}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|error| format!("无法设置绑定文件权限：{error}"))?;
+    }
+    std::fs::rename(&temp, path).map_err(|error| format!("无法提交绑定文件：{error}"))
+}
+
+/// List stored bindings (validated on read).
+///
+/// # Errors
+/// The store path or stored-document refusal verbatim.
+#[tauri::command]
+fn bindings_list(app: tauri::AppHandle) -> Result<String, String> {
+    let path = binding_store_path(&app)?;
+    let set = read_binding_set(&path)?;
+    set.to_json().map_err(|error| error.to_string())
+}
+
+/// Validate and save one binding, returning the whole updated set.
+///
+/// Saving an existing `binding_id` replaces it; a second id for a Cell that already has one is
+/// refused, so "which root does this Cell use" keeps exactly one answer.
+///
+/// # Errors
+/// The binding's own refusal (unknown fields, non-POSIX root, duplicate Cell, …).
+#[tauri::command]
+fn binding_save(app: tauri::AppHandle, raw: String) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
+    let path = binding_store_path(&app)?;
+    let mut set = read_binding_set(&path)?;
+    set.upsert(binding).map_err(|error| error.to_string())?;
+    write_binding_set(&path, &set)?;
+    set.to_json().map_err(|error| error.to_string())
+}
+
+/// Delete one binding by id, returning the whole updated set.
+///
+/// # Errors
+/// `UnknownBinding` when the id was never stored, so the UI cannot report a delete that did
+/// not happen; otherwise a write failure.
+#[tauri::command]
+fn binding_delete(app: tauri::AppHandle, binding_id: String) -> Result<String, String> {
+    let path = binding_store_path(&app)?;
+    let mut set = read_binding_set(&path)?;
+    set.remove(&binding_id).map_err(|error| error.to_string())?;
+    write_binding_set(&path, &set)?;
+    set.to_json().map_err(|error| error.to_string())
 }
 
 /// Compose the three-layer badge label from raw owner values.
@@ -161,6 +350,33 @@ fn read_record(
     })
 }
 
+/// `bh-project request link <cell_id> <request_id>` — register a Request into its Cell.
+///
+/// Core hands the Request ID to the consumer; Projects never calls Core, so the ID is stored
+/// verbatim. Without this write a Cell owns no Request, the workflow panel can only be driven
+/// by a hand-typed id, and the owner's own G18 refusal keeps firing. The reply is the Cell
+/// manifest itself, so the panel refreshes from this answer instead of re-reading.
+///
+/// # Errors
+/// Profile/argv rejection, transport failure, or a reply that is not a Cell manifest (for
+/// example the owner's `RequestOwned` refusal, which comes back verbatim).
+#[tauri::command]
+fn link_request(
+    raw_profile: String,
+    root: String,
+    cell_id: String,
+    request_id: String,
+) -> Result<String, String> {
+    let args = request_link_argv(&root, &cell_id, &request_id)
+        .map_err(|error| error.to_string())?;
+    // The transport is exactly the read path's (same profile, same argv shape); only the
+    // subcommand differs and the owner decides whether the write is legal.
+    run_owner_read(&raw_profile, args, |stdout| {
+        let detail = parse_cell_detail(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&detail).map_err(|error| error.to_string())
+    })
+}
+
 /// `bioharness-host now --workspace <workspace> [request_id]` — what Core says to do next.
 ///
 /// Core's refusal (`ok=false`) is a verdict, not a transport failure, so it is returned as a
@@ -207,6 +423,90 @@ fn extract_json(payload: &str) -> String {
         return trimmed[start..].trim().to_owned();
     }
     trimmed.to_owned()
+}
+
+/// Continue an interrupted session with a genuinely new user message.
+///
+/// This is the other half of "resumable from the UI": the listing says which conversation
+/// was cut off, and this sends the next turn into that same conversation. The owner refuses
+/// an empty message on purpose — resuming must never replay a side-effecting prior turn, so
+/// the caller has to say something new. The idempotency key is derived from
+/// (conversation, message), which makes a double click a duplicate ACK instead of a second
+/// turn.
+///
+/// # Errors
+/// Returns validation, transport and owner refusals verbatim; a body that is not JSON is
+/// refused rather than passed to the renderer as an accepted turn.
+#[tauri::command]
+fn continue_turn(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    conversation_id: String,
+    user_message: String,
+) -> Result<String, String> {
+    if user_message.trim().is_empty() {
+        return Err("续跑必须附带新的用户输入，不接受空消息重放上一轮".to_owned());
+    }
+    if user_message.chars().count() > 20_000 {
+        return Err("续跑输入超过 20000 字符".to_owned());
+    }
+    let key = desktop_bridge::operation_id("receptor.continue", &[&conversation_id, &user_message]);
+    let owner_args = continue_argv(&url, &token_file, &conversation_id, &key)
+        .map_err(|error| error.to_string())?;
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
+    let body = serde_json::json!({
+        "conversation_id": conversation_id,
+        "user_message": user_message,
+    })
+    .to_string();
+
+    let budget = std::time::Duration::from_secs(180);
+    let output = runner::run_program_with_stdin(&argv, &body, budget)?;
+    if output.timed_out {
+        return Err("续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试".to_owned());
+    }
+    let receipt: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|error| format!("owner 回执不是 JSON：{error}"))?;
+    serde_json::to_string(&receipt).map_err(|error| error.to_string())
+}
+
+/// List this host's runs for one Cell — the only honest way a relaunched app finds a session.
+///
+/// A hard `kill` leaves the UI with no in-memory run list. The durable Ledger still knows
+/// what ran, so the shell asks it rather than guessing from "the last thing in the chat".
+/// The owner has already rewritten an unfinished run to `INTERRUPTED` on restart; this
+/// command neither replays it nor pretends it finished.
+///
+/// # Errors
+/// Returns the scope/transport rejection verbatim; a non-JSON reply is refused instead of
+/// being passed to the renderer as if it were a listing.
+#[tauri::command]
+fn list_runs(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    project_root: Option<String>,
+    cell_id: Option<String>,
+    limit: Option<u16>,
+) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let owner_args = runs_argv(
+        &url,
+        &token_file,
+        project_root.as_deref(),
+        cell_id.as_deref(),
+        limit.unwrap_or(20),
+    )
+    .map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
+
+    let budget = std::time::Duration::from_secs(30);
+    let output = runner::run_program_bounded(&argv, budget)?;
+    let listing: serde_json::Value =
+        serde_json::from_str(&output.stdout).map_err(|error| format!("运行列表不是 JSON：{error}"))?;
+    serde_json::to_string(&listing).map_err(|error| error.to_string())
 }
 
 /// Read the Receptor event stream of one run, bounded by a deadline.
@@ -380,25 +680,358 @@ fn local_probe(raw_profile: String) -> Result<String, String> {
     Ok(serde_json::json!({ "programs": programs }).to_string())
 }
 
+/// Where the engine payload shipped inside this build lives, if the build has one.
+///
+/// A bundled payload is the difference between "install and it works" and "install, then go
+/// find a Python environment": the shell can seed the local profile from this path instead of
+/// asking the user to type it. `None` keeps the honest fallback (PATH lookup, then a readable
+/// spawn error).
+#[tauri::command]
+fn bundled_engine(app: tauri::AppHandle) -> Option<String> {
+    let base = app.path().resource_dir().ok()?;
+    let dir = base.join("engine").join("bh-engine");
+    // `.exe` exists only on Windows, and checking both keeps this honest on every platform.
+    let has_bh_project = dir.join("bh-project").is_file() || dir.join("bh-project.exe").is_file();
+    let resolved = has_bh_project.then(|| dir.to_string_lossy().to_string());
+    // One line on stderr so a smoke run can prove the payload was found without a screenshot.
+    eprintln!("bundled_engine -> {resolved:?}");
+    resolved
+}
+
+/// A running local Receptor, owned by the shell so nothing is left behind.
+struct Sidecar {
+    child: std::process::Child,
+    url: String,
+    token_file: String,
+    port: u16,
+    workspace: String,
+}
+
+/// Registry for the single local Receptor this shell may run.
+#[derive(Default)]
+struct SidecarState(Mutex<Option<Sidecar>>);
+
+/// Where the model route file and API key live for this install.
+///
+/// The app config directory, not the research workspace: `bioharness_model_api` refuses a route
+/// file inside the workspace, and it is right to — writing a key next to a Project's records is
+/// how it ends up in a bundle someone shares.
+fn model_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("无法定位配置目录：{error}"))?;
+    model_config(&base.join("model"))
+        .map(|config| config.dir)
+}
+
+/// Report whether a local model route is configured (never the key itself).
+///
+/// # Errors
+/// Returns the config-directory error verbatim.
+#[tauri::command]
+fn local_model_config(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = model_config_dir(&app)?;
+    let config = model_config(&dir)?;
+    let configured = config.routes.is_file() && config.key.is_file();
+    let (model, base_url) = match read_model_config(&config) {
+        Some((model, base_url)) if configured => (model, base_url),
+        _ => (String::new(), String::new()),
+    };
+    Ok(serde_json::json!({
+        "configured": configured,
+        "dir": dir.to_string_lossy(),
+        "routesFile": config.routes.to_string_lossy(),
+        "model": model,
+        "baseUrl": base_url,
+    })
+    .to_string())
+}
+
+/// Persist one OpenAI-compatible chat route, owner-private.
+///
+/// # Errors
+/// Rejects an unsafe base URL, an empty model or key, and any I/O failure.
+#[tauri::command]
+fn save_local_model_config(
+    app: tauri::AppHandle,
+    base_url: String,
+    model: String,
+    api_key: String,
+) -> Result<String, String> {
+    let dir = model_config_dir(&app)?;
+    let config = model_config(&dir)?;
+    write_model_config(&config, &base_url, &model, &api_key, 3)?;
+    Ok(serde_json::json!({
+        "configured": true,
+        "dir": dir.to_string_lossy(),
+        "routesFile": config.routes.to_string_lossy(),
+        "model": model.trim(),
+        "baseUrl": base_url.trim(),
+    })
+    .to_string())
+}
+
+/// Start the local Receptor for one workspace and hand the UI its address and token file.
+///
+/// # Errors
+/// Refuses without a model route (a service that cannot call a model is not a service), refuses
+/// a non-`local` profile, and surfaces spawn/timeout failures verbatim.
+#[tauri::command]
+fn local_receptor_start(
+    app: tauri::AppHandle,
+    state: tauri::State<SidecarState>,
+    raw_profile: String,
+    workspace: String,
+) -> Result<String, String> {
+    start_receptor(app, &state, &raw_profile, &workspace, None)
+}
+
+/// Write an owner-private file (0600 on POSIX) through a temp file + rename.
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let temp = path.with_extension("tmp");
+    {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&temp)
+            .map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
+        file.write_all(bytes)
+            .map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
+    }
+    std::fs::rename(&temp, path).map_err(|error| format!("无法提交 {}：{error}", path.display()))
+}
+
+/// Start the Receptor in mixed mode: local Cells keep their authority, execution runs on the
+/// bound remote root through the derived SSH Direct profile.
+///
+/// The grant is the binding's grant: the profile is derived (never hand-written), the workspace
+/// must be the binding's authoritative Cell root, and the file is owner-private before the
+/// Receptor is allowed to read it.
+///
+/// # Errors
+/// Any binding refusal, a workspace that is not the binding's Cell root, or a start failure.
+#[tauri::command]
+fn local_receptor_mixed_start(
+    app: tauri::AppHandle,
+    state: tauri::State<SidecarState>,
+    raw_profile: String,
+    workspace: String,
+    raw_binding: String,
+    raw_hop: String,
+) -> Result<String, String> {
+    let binding = RemoteExecutionBinding::from_json(&raw_binding).map_err(|error| error.to_string())?;
+    let granted = std::path::Path::new(&binding.local_cell_workdir);
+    let served = std::path::Path::new(&workspace);
+    let same = match (granted.canonicalize(), served.canonicalize()) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => granted == served,
+    };
+    if !same {
+        return Err(format!(
+            "绑定授权的本机根 {} 与本次要服务的 Cell 目录 {} 不一致：请先保存与该 Cell 相符的绑定",
+            binding.local_cell_workdir, workspace
+        ));
+    }
+    let hop = SshHop::from_json(&raw_hop).map_err(|error| error.to_string())?;
+    let profile = binding
+        .direct_profile_for(&hop)
+        .map_err(|error| error.to_string())?;
+    let dir = model_config_dir(&app)?;
+    let path = dir.join(format!("direct-{}.json", binding.binding_id));
+    write_private_file(&path, profile.as_bytes())?;
+    let started = start_receptor(app, &state, &raw_profile, &workspace, Some(path.clone()))?;
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&started).map_err(|error| format!("无法解析 Receptor 启动结果：{error}"))?;
+    payload["directProfile"] = serde_json::json!(path.to_string_lossy());
+    Ok(payload.to_string())
+}
+
+fn start_receptor(
+    app: tauri::AppHandle,
+    state: &tauri::State<SidecarState>,
+    raw_profile: &str,
+    workspace: &str,
+    direct: Option<std::path::PathBuf>,
+) -> Result<String, String> {
+    let workspace = workspace.to_owned();
+    let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Local {
+        return Err("本机 Receptor 只适用于 local 配置".to_owned());
+    }
+    let dir = model_config_dir(&app)?;
+    let config = model_config(&dir)?;
+    if !config.routes.is_file() || !config.key.is_file() {
+        return Err("尚未配置模型：请先填写模型地址、模型名和 API key".to_owned());
+    }
+
+    let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    if let Some(running) = guard.as_ref() {
+        return Ok(serde_json::json!({
+            "running": true,
+            "url": running.url,
+            "tokenFile": running.token_file,
+            "port": running.port,
+            "workspace": running.workspace,
+            "reused": true,
+        })
+        .to_string());
+    }
+
+    let workspace_path = std::path::Path::new(&workspace);
+    // Point the workspace's Host config at the bundled scientific reviewer before the Receptor
+    // reads it; without `[advisor]` every stage records UNREVIEWED and delivery is unreachable.
+    // An owner-written `[advisor]` wins, and a failure here must not stop the service.
+    let advisor = match ensure_advisor(workspace_path, &config.routes) {
+        Ok(done) => Some(done),
+        Err(error) => {
+            eprintln!("advisor config not written: {error}");
+            None
+        }
+    };
+    let port = pick_port()?;
+    let bin_dir = profile.local_bin_dir.as_deref().map(std::path::Path::new);
+    let plan = plan_sidecar_with_direct(bin_dir, workspace_path, &config, port, direct.as_deref())?;
+
+    let log_path = dir.join("receptor.log");
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|error| format!("无法打开 Receptor 日志：{error}"))?;
+    let err_log = log
+        .try_clone()
+        .map_err(|error| format!("无法复用 Receptor 日志句柄：{error}"))?;
+
+    let mut command = std::process::Command::new(&plan.argv[0]);
+    command
+        .args(&plan.argv[1..])
+        .env(ROUTES_ENV, &plan.routes)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::from(err_log));
+    let child = command
+        .spawn()
+        .map_err(|error| format!("无法启动 Receptor（{}）：{error}", plan.argv[0]))?;
+
+    if let Err(error) = wait_until_listening(plan.port, std::time::Duration::from_secs(20)) {
+        let mut child = child;
+        let _ = child.kill();
+        return Err(format!("{error}（日志：{}）", log_path.display()));
+    }
+
+    let payload = serde_json::json!({
+        "running": true,
+        "url": plan.url,
+        "tokenFile": plan.token_file.to_string_lossy(),
+        "port": plan.port,
+        "workspace": workspace,
+        "reused": false,
+        "advisor": advisor.as_ref().map(|done| serde_json::json!({
+            "config": done.path.to_string_lossy(),
+            "state": done.state,
+        })),
+    })
+    .to_string();
+    *guard = Some(Sidecar {
+        child,
+        url: plan.url,
+        token_file: plan.token_file.to_string_lossy().to_string(),
+        port: plan.port,
+        workspace,
+    });
+    Ok(payload)
+}
+
+/// Stop the local Receptor this shell started, if any.
+///
+/// # Errors
+/// Returns the state-lock error; a child that already exited is not an error.
+#[tauri::command]
+fn local_receptor_stop(state: tauri::State<SidecarState>) -> Result<String, String> {
+    let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    if let Some(mut running) = guard.take() {
+        let _ = running.child.kill();
+        let _ = running.child.wait();
+    }
+    Ok(serde_json::json!({ "running": false }).to_string())
+}
+
+/// Report the local Receptor state without starting anything.
+///
+/// # Errors
+/// Returns the state-lock error only.
+#[tauri::command]
+fn local_receptor_status(state: tauri::State<SidecarState>) -> Result<String, String> {
+    let guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    let payload = match guard.as_ref() {
+        Some(running) => serde_json::json!({
+            "running": true,
+            "url": running.url,
+            "tokenFile": running.token_file,
+            "port": running.port,
+            "workspace": running.workspace,
+        }),
+        None => serde_json::json!({ "running": false }),
+    };
+    Ok(payload.to_string())
+}
+
 /// Run the desktop shell.
 ///
 /// # Panics
 /// Panics only when the webview or IPC handler cannot be constructed at startup.
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .manage(SidecarState::default())
         .invoke_handler(tauri::generate_handler![
             validate_profile,
             build_ssh_command,
+            binding_validate,
+            binding_authorize,
+            binding_verify_evidence,
+            binding_direct_profile,
+            bindings_list,
+            binding_save,
+            binding_delete,
             layer_badge,
             discover_projects,
             list_cells,
             cell_detail,
             read_record,
+            link_request,
             core_now,
             read_run_events,
             stream_run_events,
-            local_probe
+            list_runs,
+            continue_turn,
+            local_probe,
+            bundled_engine,
+            local_model_config,
+            save_local_model_config,
+            local_receptor_start,
+            local_receptor_mixed_start,
+            local_receptor_stop,
+            local_receptor_status
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("failed to start the BioHarness desktop shell");
+
+    // A Receptor left running would keep a Ledger open and a port busy after the window closes.
+    app.run(|handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Ok(mut guard) = handle.state::<SidecarState>().0.lock() {
+                if let Some(mut running) = guard.take() {
+                    let _ = running.child.kill();
+                    let _ = running.child.wait();
+                }
+            }
+        }
+    });
 }

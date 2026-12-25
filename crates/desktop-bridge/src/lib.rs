@@ -11,6 +11,7 @@
 //! unknown writes. Nothing here writes to an owner.
 
 pub mod argv;
+pub mod binding;
 pub mod core;
 pub mod opid;
 pub mod owner;
@@ -18,10 +19,15 @@ pub mod profile;
 pub mod receptor;
 pub mod reconcile;
 pub mod sse;
+pub mod sidecar;
 pub mod status;
 pub mod stream;
 
 pub use argv::{build_local_argv, build_ssh_argv, SshCommandError, ALLOWED_REMOTE_PROGRAMS};
+pub use binding::{
+    authorize_remote_dispatch, BindingError, BindingSet, HostPlatform, RemoteExecutionBinding,
+    SshHop, BINDING_SCHEMA_VERSION,
+};
 pub use core::{
     core_now_argv, parse_core_now, CoreNowOutcome, CoreNowSnapshot, CoreProblem, CoreRefusal,
     BH_HOST,
@@ -29,12 +35,18 @@ pub use core::{
 pub use opid::{operation_id, sha256_hex};
 pub use owner::{
     cell_show_argv, cells_argv, discover_argv, parse_cell_detail, parse_cells, parse_discovery,
-    parse_record_document, record_read_argv, validate_root, CellDetail, CellSummary, Discovery,
+    parse_record_document, record_read_argv, request_link_argv, validate_root, CellDetail, CellSummary, Discovery,
     OwnerError, ProjectRef, RecordDocument, RecordRef, BH_PROJECT,
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};
-pub use receptor::{events_argv, validate_loopback_url, ReceptorError, BH_RECEPTOR};
+pub use receptor::{continue_argv, events_argv, runs_argv, validate_scope, validate_loopback_url, ReceptorError, BH_RECEPTOR};
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
+pub use sidecar::{
+    bearer_token, ensure_advisor, exe_name, model_config, pick_port, plan_sidecar,
+    plan_sidecar_with_direct, read_model_config, render_advisor_block,
+    render_routes, validate_base_url, wait_until_listening, write_model_config, AdvisorConfig,
+    ModelConfig, SidecarPlan, ADVISOR_FACTORY, ADVISOR_ROUTE, ROUTES_ENV, SIDECAR_PROGRAM
+};
 pub use sse::{Decoder, Frame, SseError, StreamEnd};
 pub use status::{ExecutionStatus, LayerStatus, ScientificStatus, TransportStatus};
 pub use stream::{pump_stream, PumpedStream, StreamError};
