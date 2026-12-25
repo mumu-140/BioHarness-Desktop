@@ -19,7 +19,11 @@
 param(
     [string]$EngineDist = "",
     [switch]$SkipEngine,
-    [switch]$DistOnly
+    [switch]$DistOnly,
+    # Ship the ~300 MB WebView2 standalone installer inside the NSIS so a machine
+    # with no runtime and no network can still install. Off by default: it
+    # triples the download for everyone who can reach Microsoft.
+    [switch]$OfflineWebView
 )
 
 $ErrorActionPreference = "Stop"
@@ -91,7 +95,11 @@ if ($DistOnly) {
 
 Write-Host "== 2/3 shell + NSIS installer"
 $before = Get-TreeDigest $engine
-pnpm tauri build --bundles nsis
+# Config override instead of editing tauri.conf.json: the repo file stays on the
+# default bootstrapper, and the variant is a property of this one build.
+$override = '{"bundle":{"windows":{"webviewInstallMode":{"type":"' +
+    $(if ($OfflineWebView) { "offlineInstaller" } else { "downloadBootstrapper" }) + '"}}}}'
+pnpm tauri build --bundles nsis --config $override
 if ($LASTEXITCODE -ne 0) { Fail "tauri build exited $LASTEXITCODE" }
 
 $bundled = Join-Path $repo "target/release/bundle/nsis"
@@ -111,6 +119,12 @@ if ($before.Digest -ne $after.Digest) {
 $manifest = Join-Path $bundled "payload-manifest.sha256"
 $after.Lines | Set-Content -LiteralPath $manifest -Encoding utf8
 Write-Host "   payload digest $($after.Digest.Substring(0,16)) ($($after.Lines.Count) files) -> $manifest"
+
+if ($OfflineWebView) {
+    $renamed = Join-Path $bundled ($installer.BaseName -replace '-setup$', '-setup-offline-webview2.exe')
+    Move-Item -LiteralPath $installer.FullName -Destination $renamed -Force
+    $installer = Get-Item -LiteralPath $renamed
+}
 
 $size = $installer.Length
 $sha = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash
