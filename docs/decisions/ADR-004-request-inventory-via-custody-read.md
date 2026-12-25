@@ -50,7 +50,7 @@ owner 侧调用在 Rust 层即失败。现抽 `path_rules`（POSIX `/`、`C:\`�
 
 - `cargo test --workspace`：143 通过（`desktop-bridge`），`cargo clippy --workspace --all-targets -D warnings` 干净。
 - `pnpm typecheck / lint / test / gate`：契约 58、shared-ui 39、desktop ipc 10，全绿；`sanitize-check` 0 violation。
-- 真机存档：`read_core_requests` 在 `/Users/lili/bh-gui/ws2` 读到未登记的 `sci-20261225-df3301 (OPEN)`，
+- 真机存档：`read_core_requests` 在 `~/bh-gui/ws2` 读到未登记的 `sci-20261225-df3301 (OPEN)`，
   在 `ws` 读到已交付的 `sci-20261224-5352d1 (DELIVERED)`，在不存在的目录读到 `[]`。
 - 写路径：新工作区 `ws3` 用 `science_begin` 造请求 → `request link` 后 `cell show` 的 `request_ids`
   出现该 id → 重复 `link` 仍是 no-op（不重复登记）。
