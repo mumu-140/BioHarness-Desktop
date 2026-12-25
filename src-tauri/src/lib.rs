@@ -11,8 +11,9 @@
 pub mod runner;
 
 use desktop_bridge::{
-    build_ssh_argv, cells_argv, discover_argv, events_argv, parse_cells, parse_discovery,
-    ConnectionProfile, Decoder, LayerStatus, ScientificStatus, Transport, BH_PROJECT, BH_RECEPTOR,
+    build_ssh_argv, cell_show_argv, cells_argv, discover_argv, events_argv, parse_cell_detail,
+    parse_cells, parse_discovery, parse_record_document, record_read_argv, ConnectionProfile,
+    Decoder, LayerStatus, ScientificStatus, Transport, BH_PROJECT, BH_RECEPTOR,
 };
 
 /// Validate a JSON profile and echo the normalised form.
@@ -104,6 +105,45 @@ fn list_cells(raw_profile: String, root: String) -> Result<String, String> {
     })
 }
 
+/// `bh-project --root <root> cell show <cell_id>` — one Cell with intent, capability and
+/// record references (read-only).
+///
+/// # Errors
+/// Propagates validation, transport and contract errors verbatim.
+#[tauri::command]
+fn cell_detail(raw_profile: String, root: String, cell_id: String) -> Result<String, String> {
+    let args = cell_show_argv(&root, &cell_id).map_err(|error| error.to_string())?;
+    run_owner_read(&raw_profile, args, |stdout| {
+        let detail = parse_cell_detail(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&detail).map_err(|error| error.to_string())
+    })
+}
+
+/// `bh-project --root <root> record-read <cell_id> <record_id> --sha256 <digest>`.
+///
+/// The owner re-hashes the T3 and refuses on mismatch, so a successful read is the
+/// evidence-honesty check itself (FI-04). Whatever the owner prints is returned verbatim
+/// as long as it is JSON; this shell never re-derives a digest of its own.
+///
+/// # Errors
+/// Propagates validation and transport errors verbatim; a digest mismatch surfaces as the
+/// owner's own non-zero exit message.
+#[tauri::command]
+fn read_record(
+    raw_profile: String,
+    root: String,
+    cell_id: String,
+    record_id: String,
+    sha256: String,
+) -> Result<String, String> {
+    let args = record_read_argv(&root, &cell_id, &record_id, &sha256)
+        .map_err(|error| error.to_string())?;
+    run_owner_read(&raw_profile, args, |stdout| {
+        let document = parse_record_document(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&document).map_err(|error| error.to_string())
+    })
+}
+
 /// Read the Receptor event stream of one run, bounded by a deadline.
 ///
 /// Returns the decoded frames plus the honest verdict: a stream that stops without a
@@ -167,6 +207,8 @@ pub fn run() {
             layer_badge,
             discover_projects,
             list_cells,
+            cell_detail,
+            read_record,
             read_run_events
         ])
         .run(tauri::generate_context!())

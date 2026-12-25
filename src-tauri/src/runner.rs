@@ -6,6 +6,7 @@
 use std::process::Command;
 
 /// Captured stdout of a successful run.
+#[derive(Debug)]
 pub struct RunOutput {
     pub stdout: String,
 }
@@ -26,8 +27,16 @@ pub fn run_program(argv: &[String]) -> Result<RunOutput, String> {
         .map_err(|error| format!("无法启动 {executable}：{error}"))?;
 
     if !output.status.success() {
+        // Owners report refusals as JSON on **stdout** (`{"error":"RecordRefDigestMismatch"}`)
+        // and exit non-zero; stderr is often empty. Prefer stderr, then stdout, then the code —
+        // otherwise the UI would show a bare exit code and hide the owner's own verdict.
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail = stderr.trim();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let tail = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
         let detail = if tail.is_empty() {
             format!("退出码 {:?}", output.status.code())
         } else {
@@ -107,4 +116,25 @@ pub fn run_program_bounded(
     let _ = child.wait();
     let stdout = reader.join().unwrap_or_default();
     Ok(BoundedOutput { stdout, timed_out })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_program;
+
+    #[cfg(unix)]
+    #[test]
+    fn refusal_on_stdout_is_surfaced_not_swallowed_by_the_exit_code() {
+        let argv: Vec<String> = ["/bin/sh", "-c", "echo '{\"error\":\"Mismatch\"}'; exit 1"]
+            .iter()
+            .map(|item| (*item).to_owned())
+            .collect();
+        let error = run_program(&argv).expect_err("non-zero exit must be an error");
+        assert!(error.contains("Mismatch"), "unexpected message: {error}");
+    }
+
+    #[test]
+    fn an_empty_argv_is_refused_before_spawning() {
+        assert!(run_program(&[]).is_err());
+    }
 }

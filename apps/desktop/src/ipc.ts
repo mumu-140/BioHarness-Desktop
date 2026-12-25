@@ -60,6 +60,35 @@ export async function listCells(rawProfile: string, root: string): Promise<strin
   return invoke<string>("list_cells", { rawProfile, root });
 }
 
+/** Read one Cell (`bh-project cell show`) over the profile's SSH channel (read-only). */
+export async function cellDetail(
+  rawProfile: string,
+  root: string,
+  cellId: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取 Cell 需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("cell_detail", { rawProfile, root, cellId });
+}
+
+/**
+ * Read one T3 with the digest the owner registered (`record-read`). The owner re-hashes the
+ * record itself, so a rejection here is the drift verdict, not a UI guess (FI-04).
+ */
+export async function readRecord(
+  rawProfile: string,
+  root: string,
+  cellId: string,
+  recordId: string,
+  sha256: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：校验证据需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("read_record", { rawProfile, root, cellId, recordId, sha256 });
+}
+
 /** Read one run's Receptor event stream, bounded by `waitMs` (read-only, resumable). */
 export async function readRunEvents(
   rawProfile: string,

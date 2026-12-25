@@ -13,6 +13,8 @@ import {
 } from "@bioharness/owner-contracts";
 import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
+import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
+
 import {
   discoverProjects,
   isTauriRuntime,
@@ -51,6 +53,7 @@ export function App(): ReactElement {
   const [notice, setNotice] = useState<string | null>(null);
   const [badge, setBadge] = useState<string | null>(null);
   const [root, setRoot] = useState("");
+  const [selection, setSelection] = useState<CellSelection | null>(null);
 
   const tauri = isTauriRuntime();
 
@@ -129,6 +132,8 @@ export function App(): ReactElement {
             transport={form.transport}
             root={root}
             onRootChange={setRoot}
+            selection={selection}
+            onSelect={setSelection}
           />
         )}
 
@@ -227,9 +232,30 @@ export function App(): ReactElement {
           </Panel>
         )}
 
+        {area === "canvas" && (
+          <CanvasArea
+            rawProfile={toBridgeJson(form)}
+            transport={form.transport}
+            selection={selection}
+          />
+        )}
+
+        {area === "evidence" && (
+          <EvidenceArea
+            rawProfile={toBridgeJson(form)}
+            transport={form.transport}
+            selection={selection}
+          />
+        )}
+
         {area === "dialogue" && <DialogueArea rawProfile={toBridgeJson(form)} transport={form.transport} />}
 
-        {area !== "console" && area !== "dialogue" && area !== "host" && area !== "settings" && (
+        {area !== "console" &&
+          area !== "canvas" &&
+          area !== "evidence" &&
+          area !== "dialogue" &&
+          area !== "host" &&
+          area !== "settings" && (
           <Panel title="尚未接入" state="pending">
             这一块等 Track A 的下一步：先只读 owner 契约，再接 Receptor 轮次。
           </Panel>
@@ -244,11 +270,20 @@ interface ConsoleProps {
   readonly transport: "local" | "ssh";
   readonly root: string;
   readonly onRootChange: (value: string) => void;
+  readonly selection: CellSelection | null;
+  readonly onSelect: (value: CellSelection) => void;
 }
 
 type Phase = "idle" | "discovering" | "cells" | "failed";
 
-function ConsoleArea({ rawProfile, transport, root, onRootChange }: ConsoleProps): ReactElement {
+function ConsoleArea({
+  rawProfile,
+  transport,
+  root,
+  onRootChange,
+  selection,
+  onSelect,
+}: ConsoleProps): ReactElement {
   const [phase, setPhase] = useState<Phase>("idle");
   const [discovery, setDiscovery] = useState<DiscoveryView | null>(null);
   const [cells, setCells] = useState<readonly CellView[] | null>(null);
@@ -371,17 +406,44 @@ function ConsoleArea({ rawProfile, transport, root, onRootChange }: ConsoleProps
             {cells.length === 0 ? "（空的 Project，需要甲方先建入口分支）" : ""}
           </p>
           <ul className="mt-2 space-y-1">
-            {cells.map((cell) => (
-              <li key={cell.cellId} className="rounded-md border border-slate-200 px-3 py-2">
-                <div className="flex items-baseline justify-between">
-                  <p className="text-sm text-slate-800">{cell.name}</p>
-                  <span className="text-[11px] text-slate-400">记录 {cell.recordCount} 条</span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {cell.question ?? "尚未填写科学问题"}
-                </p>
-              </li>
-            ))}
+            {cells.map((cell) => {
+              const active = selection?.cellId === cell.cellId;
+              return (
+                <li
+                  key={cell.cellId}
+                  className={`rounded-md border px-3 py-2 ${
+                    active ? "border-slate-900 bg-slate-50" : "border-slate-200"
+                  }`}
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="text-sm text-slate-800">{cell.name}</p>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="text-[11px] text-slate-400">记录 {cell.recordCount} 条</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelect({
+                            root: activeRoot ?? root,
+                            cellId: cell.cellId,
+                            name: cell.name,
+                          })
+                        }
+                        className={`rounded-md border px-2 py-0.5 text-[11px] ${
+                          active
+                            ? "border-slate-900 bg-slate-900 text-white"
+                            : "border-slate-300 text-slate-700"
+                        }`}
+                      >
+                        {active ? "已选中" : "选中"}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {cell.question ?? "尚未填写科学问题"}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
