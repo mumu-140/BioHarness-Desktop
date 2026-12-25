@@ -159,6 +159,89 @@ export async function readRecord(
   return invoke<string>("read_record", { rawProfile, root, cellId, recordId, sha256 });
 }
 
+/** One Ledger run row as the owner lists it for a relaunched app. */
+export type RunListing = {
+  run_id: string;
+  conversation_id: string;
+  state: string;
+  cancel_requested: number;
+  started_at: string;
+  ended_at: string | null;
+  reason: string | null;
+  workspace: string;
+  mode: string;
+  project_root: string | null;
+  cell_id: string | null;
+  request_id: string | null;
+  last_event_seq: number | null;
+};
+
+export type RunListingPage = {
+  runs: RunListing[];
+  total: number;
+  offset: number;
+  limit: number;
+};
+
+/**
+ * List this Cell's runs from the durable Ledger (`bh-receptor client … runs`).
+ *
+ * This is how a hard `kill` stays recoverable: after relaunch the UI has no run list of its
+ * own, so it asks the Ledger what actually ran instead of guessing. A run the owner found
+ * unfinished comes back as `INTERRUPTED` — never silently retried, never shown as finished.
+ */
+export async function listRuns(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  projectRoot: string | null,
+  cellId: string | null,
+  limit = 20,
+): Promise<RunListingPage> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取运行列表需要桌面壳";
+  }
+  const raw = await invoke<string>("list_runs", {
+    rawProfile,
+    url,
+    tokenFile,
+    projectRoot,
+    cellId,
+    limit,
+  });
+  const page = JSON.parse(raw) as RunListingPage;
+  if (!Array.isArray(page.runs)) {
+    throw "运行列表格式不可识别：缺少 runs 数组";
+  }
+  return page;
+}
+
+/**
+ * Continue an interrupted session with a genuinely new message (`bh-receptor client … continue`).
+ *
+ * The owner refuses an empty message: resuming must never replay a side-effecting turn. The
+ * bridge derives a stable idempotency key from (conversation, message), so clicking twice
+ * yields a duplicate ACK, not a second turn.
+ */
+export async function continueTurn(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  conversationId: string,
+  userMessage: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：续跑会话需要桌面壳";
+  }
+  return invoke<string>("continue_turn", {
+    rawProfile,
+    url,
+    tokenFile,
+    conversationId,
+    userMessage,
+  });
+}
+
 /** Read one run's Receptor event stream, bounded by `waitMs` (read-only, resumable). */
 export async function readRunEvents(
   rawProfile: string,

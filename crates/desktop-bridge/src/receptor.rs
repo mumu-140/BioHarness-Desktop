@@ -19,6 +19,8 @@ pub enum ReceptorError {
     InvalidTokenFile(String),
     /// The run id was empty or carried characters we refuse to place on a command line.
     InvalidRunId(String),
+    /// The Cell scope was half-specified, relative, or outside what we put on a command line.
+    InvalidScope(String),
 }
 
 impl fmt::Display for ReceptorError {
@@ -29,6 +31,7 @@ impl fmt::Display for ReceptorError {
             }
             Self::InvalidTokenFile(detail) => write!(f, "token 文件路径不合法：{detail}"),
             Self::InvalidRunId(detail) => write!(f, "run id 不合法：{detail}"),
+            Self::InvalidScope(detail) => write!(f, "Cell 范围不合法：{detail}"),
         }
     }
 }
@@ -149,9 +152,149 @@ pub fn events_argv(
     Ok(argv)
 }
 
+/// Validated `(project_root, cell_id)` for a runs listing: both or neither.
+///
+/// A half-specified scope would silently widen to "every run this host recorded", which is
+/// exactly the guess the UI must never make, so it is refused here rather than upstream.
+///
+/// # Errors
+/// Returns [`ReceptorError::InvalidScope`] for a relative root, an empty/over-long Cell id,
+/// control characters, or a scope with only one side given.
+pub fn validate_scope(
+    project_root: Option<&str>,
+    cell_id: Option<&str>,
+) -> Result<Option<(String, String)>, ReceptorError> {
+    match (project_root, cell_id) {
+        (None, None) => Ok(None),
+        (Some(root), Some(cell)) => {
+            if root.is_empty() || cell.is_empty() {
+                return Err(ReceptorError::InvalidScope("范围不得为空".to_owned()));
+            }
+            if !std::path::Path::new(root).is_absolute() {
+                return Err(ReceptorError::InvalidScope("project_root 必须是绝对路径".to_owned()));
+            }
+            if root.chars().any(char::is_control) {
+                return Err(ReceptorError::InvalidScope(
+                    "project_root 不得包含控制字符".to_owned(),
+                ));
+            }
+            // Trim would hide a stray newline or a pasted space in an identity; refuse it
+            // so the caller sees the typo instead of an id that never matches the owner.
+            if cell.chars().any(char::is_control) || cell.trim() != cell {
+                return Err(ReceptorError::InvalidScope(
+                    "cell_id 不得包含控制字符或首尾空白".to_owned(),
+                ));
+            }
+            if cell.len() > 128
+                || !cell
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':'))
+            {
+                return Err(ReceptorError::InvalidScope(
+                    "cell_id 只允许字母、数字、- _ . : 且不超过 128 字符".to_owned(),
+                ));
+            }
+            Ok(Some((root.to_owned(), cell.to_owned())))
+        }
+        _ => Err(ReceptorError::InvalidScope(
+            "project_root 与 cell_id 必须同时给出".to_owned(),
+        )),
+    }
+}
+
+/// argv for `bh-receptor client … runs`, the listing a relaunched app uses to find its session.
+///
+/// # Errors
+/// Propagates URL/token validation and [`validate_scope`]; a page size outside `1..=200`
+/// is refused instead of clamped, because a silent clamp hides a UI bug.
+pub fn runs_argv(
+    url: &str,
+    token_file: &str,
+    project_root: Option<&str>,
+    cell_id: Option<&str>,
+    limit: u16,
+) -> Result<Vec<String>, ReceptorError> {
+    let url = validate_loopback_url(url)?;
+    let token_file = validate_token_file(token_file)?;
+    let scope = validate_scope(project_root, cell_id)?;
+    if !(1..=200).contains(&limit) {
+        return Err(ReceptorError::InvalidScope(format!(
+            "limit 必须在 1..=200，收到 {limit}"
+        )));
+    }
+
+    let mut argv = vec![
+        "client".to_owned(),
+        "--url".to_owned(),
+        url,
+        "--token-file".to_owned(),
+        token_file,
+        "--limit".to_owned(),
+        limit.to_string(),
+    ];
+    if let Some((root, cell)) = scope {
+        argv.push("--project-root".to_owned());
+        argv.push(root);
+        argv.push("--cell".to_owned());
+        argv.push(cell);
+    }
+    argv.push("runs".to_owned());
+    Ok(argv)
+}
+
+/// argv for `bh-receptor client … continue`: the body goes on stdin, never on the line.
+///
+/// # Errors
+/// Propagates URL/token validation and rejects a conversation id or idempotency key that is
+/// not a plain token — an id with a space or newline would be an argv injection, not a typo.
+pub fn continue_argv(
+    url: &str,
+    token_file: &str,
+    conversation_id: &str,
+    idempotency_key: &str,
+) -> Result<Vec<String>, ReceptorError> {
+    let url = validate_loopback_url(url)?;
+    let token_file = validate_token_file(token_file)?;
+    let conversation = validate_tokenish(conversation_id, "conversation id")?;
+    let key = validate_tokenish(idempotency_key, "idempotency key")?;
+    Ok(vec![
+        "client".to_owned(),
+        "--url".to_owned(),
+        url,
+        "--token-file".to_owned(),
+        token_file,
+        "--idempotency-key".to_owned(),
+        key,
+        "continue".to_owned(),
+        "--conversation-id".to_owned(),
+        conversation,
+    ])
+}
+
+/// A short opaque token that may travel on a command line.
+fn validate_tokenish(value: &str, label: &str) -> Result<String, ReceptorError> {
+    // Judge the value as given: trimming first would accept "conv\n" as "conv" and hide a
+    // newline that only exists because something upstream is broken.
+    if value.is_empty() {
+        return Err(ReceptorError::InvalidRunId(format!("{label} 不能为空")));
+    }
+    if value.len() > 128 {
+        return Err(ReceptorError::InvalidRunId(format!("{label} 长度不得超过 128")));
+    }
+    if !value
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':'))
+    {
+        return Err(ReceptorError::InvalidRunId(format!(
+            "{label} 只允许字母、数字、- _ . :"
+        )));
+    }
+    Ok(value.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{events_argv, validate_loopback_url, ReceptorError};
+    use super::{continue_argv, events_argv, runs_argv, validate_loopback_url, ReceptorError};
 
     #[test]
     fn accepts_loopback_with_and_without_port() {
@@ -213,6 +356,86 @@ mod tests {
         )
         .expect("argv");
         assert_eq!(&argv[argv.len() - 3..], ["--last-event-id", "42", "events"]);
+    }
+
+    #[test]
+    fn runs_argv_carries_the_scope_the_caller_actually_opened() {
+        let argv = runs_argv(
+            "http://127.0.0.1:8197",
+            "/srv/owner/token",
+            Some("/srv/project"),
+            Some("cell-a"),
+            20,
+        )
+        .expect("argv");
+        assert_eq!(
+            &argv[argv.len() - 5..],
+            ["--project-root", "/srv/project", "--cell", "cell-a", "runs"]
+        );
+        assert!(argv.contains(&"--limit".to_owned()));
+
+        let unscoped = runs_argv("http://127.0.0.1:8197", "/srv/owner/token", None, None, 5)
+            .expect("argv");
+        assert_eq!(unscoped.last().map(String::as_str), Some("runs"));
+        assert!(!unscoped.iter().any(|item| item == "--cell"));
+    }
+
+    #[test]
+    fn runs_argv_refuses_half_a_scope_and_bad_pages() {
+        for (root, cell) in [
+            (Some("/srv/project"), None),
+            (None, Some("cell-a")),
+            (Some("relative/project"), Some("cell-a")),
+            (Some("/srv/project"), Some("cell a")),
+            (Some("/srv/project"), Some("cell-a\n")),
+        ] {
+            assert!(
+                matches!(
+                    runs_argv("http://127.0.0.1:8197", "/srv/owner/token", root, cell, 20),
+                    Err(ReceptorError::InvalidScope(_))
+                ),
+                "{root:?} / {cell:?} must be refused"
+            );
+        }
+        for limit in [0_u16, 201] {
+            assert!(matches!(
+                runs_argv("http://127.0.0.1:8197", "/srv/owner/token", None, None, limit),
+                Err(ReceptorError::InvalidScope(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn continue_argv_puts_the_subcommand_after_its_options() {
+        let argv = continue_argv(
+            "http://127.0.0.1:8197",
+            "/srv/owner/token",
+            "conv-abc",
+            "0b6f5b0e-1c1a-4c6d-9d1e-3f2a5c4b7d90",
+        )
+        .expect("argv");
+        assert_eq!(argv.last().map(String::as_str), Some("conv-abc"));
+        assert_eq!(&argv[argv.len() - 3..], ["continue", "--conversation-id", "conv-abc"]);
+        assert!(argv.contains(&"--idempotency-key".to_owned()));
+    }
+
+    #[test]
+    fn continue_argv_refuses_tokens_that_could_inject_argv() {
+        for (conv, key) in [
+            ("conv abc", "k"),
+            ("conv\n", "k"),
+            ("", "k"),
+            ("conv-1", ""),
+            ("conv-1", "key; rm -rf /"),
+        ] {
+            assert!(
+                matches!(
+                    continue_argv("http://127.0.0.1:8197", "/srv/owner/token", conv, key),
+                    Err(ReceptorError::InvalidRunId(_))
+                ),
+                "{conv:?} / {key:?} must be refused"
+            );
+        }
     }
 
     #[test]

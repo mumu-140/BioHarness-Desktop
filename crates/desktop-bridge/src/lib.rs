@@ -39,7 +39,7 @@ pub use owner::{
     OwnerError, ProjectRef, RecordDocument, RecordRef, BH_PROJECT,
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};
-pub use receptor::{events_argv, validate_loopback_url, ReceptorError, BH_RECEPTOR};
+pub use receptor::{continue_argv, events_argv, runs_argv, validate_scope, validate_loopback_url, ReceptorError, BH_RECEPTOR};
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
 pub use sidecar::{
     bearer_token, exe_name, model_config, pick_port, plan_sidecar, plan_sidecar_with_direct,

@@ -118,6 +118,91 @@ pub fn run_program_bounded(
     Ok(BoundedOutput { stdout, timed_out })
 }
 
+/// Run `argv` with a JSON body on stdin and a wall-clock deadline.
+///
+/// Continuation carries user text. It goes over stdin, never on the command line: an argv
+/// element is visible to every `ps` on the owner host, and the prompt is the user's content,
+/// not an operational fact. The same call works over the SSH channel because `ssh` forwards
+/// stdin to the remote command — no temporary file, no second transport.
+///
+/// # Errors
+/// Returns a readable message when the process cannot be spawned, the body cannot be
+/// written, or the child cannot be reaped. A deadline is reported through
+/// [`BoundedOutput::timed_out`], never as a cancellation of the owner's run.
+pub fn run_program_with_stdin(
+    argv: &[String],
+    payload: &str,
+    timeout: std::time::Duration,
+) -> Result<BoundedOutput, String> {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+
+    let Some((executable, rest)) = argv.split_first() else {
+        return Err("空命令，拒绝执行".to_owned());
+    };
+    let mut child = Command::new(executable)
+        .args(rest)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("无法启动 {executable}：{error}"))?;
+
+    let writer = child.stdin.take().map(|mut pipe| {
+        let body = payload.to_owned();
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(body.as_bytes());
+            // Dropping closes the pipe: the owner's `json.load(stdin)` needs the EOF.
+        })
+    });
+    let stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut buffer = String::new();
+        if let Some(mut pipe) = stdout {
+            let mut raw = Vec::new();
+            let _ = pipe.read_to_end(&mut raw);
+            buffer = String::from_utf8_lossy(&raw).into_owned();
+        }
+        buffer
+    });
+    let stderr = child.stderr.take();
+    let errors = std::thread::spawn(move || {
+        let mut buffer = String::new();
+        if let Some(mut pipe) = stderr {
+            let mut raw = Vec::new();
+            let _ = pipe.read_to_end(&mut raw);
+            buffer = String::from_utf8_lossy(&raw).into_owned();
+        }
+        buffer
+    });
+
+    let deadline = std::time::Instant::now() + timeout;
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(error) => return Err(format!("等待 {executable} 失败：{error}")),
+        }
+        if std::time::Instant::now() >= deadline {
+            timed_out = true;
+            let _ = child.kill();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = child.wait();
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
+    let stdout = reader.join().unwrap_or_default();
+    // stderr is drained so the pipe can never block the owner, and kept for the caller's
+    // error text only when stdout carried nothing usable.
+    let stderr = errors.join().unwrap_or_default();
+    let stdout = if stdout.trim().is_empty() { stderr } else { stdout };
+    Ok(BoundedOutput { stdout, timed_out })
+}
+
 /// Start `argv` with a piped stdout so the caller can decode frames while it runs.
 ///
 /// A live event stream never exits on its own, so the caller keeps the child handle and

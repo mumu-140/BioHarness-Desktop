@@ -14,9 +14,9 @@ use tauri::Manager;
 
 use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
-    events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
+    continue_argv, events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
     parse_record_document, pick_port, plan_sidecar_with_direct, pump_stream, read_model_config,
-    record_read_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
+    record_read_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
     Transport,
     ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
@@ -396,6 +396,90 @@ fn extract_json(payload: &str) -> String {
         return trimmed[start..].trim().to_owned();
     }
     trimmed.to_owned()
+}
+
+/// Continue an interrupted session with a genuinely new user message.
+///
+/// This is the other half of "resumable from the UI": the listing says which conversation
+/// was cut off, and this sends the next turn into that same conversation. The owner refuses
+/// an empty message on purpose — resuming must never replay a side-effecting prior turn, so
+/// the caller has to say something new. The idempotency key is derived from
+/// (conversation, message), which makes a double click a duplicate ACK instead of a second
+/// turn.
+///
+/// # Errors
+/// Returns validation, transport and owner refusals verbatim; a body that is not JSON is
+/// refused rather than passed to the renderer as an accepted turn.
+#[tauri::command]
+fn continue_turn(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    conversation_id: String,
+    user_message: String,
+) -> Result<String, String> {
+    if user_message.trim().is_empty() {
+        return Err("续跑必须附带新的用户输入，不接受空消息重放上一轮".to_owned());
+    }
+    if user_message.chars().count() > 20_000 {
+        return Err("续跑输入超过 20000 字符".to_owned());
+    }
+    let key = desktop_bridge::operation_id("receptor.continue", &[&conversation_id, &user_message]);
+    let owner_args = continue_argv(&url, &token_file, &conversation_id, &key)
+        .map_err(|error| error.to_string())?;
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
+    let body = serde_json::json!({
+        "conversation_id": conversation_id,
+        "user_message": user_message,
+    })
+    .to_string();
+
+    let budget = std::time::Duration::from_secs(180);
+    let output = runner::run_program_with_stdin(&argv, &body, budget)?;
+    if output.timed_out {
+        return Err("续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试".to_owned());
+    }
+    let receipt: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|error| format!("owner 回执不是 JSON：{error}"))?;
+    serde_json::to_string(&receipt).map_err(|error| error.to_string())
+}
+
+/// List this host's runs for one Cell — the only honest way a relaunched app finds a session.
+///
+/// A hard `kill` leaves the UI with no in-memory run list. The durable Ledger still knows
+/// what ran, so the shell asks it rather than guessing from "the last thing in the chat".
+/// The owner has already rewritten an unfinished run to `INTERRUPTED` on restart; this
+/// command neither replays it nor pretends it finished.
+///
+/// # Errors
+/// Returns the scope/transport rejection verbatim; a non-JSON reply is refused instead of
+/// being passed to the renderer as if it were a listing.
+#[tauri::command]
+fn list_runs(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    project_root: Option<String>,
+    cell_id: Option<String>,
+    limit: Option<u16>,
+) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let owner_args = runs_argv(
+        &url,
+        &token_file,
+        project_root.as_deref(),
+        cell_id.as_deref(),
+        limit.unwrap_or(20),
+    )
+    .map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
+
+    let budget = std::time::Duration::from_secs(30);
+    let output = runner::run_program_bounded(&argv, budget)?;
+    let listing: serde_json::Value =
+        serde_json::from_str(&output.stdout).map_err(|error| format!("运行列表不是 JSON：{error}"))?;
+    serde_json::to_string(&listing).map_err(|error| error.to_string())
 }
 
 /// Read the Receptor event stream of one run, bounded by a deadline.
@@ -883,6 +967,8 @@ pub fn run() {
             core_now,
             read_run_events,
             stream_run_events,
+            list_runs,
+            continue_turn,
             local_probe,
             bundled_engine,
             local_model_config,

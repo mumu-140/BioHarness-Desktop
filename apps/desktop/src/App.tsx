@@ -18,6 +18,7 @@ import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 import { BindingsPanel } from "./BindingsPanel.js";
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
 import { CapabilitiesArea, TraceArea, WorkflowArea } from "./ScienceAreas.js";
+import { SessionResume } from "./SessionResume.js";
 
 import {
   bundledEngineDir,
@@ -366,7 +367,13 @@ export function App(): ReactElement {
           />
         )}
 
-        {area === "dialogue" && <DialogueArea rawProfile={toBridgeJson(form)} transport={form.transport} />}
+        {area === "dialogue" && (
+          <DialogueArea
+            rawProfile={toBridgeJson(form)}
+            transport={form.transport}
+            selection={selection}
+          />
+        )}
 
         {!WIRED_AREAS.has(area) && (
           <Panel title="尚未接入" state="pending">
@@ -554,9 +561,10 @@ function ConsoleArea({
 interface DialogueProps {
   readonly rawProfile: string;
   readonly transport: "local" | "ssh";
+  readonly selection: CellSelection | null;
 }
 
-function DialogueArea({ rawProfile, transport }: DialogueProps): ReactElement {
+function DialogueArea({ rawProfile, transport, selection }: DialogueProps): ReactElement {
   const [url, setUrl] = useState("http://127.0.0.1:8197");
   const [tokenFile, setTokenFile] = useState("");
   const [runId, setRunId] = useState("");
@@ -582,18 +590,35 @@ function DialogueArea({ rawProfile, transport }: DialogueProps): ReactElement {
     [rawProfile, url, tokenFile, runId],
   );
 
+  const resumePanel = (
+    <div className="mb-6 rounded-md border border-slate-200 p-3">
+      <p className="text-xs font-medium text-slate-700">会话恢复 · 硬 kill 之后从这里接回</p>
+      <div className="mt-2">
+        <SessionResume
+          rawProfile={rawProfile}
+          url={url}
+          tokenFile={tokenFile}
+          projectRoot={selection?.root ?? null}
+          cellId={selection?.cellId ?? null}
+        />
+      </div>
+    </div>
+  );
+
   if (transport !== "ssh") {
     return (
       <Panel title="对话 · Receptor 事件流" state="pending">
         <p className="text-xs text-slate-600">
-          事件流走宿主上的 loopback Receptor，需要先在「宿主与通道」切成 SSH。
+          事件流走宿主上的 loopback Receptor，需要先在「宿主与通道」切成 SSH。本机模式的会话恢复不受影响：
         </p>
+        <div className="mt-3">{resumePanel}</div>
       </Panel>
     );
   }
 
   return (
     <Panel title="对话 · Receptor 事件流（只读，可续传）" state="ready">
+      {resumePanel}
       <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
         <label className="text-xs text-slate-500">
           Receptor 地址（仅 loopback）
