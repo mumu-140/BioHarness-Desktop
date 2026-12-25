@@ -674,13 +674,13 @@ mod tests {
     fn the_ssh_profile_copies_the_binding_grant_verbatim() {
         let profile: serde_json::Value = serde_json::from_str(
             &binding()
-                .direct_profile("bhdev@192.0.2.9", 32222, "/home/user/.ssh/id", "/home/user/kh")
+                .direct_profile("user@192.0.2.9", 2222, "/home/user/.ssh/id", "/home/user/kh")
                 .expect("profile"),
         )
         .expect("json");
         assert_eq!(profile["transport"], "ssh");
-        assert_eq!(profile["ssh_target"], "bhdev@192.0.2.9");
-        assert_eq!(profile["ssh_port"], 32222);
+        assert_eq!(profile["ssh_target"], "user@192.0.2.9");
+        assert_eq!(profile["ssh_port"], 2222);
         assert_eq!(profile["grants"][0]["execution_root"], "/srv/bioharness/runs/c1");
         assert_eq!(profile["grants"][0]["device_id"], DEVICE);
         assert_eq!(profile["grants"][0]["project_root"], "/home/user/Cells/c1");
@@ -713,7 +713,7 @@ mod tests {
     #[test]
     fn port_zero_cannot_produce_a_profile() {
         assert_eq!(
-            binding().direct_profile("bhdev@192.0.2.9", 0, "/k", "/kh"),
+            binding().direct_profile("user@192.0.2.9", 0, "/k", "/kh"),
             Err(BindingError::InvalidSshPort(0))
         );
     }
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn a_relative_identity_path_is_refused() {
         assert_eq!(
-            binding().direct_profile("bhdev@192.0.2.9", 22, ".ssh/id", "/home/user/kh"),
+            binding().direct_profile("user@192.0.2.9", 22, ".ssh/id", "/home/user/kh"),
             Err(BindingError::SshPathRelative {
                 field: "ssh_identity_file",
                 value: ".ssh/id".to_owned()
@@ -731,19 +731,19 @@ mod tests {
 
     #[test]
     fn a_hop_payload_rejects_unknown_fields() {
-        let raw = r#"{"target":"bhdev@h","port":22,"identity_file":"/k","known_hosts":"/kh","password":"x"}"#;
+        let raw = r#"{"target":"user@h","port":22,"identity_file":"/k","known_hosts":"/kh","password":"x"}"#;
         assert!(SshHop::from_json(raw).is_err());
     }
 
     #[test]
     fn a_hop_and_a_binding_render_the_same_profile_as_loose_arguments() {
         let hop = SshHop::from_json(
-            r#"{"target":"bhdev@h","port":2222,"identity_file":"/k","known_hosts":"/kh"}"#,
+            r#"{"target":"user@h","port":2222,"identity_file":"/k","known_hosts":"/kh"}"#,
         )
         .expect("hop");
         assert_eq!(
             binding().direct_profile_for(&hop),
-            binding().direct_profile("bhdev@h", 2222, "/k", "/kh")
+            binding().direct_profile("user@h", 2222, "/k", "/kh")
         );
     }
 

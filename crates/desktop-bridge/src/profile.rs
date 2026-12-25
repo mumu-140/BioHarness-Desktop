@@ -340,7 +340,7 @@ mod tests {
         "transport": "ssh",
         "host": "hpc.example.org",
         "ssh_port": 2222,
-        "user": "bhdev",
+        "user": "user",
         "identity_file": "/home/sandbox/.ssh/id_ed25519"
     }"#;
 
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(profile.transport, Transport::Ssh);
         assert_eq!(
             profile.ssh_destination().as_deref(),
-            Some("bhdev@hpc.example.org")
+            Some("user@hpc.example.org")
         );
     }
 

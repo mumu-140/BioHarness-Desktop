@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run -p desktop-bridge --example derive_profile -- \
 //!   --binding /path/bindings.json --binding-id <uuid> \
-//!   --target bhdev@host --port 32222 \
+//!   --target user@192.0.2.10 --port 2222 \
 //!   --identity ~/.ssh/deploy --known-hosts /path/known_hosts --out /path/direct.json
 //! ```
 //!

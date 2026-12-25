@@ -9,7 +9,7 @@
 # 用法：
 #   scripts/accept-mixed.sh \
 #     --bindings ~/bh-acc/bindings.json --binding-id <uuid> \
-#     --target bhdev@host --port 32222 \
+#     --target user@192.0.2.10 --port 2222 \
 #     --identity ~/.ssh/deploy --known-hosts /tmp/bh-acc/known_hosts \
 #     --cell-root ~/bh-acc/project \
 #     --bin-dir /path/to/engine/bin --python /tmp/bh-verify/venv/bin/python \

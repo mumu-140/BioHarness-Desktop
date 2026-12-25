@@ -191,7 +191,7 @@ mod tests {
         ConnectionProfile::from_json(
             r#"{
                 "id": "lab-a", "display_name": "Lab A", "transport": "ssh",
-                "host": "hpc.example.org", "ssh_port": 2222, "user": "bhdev",
+                "host": "hpc.example.org", "ssh_port": 2222, "user": "user",
                 "identity_file": "/home/sandbox/.ssh/id_ed25519"
             }"#,
         )
@@ -209,7 +209,7 @@ mod tests {
         let separator = argv.iter().position(|a| a == "--").expect("-- separator");
         assert_eq!(
             &argv[separator + 1..],
-            &["bhdev@hpc.example.org", "bh-project", "tree"]
+            &["user@hpc.example.org", "bh-project", "tree"]
         );
     }
 
