@@ -1,0 +1,383 @@
+//! Read-only owner contracts (Task A2, first increment).
+//!
+//! Two owner payloads are parsed here: `bh-project discover` and `bh-project cell list`.
+//! Parsing is *conservative*: an unrecognised `schema_version` is an error, unknown extra
+//! fields are ignored (owners may add fields), and a missing optional value stays `None`
+//! — it is never invented.
+
+use serde::{Deserialize, Serialize};
+
+/// Owner payload problems, each carrying enough context for the UI to say what broke.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnerError {
+    /// Payload was not valid JSON.
+    MalformedJson(String),
+    /// `schema_version` was not the one this build understands.
+    UnsupportedSchema { found: i64, supported: i64 },
+    /// The owner replied but the payload shape was not what the contract says.
+    Shape(String),
+    /// A project root from the UI is not something we are willing to pass to the owner.
+    InvalidRoot(String),
+}
+
+impl std::fmt::Display for OwnerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MalformedJson(message) => write!(f, "owner 返回的不是 JSON：{message}"),
+            Self::UnsupportedSchema { found, supported } => {
+                write!(f, "owner schema_version={found}，本版本只认 {supported}")
+            }
+            Self::Shape(detail) => write!(f, "owner 返回结构不符合契约：{detail}"),
+            Self::InvalidRoot(detail) => write!(f, "项目根目录不合法：{detail}"),
+        }
+    }
+}
+
+impl std::error::Error for OwnerError {}
+
+/// One Project root found by `discover`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRef {
+    pub root: String,
+    pub store: String,
+}
+
+/// Result of `bh-project discover`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Discovery {
+    pub projects: Vec<ProjectRef>,
+    /// `scan_errors` as `(path, message)` pairs, kept verbatim for the UI.
+    pub scan_errors: Vec<(String, String)>,
+}
+
+#[derive(Deserialize)]
+struct RawDiscovery {
+    projects: Vec<RawProject>,
+    #[serde(default)]
+    scan_errors: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct RawProject {
+    root: String,
+    #[serde(default)]
+    store: Option<String>,
+}
+
+/// One Cell as listed by `bh-project cell list`.
+///
+/// Serialised in camelCase because the renderer is the only consumer: the wire shape and
+/// the TypeScript contract in `@bioharness/owner-contracts` must stay identical.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellSummary {
+    pub cell_id: String,
+    pub project_id: String,
+    pub name: String,
+    pub question: Option<String>,
+    pub purpose: Option<String>,
+    pub scope: Option<String>,
+    pub expected_delivery: Option<String>,
+    pub record_count: usize,
+    pub has_handoff: bool,
+}
+
+impl CellSummary {
+    /// Admission for later write paths: a Cell without a question is not a research unit.
+    #[must_use]
+    pub fn is_addressable(&self) -> bool {
+        !self.cell_id.is_empty() && self.question.is_some()
+    }
+}
+
+#[derive(Deserialize)]
+struct RawCell {
+    schema_version: i64,
+    cell_id: String,
+    project_id: String,
+    name: String,
+    #[serde(default)]
+    intent: Option<RawIntent>,
+    #[serde(default)]
+    record_refs: Vec<serde_json::Value>,
+    #[serde(default)]
+    last_handoff: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct RawIntent {
+    #[serde(default)]
+    question: Option<String>,
+    #[serde(default)]
+    purpose: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    expected_delivery: Option<String>,
+}
+
+/// The owner CLI that owns project structure.
+pub const BH_PROJECT: &str = "bh-project";
+
+/// Validate a project root before it is ever placed on a remote command line.
+///
+/// # Errors
+/// Rejects empty input, relative paths, `..` segments, and control characters.
+pub fn validate_root(root: &str) -> Result<String, OwnerError> {
+    let trimmed = root.trim();
+    if trimmed.is_empty() {
+        return Err(OwnerError::InvalidRoot("不能为空".to_owned()));
+    }
+    if !trimmed.starts_with('/') {
+        return Err(OwnerError::InvalidRoot("必须是绝对路径".to_owned()));
+    }
+    if trimmed.split('/').any(|segment| segment == "..") {
+        return Err(OwnerError::InvalidRoot("不得包含 ..".to_owned()));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(OwnerError::InvalidRoot("不得包含控制字符".to_owned()));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// argv for `bh-project --root <root> discover` (read-only).
+///
+/// # Errors
+/// Propagates [`validate_root`].
+pub fn discover_argv(root: &str) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    Ok(vec!["--root".to_owned(), root, "discover".to_owned()])
+}
+
+/// argv for `bh-project --root <root> cell list` (read-only).
+///
+/// # Errors
+/// Propagates [`validate_root`].
+pub fn cells_argv(root: &str) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    Ok(vec![
+        "--root".to_owned(),
+        root,
+        "cell".to_owned(),
+        "list".to_owned(),
+    ])
+}
+
+/// The `schema_version` this build understands for Cell payloads.
+pub const SUPPORTED_CELL_SCHEMA: i64 = 1;
+
+/// Parse `bh-project discover` output.
+///
+/// # Errors
+/// Returns [`OwnerError::MalformedJson`] when the payload is not JSON, or
+/// [`OwnerError::Shape`] when a required field is missing.
+pub fn parse_discovery(raw: &str) -> Result<Discovery, OwnerError> {
+    let parsed: RawDiscovery =
+        serde_json::from_str(raw).map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    let projects = parsed
+        .projects
+        .into_iter()
+        .map(|project| {
+            if project.root.trim().is_empty() {
+                return Err(OwnerError::Shape("project.root 为空".to_owned()));
+            }
+            Ok(ProjectRef {
+                root: project.root,
+                store: project.store.unwrap_or_else(|| "unknown".to_owned()),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Discovery {
+        projects,
+        scan_errors: parsed.scan_errors.into_iter().collect(),
+    })
+}
+
+/// Parse `bh-project cell list` output.
+///
+/// # Errors
+/// Returns [`OwnerError::MalformedJson`] for invalid JSON and
+/// [`OwnerError::UnsupportedSchema`] when any Cell reports an unknown `schema_version`.
+pub fn parse_cells(raw: &str) -> Result<Vec<CellSummary>, OwnerError> {
+    let raw_cells: Vec<RawCell> =
+        serde_json::from_str(raw).map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    let mut cells = Vec::with_capacity(raw_cells.len());
+    for raw_cell in raw_cells {
+        if raw_cell.schema_version != SUPPORTED_CELL_SCHEMA {
+            return Err(OwnerError::UnsupportedSchema {
+                found: raw_cell.schema_version,
+                supported: SUPPORTED_CELL_SCHEMA,
+            });
+        }
+        if raw_cell.cell_id.trim().is_empty() {
+            return Err(OwnerError::Shape("cell_id 为空".to_owned()));
+        }
+        let intent = raw_cell.intent;
+        cells.push(CellSummary {
+            cell_id: raw_cell.cell_id,
+            project_id: raw_cell.project_id,
+            name: raw_cell.name,
+            question: intent.as_ref().and_then(|value| value.question.clone()),
+            purpose: intent.as_ref().and_then(|value| value.purpose.clone()),
+            scope: intent.as_ref().and_then(|value| value.scope.clone()),
+            expected_delivery: intent
+                .as_ref()
+                .and_then(|value| value.expected_delivery.clone()),
+            record_count: raw_cell.record_refs.len(),
+            has_handoff: raw_cell.last_handoff.is_some(),
+        });
+    }
+    Ok(cells)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DISCOVERY: &str = r#"{"projects": [{"root": "/srv/owner/workspace/PPGR", "store": "sqlite"}], "scan_errors": {}}"#;
+
+    const CELLS: &str = r#"[{"schema_version": 1, "cell_id": "8463ab34-977d-4404-bad5-69b5d6186de4", "project_id": "cc60a550-b673-482e-9fa3-73a9ff3c924b", "name": "PPGR 肽段筛选", "intent": {"question": "找出与 PPGR 结合亲和力最高的肽段", "purpose": "优先合成候选肽段", "scope": "仅本项目工作区", "expected_delivery": null}, "parent_cell_id": null, "record_refs": [{"cell_id": "a", "record_id": "b", "sha256": "c"}, {"cell_id": "a", "record_id": "d", "sha256": "e"}], "last_handoff": null}]"#;
+
+    #[test]
+    fn parses_discovery_with_store() {
+        let discovery = parse_discovery(DISCOVERY).expect("valid payload");
+        assert_eq!(discovery.projects.len(), 1);
+        assert_eq!(discovery.projects[0].store, "sqlite");
+        assert_eq!(discovery.scan_errors.len(), 0);
+    }
+
+    #[test]
+    fn parses_discovery_without_store_as_unknown_not_empty() {
+        let raw = r#"{"projects": [{"root": "/srv/owner/workspace/X"}]}"#;
+        let discovery = parse_discovery(raw).expect("valid payload");
+        assert_eq!(discovery.projects[0].store, "unknown");
+    }
+
+    #[test]
+    fn keeps_scan_errors_verbatim() {
+        let raw = r#"{"projects": [], "scan_errors": {"/srv/owner/bad": "permission denied"}}"#;
+        let discovery = parse_discovery(raw).expect("valid payload");
+        assert_eq!(
+            discovery.scan_errors,
+            vec![("/srv/owner/bad".to_owned(), "permission denied".to_owned())]
+        );
+    }
+
+    #[test]
+    fn rejects_non_json_payload() {
+        assert!(matches!(
+            parse_discovery("Traceback (most recent call last)"),
+            Err(OwnerError::MalformedJson(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_project_with_empty_root() {
+        let raw = r#"{"projects": [{"root": "  ", "store": "sqlite"}]}"#;
+        assert!(matches!(parse_discovery(raw), Err(OwnerError::Shape(_))));
+    }
+
+    #[test]
+    fn parses_cells_and_counts_records() {
+        let cells = parse_cells(CELLS).expect("valid payload");
+        assert_eq!(cells.len(), 1);
+        assert_eq!(cells[0].record_count, 2);
+        assert_eq!(
+            cells[0].question.as_deref(),
+            Some("找出与 PPGR 结合亲和力最高的肽段")
+        );
+        assert_eq!(cells[0].expected_delivery, None);
+        assert!(!cells[0].has_handoff);
+        assert!(cells[0].is_addressable());
+    }
+
+    #[test]
+    fn cell_without_question_is_not_addressable() {
+        let raw = r#"[{"schema_version": 1, "cell_id": "c1", "project_id": "p1", "name": "空壳"}]"#;
+        let cells = parse_cells(raw).expect("valid payload");
+        assert!(!cells[0].is_addressable());
+        assert_eq!(cells[0].record_count, 0);
+    }
+
+    #[test]
+    fn unknown_cell_schema_is_an_error_not_a_guess() {
+        let raw = r#"[{"schema_version": 99, "cell_id": "c1", "project_id": "p1", "name": "n"}]"#;
+        assert_eq!(
+            parse_cells(raw),
+            Err(OwnerError::UnsupportedSchema {
+                found: 99,
+                supported: SUPPORTED_CELL_SCHEMA
+            })
+        );
+    }
+
+    #[test]
+    fn wire_shape_is_camel_case_for_the_renderer() {
+        let cell = CellSummary {
+            cell_id: "c1".to_owned(),
+            project_id: "p1".to_owned(),
+            name: "名字".to_owned(),
+            question: Some("问题".to_owned()),
+            purpose: None,
+            scope: None,
+            expected_delivery: None,
+            record_count: 2,
+            has_handoff: false,
+        };
+        let wire = serde_json::to_string(&cell).expect("serialize");
+        assert!(wire.contains("\"recordCount\":2"), "{wire}");
+        assert!(wire.contains("\"cellId\":\"c1\""), "{wire}");
+        assert!(!wire.contains("record_count"), "{wire}");
+
+        let discovery = Discovery {
+            projects: vec![ProjectRef {
+                root: "/srv/owner/workspace/PPGR".to_owned(),
+                store: "sqlite".to_owned(),
+            }],
+            scan_errors: vec![("/srv/x".to_owned(), "denied".to_owned())],
+        };
+        let wire = serde_json::to_string(&discovery).expect("serialize");
+        assert!(wire.contains("\"scanErrors\":[["), "{wire}");
+    }
+
+    #[test]
+    fn rejects_unsafe_roots_before_they_reach_the_command_line() {
+        assert!(matches!(
+            validate_root("workspace/PPGR"),
+            Err(OwnerError::InvalidRoot(_))
+        ));
+        assert!(matches!(
+            validate_root("/srv/owner/../etc"),
+            Err(OwnerError::InvalidRoot(_))
+        ));
+        assert!(matches!(
+            validate_root("   "),
+            Err(OwnerError::InvalidRoot(_))
+        ));
+        assert!(matches!(
+            validate_root("/srv/own\u{7}er"),
+            Err(OwnerError::InvalidRoot(_))
+        ));
+        assert_eq!(validate_root(" /srv/owner ").unwrap(), "/srv/owner");
+    }
+
+    #[test]
+    fn builds_read_only_owner_argv() {
+        assert_eq!(
+            discover_argv("/srv/owner/workspace").unwrap(),
+            vec!["--root", "/srv/owner/workspace", "discover"]
+        );
+        assert_eq!(
+            cells_argv("/srv/owner/workspace").unwrap(),
+            vec!["--root", "/srv/owner/workspace", "cell", "list"]
+        );
+    }
+
+    #[test]
+    fn ignores_extra_owner_fields() {
+        let raw = r#"[{"schema_version": 1, "cell_id": "c1", "project_id": "p1", "name": "n", "future_field": {"x": 1}}]"#;
+        assert!(parse_cells(raw).is_ok());
+    }
+}

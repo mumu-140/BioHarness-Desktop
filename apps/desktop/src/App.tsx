@@ -1,9 +1,24 @@
 import { useCallback, useState, type ReactElement } from "react";
 
-import { CAPABILITY_AREAS, checkProfile, toBridgeJson } from "@bioharness/owner-contracts";
+import {
+  CAPABILITY_AREAS,
+  checkProfile,
+  parseCellViews,
+  parseDiscoveryView,
+  toBridgeJson,
+  type CellView,
+  type DiscoveryView,
+} from "@bioharness/owner-contracts";
 import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
-import { isTauriRuntime, layerBadge, toBridgeError, validateProfile } from "./ipc.js";
+import {
+  discoverProjects,
+  isTauriRuntime,
+  layerBadge,
+  listCells,
+  toBridgeError,
+  validateProfile,
+} from "./ipc.js";
 
 type AreaId = (typeof CAPABILITY_AREAS)[number]["id"];
 
@@ -32,6 +47,7 @@ export function App(): ReactElement {
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [notice, setNotice] = useState<string | null>(null);
   const [badge, setBadge] = useState<string | null>(null);
+  const [root, setRoot] = useState("");
 
   const tauri = isTauriRuntime();
 
@@ -61,7 +77,7 @@ export function App(): ReactElement {
       <nav className="w-52 shrink-0 border-r border-slate-200 bg-white px-3 py-5">
         <div className="mb-6 px-2">
           <p className="text-base font-semibold text-slate-900">BioHarness</p>
-          <p className="text-xs text-slate-500">桌面科研工作台 · D0</p>
+          <p className="text-xs text-slate-500">桌面科研工作台 · D1</p>
         </div>
         <ul className="space-y-1">
           {CAPABILITY_AREAS.map((item) => (
@@ -96,12 +112,21 @@ export function App(): ReactElement {
 
         {badge === null ? (
           <p className="mb-5 rounded-lg border border-dashed border-slate-300 px-4 py-3 text-xs text-slate-500">
-            尚无链路记录：D0 只验证壳与桥，未连接任何宿主。
+            尚无链路记录：工作台只读取 owner，不写入、不执行任务。
           </p>
         ) : (
           <div className="mb-5">
             <StatusBanner reading={DEFAULT_READING} detail={`桥接返回：${badge}`} />
           </div>
+        )}
+
+        {area === "console" && (
+          <ConsoleArea
+            rawProfile={toBridgeJson(form)}
+            transport={form.transport}
+            root={root}
+            onRootChange={setRoot}
+          />
         )}
 
         {area === "host" && (
@@ -199,13 +224,163 @@ export function App(): ReactElement {
           </Panel>
         )}
 
-        {area !== "host" && area !== "settings" && (
+        {area !== "console" && area !== "host" && area !== "settings" && (
           <Panel title="尚未接入" state="pending">
-            D0 只搭壳。这一块等 Track A 的下一步接入 owner 契约后再打开。
+            这一块等 Track A 的下一步：先只读 owner 契约，再接 Receptor 轮次。
           </Panel>
         )}
       </main>
     </div>
+  );
+}
+
+interface ConsoleProps {
+  readonly rawProfile: string;
+  readonly transport: "local" | "ssh";
+  readonly root: string;
+  readonly onRootChange: (value: string) => void;
+}
+
+type Phase = "idle" | "discovering" | "cells" | "failed";
+
+function ConsoleArea({ rawProfile, transport, root, onRootChange }: ConsoleProps): ReactElement {
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [discovery, setDiscovery] = useState<DiscoveryView | null>(null);
+  const [cells, setCells] = useState<readonly CellView[] | null>(null);
+  const [activeRoot, setActiveRoot] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadProjects = useCallback(async () => {
+    setPhase("discovering");
+    setError(null);
+    setCells(null);
+    setActiveRoot(null);
+    try {
+      const view = parseDiscoveryView(await discoverProjects(rawProfile, root));
+      setDiscovery(view);
+      setPhase("idle");
+      if (view.projects.length === 0) {
+        setError("owner 没有发现任何 Project：检查 --root 是否指向工作区");
+      }
+    } catch (caught) {
+      setDiscovery(null);
+      setPhase("failed");
+      setError(toBridgeError(caught).message);
+    }
+  }, [rawProfile, root]);
+
+  const loadCells = useCallback(
+    async (projectRoot: string) => {
+      setPhase("cells");
+      setError(null);
+      setCells(null);
+      setActiveRoot(projectRoot);
+      try {
+        const views = parseCellViews(await listCells(rawProfile, projectRoot));
+        setCells(views);
+        setPhase("idle");
+      } catch (caught) {
+        setPhase("failed");
+        setError(toBridgeError(caught).message);
+      }
+    },
+    [rawProfile],
+  );
+
+  if (transport !== "ssh") {
+    return (
+      <Panel title="工作台 · 只读读取 owner" state="pending">
+        <p className="text-xs text-slate-600">
+          当前配置是本机通道。读取 owner 需要先在「宿主与通道」里切成 SSH 并填好主机、用户与私钥路径
+          ——本机形态要等 Track C 把宿主原生跨平台化之后才可用。
+        </p>
+      </Panel>
+    );
+  }
+
+  return (
+    <Panel title="工作台 · 只读读取 owner" state="ready">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-xs text-slate-500">
+          owner 工作区根目录（绝对路径）
+          <input
+            className="mt-1 w-96 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            placeholder="/srv/owner/workspace"
+            value={root}
+            onChange={(event) => onRootChange(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => void loadProjects()}
+          disabled={phase === "discovering"}
+          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+        >
+          {phase === "discovering" ? "读取中…" : "读取项目"}
+        </button>
+      </div>
+
+      {error !== null && (
+        <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {error}
+        </p>
+      )}
+
+      {discovery !== null && (
+        <div className="mt-5">
+          <p className="text-xs font-medium text-slate-500">
+            发现 {discovery.projects.length} 个 Project
+            {discovery.scanErrors.length > 0
+              ? `，另有 ${discovery.scanErrors.length} 处扫描告警`
+              : ""}
+          </p>
+          <ul className="mt-2 divide-y divide-slate-100">
+            {discovery.projects.map((project) => (
+              <li key={project.root} className="flex items-center justify-between py-2">
+                <div>
+                  <p className="text-sm text-slate-800">{project.root}</p>
+                  <p className="text-[11px] text-slate-400">store={project.store}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadCells(project.root)}
+                  className="rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700"
+                >
+                  {activeRoot === project.root && phase === "cells" ? "读取中…" : "读取 Cell"}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {discovery.scanErrors.map(([where, reason]) => (
+            <p key={where} className="mt-1 text-[11px] text-amber-700">
+              扫描告警 {where}：{reason}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {cells !== null && (
+        <div className="mt-5">
+          <p className="text-xs font-medium text-slate-500">
+            {activeRoot} 下 {cells.length} 个 Cell
+            {cells.length === 0 ? "（空的 Project，需要甲方先建入口分支）" : ""}
+          </p>
+          <ul className="mt-2 space-y-1">
+            {cells.map((cell) => (
+              <li key={cell.cellId} className="rounded-md border border-slate-200 px-3 py-2">
+                <div className="flex items-baseline justify-between">
+                  <p className="text-sm text-slate-800">{cell.name}</p>
+                  <span className="text-[11px] text-slate-400">记录 {cell.recordCount} 条</span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {cell.question ?? "尚未填写科学问题"}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Panel>
   );
 }
 

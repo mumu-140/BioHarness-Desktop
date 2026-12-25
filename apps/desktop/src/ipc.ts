@@ -43,3 +43,19 @@ export async function layerBadge(
   }
   return invoke<string>("layer_badge", { transport, execution, scientific });
 }
+
+/** Read Project roots from the owner over the profile's SSH channel (read-only). */
+export async function discoverProjects(rawProfile: string, root: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取 owner 需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("discover_projects", { rawProfile, root });
+}
+
+/** Read the Cell list of one Project over the profile's SSH channel (read-only). */
+export async function listCells(rawProfile: string, root: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取 owner 需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("list_cells", { rawProfile, root });
+}

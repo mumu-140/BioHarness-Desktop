@@ -114,3 +114,6 @@ export const CAPABILITY_AREAS = [
 ] as const;
 
 export type CapabilityAreaId = (typeof CAPABILITY_AREAS)[number]["id"];
+
+export { parseCellViews, parseDiscoveryView } from "./ownerView.js";
+export type { CellView, DiscoveryView, ProjectRef } from "./ownerView.js";
