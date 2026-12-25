@@ -644,6 +644,27 @@ mod tests {
     use super::*;
 
     const DEVICE: &str = "dev_0123456789abcdef0123456789abcdef";
+
+    /// The local Cell workdir has to be absolute *on this machine*, so the fixture follows the
+    /// platform: a POSIX-looking `/home/user/...` is a relative path on Windows and is refused
+    /// there before any of the assertions below can run.
+    fn local_root() -> String {
+        if cfg!(windows) {
+            r"C:\Users\user\Cells\c1".to_owned()
+        } else {
+            "/home/user/Cells/c1".to_owned()
+        }
+    }
+    /// Same reason as `local_root`: the profile validates that the identity file and the
+    /// known-hosts store are absolute *on this machine* (`SshPathRelative` otherwise), and a
+    /// `/home/user/...` string is relative on Windows.
+    fn home_file(name: &str) -> String {
+        if cfg!(windows) {
+            format!(r"C:\Users\user\{name}")
+        } else {
+            format!("/home/user/{name}")
+        }
+    }
     const BINDING_ID: &str = "3f9c1d8e-6a4b-4c2f-9d1e-7b5a2c8e4f10";
 
     fn binding() -> RemoteExecutionBinding {
@@ -652,7 +673,7 @@ mod tests {
             binding_id: BINDING_ID.to_owned(),
             project_id: "7d1f6b2a-1111-4222-8333-444455556666".to_owned(),
             cell_id: "9a8b7c6d-2222-4333-8444-555566667777".to_owned(),
-            local_cell_workdir: "/home/user/Cells/c1".to_owned(),
+            local_cell_workdir: local_root(),
             remote_device_id: DEVICE.to_owned(),
             remote_execution_root: "/srv/bioharness/runs/c1".to_owned(),
             local_evidence_subdir: "evidence/remote".to_owned(),
@@ -674,7 +695,12 @@ mod tests {
     fn the_ssh_profile_copies_the_binding_grant_verbatim() {
         let profile: serde_json::Value = serde_json::from_str(
             &binding()
-                .direct_profile("user@192.0.2.9", 2222, "/home/user/.ssh/id", "/home/user/kh")
+                .direct_profile(
+                    "user@192.0.2.9",
+                    2222,
+                    &home_file(".ssh/id"),
+                    &home_file("kh"),
+                )
                 .expect("profile"),
         )
         .expect("json");
@@ -683,7 +709,7 @@ mod tests {
         assert_eq!(profile["ssh_port"], 2222);
         assert_eq!(profile["grants"][0]["execution_root"], "/srv/bioharness/runs/c1");
         assert_eq!(profile["grants"][0]["device_id"], DEVICE);
-        assert_eq!(profile["grants"][0]["project_root"], "/home/user/Cells/c1");
+        assert_eq!(profile["grants"][0]["project_root"], local_root());
     }
 
     #[test]
@@ -787,7 +813,7 @@ mod tests {
         assert!(matches!(relative.validate(), Err(BindingError::LocalWorkdirRelative { .. })));
 
         let mut escaping = binding();
-        escaping.local_cell_workdir = "/home/user/Cells/../../etc".to_owned();
+        escaping.local_cell_workdir = format!("{}/../../etc", local_root());
         assert!(matches!(escaping.validate(), Err(BindingError::LocalWorkdirEscapes { .. })));
     }
 
@@ -879,7 +905,10 @@ mod tests {
     fn evidence_lands_inside_the_cell_and_never_outside_it() {
         let binding = binding();
         let path = binding.evidence_path("counts.tsv").expect("plain name");
-        assert_eq!(path, PathBuf::from("/home/user/Cells/c1/evidence/remote/counts.tsv"));
+        assert_eq!(
+            path,
+            PathBuf::from(local_root()).join("evidence").join("remote").join("counts.tsv")
+        );
         for bad in ["/etc/passwd", "../counts.tsv", "a/b", "C:\\x"] {
             assert!(binding.evidence_path(bad).is_err(), "{bad} should be refused");
         }

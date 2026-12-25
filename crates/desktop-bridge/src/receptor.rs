@@ -362,17 +362,20 @@ mod tests {
 
     #[test]
     fn runs_argv_carries_the_scope_the_caller_actually_opened() {
+        // `project_root` is the local workspace, so it has to be absolute on *this* machine:
+        // `/srv/project` is relative on Windows and `validate_scope` refuses it there.
+        let project_root = std::env::temp_dir().to_string_lossy().into_owned();
         let argv = runs_argv(
             "http://127.0.0.1:8197",
             "/srv/owner/token",
-            Some("/srv/project"),
+            Some(&project_root),
             Some("cell-a"),
             20,
         )
         .expect("argv");
         assert_eq!(
             &argv[argv.len() - 5..],
-            ["--project-root", "/srv/project", "--cell", "cell-a", "runs"]
+            ["--project-root", project_root.as_str(), "--cell", "cell-a", "runs"]
         );
         assert!(argv.contains(&"--limit".to_owned()));
 

@@ -558,8 +558,12 @@ mod tests {
         let text = std::fs::read_to_string(&done.path).unwrap();
         assert!(text.contains("[advisor]"));
         assert!(text.contains("bioharness_modules.scientific_review:build_advisor"));
-        assert!(text.contains(&format!("routes_file = \"{}\"", routes.display())));
-        assert!(text.contains(&format!("workspace = \"{}\"", workspace.display())));
+        // TOML escapes the separator, so the expected line is the escaped path: on Windows
+        // `C:\…` is written `C:\\…` and a raw `display()` comparison would never match.
+        let escaped_routes = routes.display().to_string().replace('\\', "\\\\");
+        assert!(text.contains(&format!("routes_file = \"{escaped_routes}\"")));
+        let escaped_workspace = workspace.display().to_string().replace('\\', "\\\\");
+        assert!(text.contains(&format!("workspace = \"{escaped_workspace}\"")));
         // The reviewer refuses a trace dir that does not exist, so it must be created here.
         assert!(workspace.join(".bioharness").join("review").is_dir());
         std::fs::remove_dir_all(workspace.parent().unwrap()).ok();

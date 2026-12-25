@@ -35,6 +35,24 @@ pub fn has_parent_segment(path: &str) -> bool {
     path.split(['/', '\\']).any(|segment| segment == "..")
 }
 
+/// Drop a Windows verbatim prefix, keeping the path itself.
+///
+/// `resource_dir()` on Windows hands back `\\?\C:\…`, and a verbatim path may not contain a
+/// forward slash: joining one on (`…\bh-engine` + `/bh-project`) is `os error 123`, which is
+/// how the installed app failed to start *any* owner command on Windows. Escaping the prefix
+/// here keeps every downstream join and every error message using the ordinary `C:\…` form,
+/// and is a no-op on POSIX and on already-plain Windows paths.
+#[must_use]
+pub fn simplify_verbatim(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    if let Some(rest) = path.strip_prefix(r"\\?\") {
+        return rest.to_owned();
+    }
+    path.to_owned()
+}
+
 fn is_drive_absolute(path: &str) -> bool {
     let mut chars = path.chars();
     match (chars.next(), chars.next(), chars.next()) {
@@ -55,7 +73,7 @@ fn is_share_absolute(rest: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_parent_segment, is_absolute};
+    use super::{has_parent_segment, is_absolute, simplify_verbatim};
 
     #[test]
     fn accepts_posix_roots() {
@@ -96,5 +114,17 @@ mod tests {
         assert!(has_parent_segment(r"\\server\share\..\other"));
         assert!(!has_parent_segment("/srv/owner/..hidden"));
         assert!(!has_parent_segment(r"C:\build\bhws4"));
+    }
+
+    #[test]
+    fn strips_the_windows_verbatim_prefix_and_leaves_everything_else_alone() {
+        assert_eq!(simplify_verbatim(r"\\?\C:\build\bhinst5\engine"), r"C:\build\bhinst5\engine");
+        assert_eq!(
+            simplify_verbatim(r"\\?\UNC\server\share\engine"),
+            r"\\server\share\engine"
+        );
+        assert_eq!(simplify_verbatim(r"C:\build\bhinst5\engine"), r"C:\build\bhinst5\engine");
+        assert_eq!(simplify_verbatim("/opt/bioharness/engine"), "/opt/bioharness/engine");
+        assert_eq!(simplify_verbatim(r"\\server\share\engine"), r"\\server\share\engine");
     }
 }

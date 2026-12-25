@@ -186,16 +186,21 @@ pub fn build_ssh_argv(
 /// exist. Prefer the bare name, fall back to the platform suffix, and otherwise return the
 /// plain join so the spawn error still names the path the user gave us.
 fn local_executable(dir: &str, program: &str) -> String {
-    let trimmed = dir.trim_end_matches('/');
-    let bare = format!("{trimmed}/{program}");
-    if std::path::Path::new(&bare).is_file() {
-        return bare;
+    // `Path::join` picks the separator this platform actually accepts, and the verbatim prefix
+    // is dropped first: on Windows `\\?\C:\…\bh-engine` + `/bh-project` is `os error 123`, not
+    // a missing file, and that is what made every installed Windows build refuse to start an
+    // owner command at all.
+    let simplified = crate::path_rules::simplify_verbatim(dir);
+    let directory = std::path::Path::new(&simplified);
+    let bare = directory.join(program);
+    if bare.is_file() {
+        return bare.to_string_lossy().into_owned();
     }
-    let suffixed = format!("{bare}.exe");
-    if std::path::Path::new(&suffixed).is_file() {
-        return suffixed;
+    let suffixed = std::path::PathBuf::from(format!("{}.exe", bare.to_string_lossy()));
+    if suffixed.is_file() {
+        return suffixed.to_string_lossy().into_owned();
     }
-    bare
+    bare.to_string_lossy().into_owned()
 }
 
 /// Build the argv for a local spawn, resolving the program against the profile's bin directory.
@@ -435,9 +440,12 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("temp dir");
         let dir_str = dir.to_string_lossy().to_string();
 
-        // Nothing on disk: the plain join is returned so the error message stays truthful.
+        // Nothing on disk: the joined path is returned so the error message stays truthful.
+        // Compared as a path, because the separator is the platform's, not a hard-coded `/`.
         let missing = local_executable(&dir_str, "bh-project");
-        assert!(missing.ends_with("/bh-project"));
+        let missing_path = std::path::Path::new(&missing);
+        assert_eq!(missing_path.file_name().and_then(|n| n.to_str()), Some("bh-project"));
+        assert_eq!(missing_path.parent(), Some(dir.as_path()));
 
         // A Windows-shaped payload: only the .exe exists, and that is what must be spawned.
         let exe = dir.join("bh-mod.exe");
@@ -448,7 +456,34 @@ mod tests {
         // A POSIX-shaped payload keeps the bare name even though .exe also exists.
         std::fs::write(dir.join("bh-mod"), b"").expect("write bare");
         let resolved = local_executable(&dir_str, "bh-mod");
-        assert!(resolved.ends_with("/bh-mod"), "got {resolved}");
+        assert_eq!(
+            std::path::Path::new(&resolved).file_name().and_then(|n| n.to_str()),
+            Some("bh-mod"),
+            "got {resolved}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_executable_survives_a_windows_verbatim_engine_dir() {
+        // The installed Windows app reports `resource_dir()` as `\\?\C:\…`; the join must
+        // not produce `…\bh-engine/bh-project` (os error 123 on Windows).
+        let dir = std::env::temp_dir().join(format!("bh-argv-verbatim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::write(dir.join("bh-project.exe"), b"").expect("write exe");
+        let plain = dir.to_string_lossy().to_string();
+        let verbatim = if cfg!(windows) {
+            format!("\\\\?\\{plain}")
+        } else {
+            plain.clone()
+        };
+
+        let resolved = local_executable(&verbatim, "bh-project");
+        assert!(!resolved.contains(r"\\?\"), "prefix must be dropped: {resolved}");
+        assert!(resolved.ends_with("bh-project.exe"), "got {resolved}");
+        if cfg!(windows) {
+            assert!(!resolved.contains('/'), "no forward slash on Windows: {resolved}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
