@@ -333,6 +333,17 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 
 ---
 
+## Scientific review wired into the shipped product (2026-12-25, `7c0dbe8`)
+
+Before this commit no local run could ever be reviewed: the packaged payload had no reviewer module and nothing wrote `[advisor]`, so Core built `advisor=None`, every stage recorded `UNREVIEWED` and the third layer state (已交付) was unreachable in the installer. Three gaps, all now closed:
+
+- [x] **Payload**: `scripts/build-engine.sh` stages `packages/bioharness-module-scientific-review` and puts its `src` on `ENGINE_PATH`; the staging smoke import covers the reviewer, and `scripts/engine/bh-engine.spec` lists its modules as hidden imports (Core loads it by name from config, so PyInstaller cannot see the import). Rebuild: `BH_ENGINE_SRC=… BH_ENGINE_MODULES=… bash scripts/build-engine.sh` → 129 MB payload, EXIT=0.
+- [x] **Config**: `desktop_bridge::ensure_advisor` writes `<workspace>/.bioharness/config.toml` with `[advisor] factory = "bioharness_modules.scientific_review:build_advisor"` and `[advisor.options]` = the existing `default` route, that route file, an owner-private `review/` trace dir and the workspace; `local_receptor_start` calls it before spawning and reports `advisor: {config, state}` in its payload. An owner-written `[advisor]` table is never replaced (`created` / `appended` / `kept`), and a write failure only logs — the service must still start.
+- [x] **Live proof from the frozen payload** (not the dev tree): `bh-engine/bioharness-host doctor --ask-advisor` against the real route returned `state: REVIEWED`, `advisor: model-api.scientific-review.core-advice@12`, `verdict: SUPPORTED` with a summary and one stated concern. Also confirmed `advisor: OK … loads` without a model call.
+- [x] Gates: `cargo test --workspace` 128 + 3 (sandbox feature), `cargo clippy --workspace --all-targets -D warnings` clean, `sanitize-check` 138 files 0 violations, `floor-guard`, `check-boundaries`, `pnpm gate` EXIT=0.
+- [ ] Not yet done: one run *through the app* end to end (installed dmg → Receptor → DELIVERY shows `REVIEWED:<verdict>` and 执行状态 reaches 已交付). The advisor is proven from the payload; the UI path still needs the rebuilt dmg.
+- [ ] Per-call cost to watch: each stage consults the reviewer once, so `science_begin` and each `science_*` advance now wait on one model round trip. No timeout is written anywhere by design; the route's own limits apply.
+
 ## Release state as of 2026-12-25
 
 - macOS `BioHarness_0.1.0_arm64.dmg` rebuilt from `6ad983a` with the quoting fix: 115,455,364 bytes, sha256 `86703f931dc20d80150f28cefe0fb9d6b554e4d9a0e6c42c96b4e02b7982fd3e`. The packaged binary was grepped for `UserKnownHostsFile=` to prove the new argv code is inside, not just in the tree.
