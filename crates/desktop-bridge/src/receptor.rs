@@ -7,6 +7,8 @@
 
 use std::fmt;
 
+use crate::path_rules;
+
 /// The owner CLI that exposes the loopback Receptor client.
 pub const BH_RECEPTOR: &str = "bh-receptor";
 
@@ -83,10 +85,10 @@ pub fn validate_loopback_url(url: &str) -> Result<String, ReceptorError> {
 /// characters.
 pub fn validate_token_file(path: &str) -> Result<String, ReceptorError> {
     let trimmed = path.trim();
-    if !trimmed.starts_with('/') {
+    if !path_rules::is_absolute(trimmed) {
         return Err(ReceptorError::InvalidTokenFile("必须是绝对路径".to_owned()));
     }
-    if trimmed.split('/').any(|segment| segment == "..") {
+    if path_rules::has_parent_segment(trimmed) {
         return Err(ReceptorError::InvalidTokenFile("不得包含 ..".to_owned()));
     }
     if trimmed.chars().any(char::is_control) {

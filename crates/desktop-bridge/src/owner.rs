@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::path_rules;
+
 /// Owner payload problems, each carrying enough context for the UI to say what broke.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnerError {
@@ -140,14 +142,14 @@ pub fn validate_root(root: &str) -> Result<String, OwnerError> {
     if trimmed.is_empty() {
         return Err(OwnerError::InvalidRoot("不能为空".to_owned()));
     }
-    if !trimmed.starts_with('/') {
-        return Err(OwnerError::InvalidRoot("必须是绝对路径".to_owned()));
-    }
-    if trimmed.split('/').any(|segment| segment == "..") {
-        return Err(OwnerError::InvalidRoot("不得包含 ..".to_owned()));
-    }
     if trimmed.chars().any(char::is_control) {
         return Err(OwnerError::InvalidRoot("不得包含控制字符".to_owned()));
+    }
+    if !path_rules::is_absolute(trimmed) {
+        return Err(OwnerError::InvalidRoot("必须是绝对路径".to_owned()));
+    }
+    if path_rules::has_parent_segment(trimmed) {
+        return Err(OwnerError::InvalidRoot("不得包含 ..".to_owned()));
     }
     Ok(trimmed.to_owned())
 }
@@ -630,6 +632,33 @@ mod tests {
             Err(OwnerError::InvalidRoot(_))
         ));
         assert_eq!(validate_root(" /srv/owner ").unwrap(), "/srv/owner");
+    }
+
+    #[test]
+    fn accepts_windows_roots_so_the_owner_surface_is_not_posix_only() {
+        // A Windows machine hands the same argv shape with a drive root; refusing it here
+        // made every owner call fail on Windows while Core and Modules already ran there.
+        assert_eq!(
+            validate_root(r"C:\build\bhws4").unwrap(),
+            r"C:\build\bhws4"
+        );
+        assert_eq!(validate_root("C:/build/bhws4").unwrap(), "C:/build/bhws4");
+        assert_eq!(
+            validate_root(r"\\server\share\owner").unwrap(),
+            r"\\server\share\owner"
+        );
+        assert_eq!(
+            validate_root(r"\\?\C:\build\bhws4").unwrap(),
+            r"\\?\C:\build\bhws4"
+        );
+        assert!(matches!(
+            validate_root(r"C:\build\..\secrets"),
+            Err(OwnerError::InvalidRoot(_))
+        ));
+        assert!(matches!(
+            validate_root("C:build"),
+            Err(OwnerError::InvalidRoot(_))
+        ));
     }
 
     #[test]

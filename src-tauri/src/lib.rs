@@ -16,7 +16,7 @@ use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
     continue_argv, ensure_advisor, events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
     parse_record_document, pick_port, plan_sidecar_with_direct, pump_stream, read_model_config,
-    record_read_argv, request_link_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
+    read_core_requests, record_read_argv, request_link_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
     Transport,
     ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
@@ -375,6 +375,30 @@ fn link_request(
         let detail = parse_cell_detail(stdout).map_err(|error| error.to_string())?;
         serde_json::to_string(&detail).map_err(|error| error.to_string())
     })
+}
+
+/// Message the panel shows when a remote profile cannot offer a request inventory.
+const CORE_REQUESTS_REMOTE: &str =
+    "远端工作区的请求存档没有只读命令面可读，这个 Cell 仍需手填 request id";
+
+/// `<state>/requests/*.json` — the requests one workspace custody already holds (read-only).
+///
+/// Core records every request on disk and exposes no listing call (its own rules only allow
+/// fixes and deletions), so the panel reads the custody instead of asking the Agent to retype
+/// an id. Nothing here writes: registration still goes through `request link`.
+///
+/// # Errors
+/// Profile rejection, an unusable root, or an SSH profile. A remote host keeps the custody on
+/// its own disk and offers no read-only command surface for a hidden state directory, so the
+/// answer there is the manual field, not a guessed list.
+#[tauri::command]
+fn core_requests(raw_profile: String, root: String) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport == Transport::Ssh {
+        return Err(CORE_REQUESTS_REMOTE.to_owned());
+    }
+    let requests = read_core_requests(&root).map_err(|error| error.to_string())?;
+    serde_json::to_string(&requests).map_err(|error| error.to_string())
 }
 
 /// `bioharness-host now --workspace <workspace> [request_id]` — what Core says to do next.
@@ -1006,6 +1030,7 @@ pub fn run() {
             cell_detail,
             read_record,
             link_request,
+            core_requests,
             core_now,
             read_run_events,
             stream_run_events,

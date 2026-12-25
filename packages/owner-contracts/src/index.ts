@@ -150,5 +150,8 @@ export type {
 } from "./coreNow.js";
 export { parseCoreNow } from "./coreNow.js";
 
+export { parseCoreRequests, unregisteredRequests } from "./coreRequests.js";
+export type { CoreRequestView } from "./coreRequests.js";
+
 export { parseLocalProbe } from "./localProbe.js";
 export type { LocalProbeView, LocalProgramProbe } from "./localProbe.js";

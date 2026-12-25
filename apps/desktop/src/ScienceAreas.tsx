@@ -8,14 +8,17 @@
 //! 3. Anything the upstream contracts do not publish is declared `UNAVAILABLE (Gap ID)`
 //!    instead of being approximated.
 
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import {
   parseCoreNow,
+  parseCoreRequests,
   parseRunStream,
+  unregisteredRequests,
   parseRunStreamEnd,
   summariseRunEnd,
   type CoreNowView,
+  type CoreRequestView,
   type RunEndSummary,
   type RunFrame,
   type RunStreamView,
@@ -32,6 +35,7 @@ import {
 import { NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
 import {
   coreNow,
+  coreRequests,
   linkRequest,
   localModelConfig,
   readRunEvents,
@@ -61,6 +65,55 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
   const [busy, setBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  // The requests Core already recorded for this workspace. Core keeps them on disk and
+  // publishes no listing call, so the shell reads the custody; `null` means "not read yet",
+  // never "none".
+  const [inventory, setInventory] = useState<readonly CoreRequestView[] | null>(null);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  // Pick the starting id once per Cell so that clearing the manual field stays cleared.
+  const autopicked = useRef(false);
+
+  const requestIds = detail?.requestIds ?? [];
+  // Requests the custody holds that this Cell does not own yet: exactly the ones worth a
+  // registration button, because Core will accept them and the owner will then remember them.
+  const unregistered =
+    inventory === null ? [] : unregisteredRequests(inventory, requestIds);
+  // A hand-typed id the Cell does not own yet.
+  const handTyped =
+    requestId !== null && detail !== null && !requestIds.includes(requestId);
+
+  const loadInventory = useCallback(async () => {
+    if (selection === null) {
+      return;
+    }
+    setInventoryError(null);
+    try {
+      setInventory(parseCoreRequests(await coreRequests(rawProfile, selection.root)));
+    } catch (caught) {
+      setInventory(null);
+      setInventoryError(toBridgeError(caught).message);
+    }
+  }, [rawProfile, selection]);
+
+  useEffect(() => {
+    autopicked.current = false;
+    void loadInventory();
+  }, [loadInventory]);
+
+  // Choose which explicit id the panel starts on — the Cell's own first, otherwise the newest
+  // one the custody holds. Core is never asked without an id (G18); this only decides which
+  // explicit id the button would send.
+  useEffect(() => {
+    if (autopicked.current || requestId !== null) {
+      return;
+    }
+    const first = requestIds[0] ?? inventory?.[0]?.requestId;
+    if (first !== undefined) {
+      autopicked.current = true;
+      setRequestId(first);
+    }
+  }, [inventory, requestId, requestIds]);
 
   const ask = useCallback(async () => {
     if (selection === null || requestId === null) {
@@ -78,37 +131,56 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
     }
   }, [rawProfile, selection, requestId]);
 
-  // Hand the owner the ID Core already returned. This is the write that turns a hand-typed
-  // request into the Cell's own request, which is how G18 stops firing for a real workspace.
-  const link = useCallback(async () => {
-    if (selection === null || requestId === null) {
+  // Hand the owner an ID Core already returned. This is the write that turns a discovered or
+  // hand-typed request into the Cell's own request, which is how G18 stops firing.
+  const register = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (selection === null) {
+        return false;
+      }
+      setLinkBusy(true);
+      setLinkError(null);
+      try {
+        await linkRequest(rawProfile, selection.root, selection.cellId, id);
+        setRequestId(id);
+        reload();
+        await loadInventory();
+        return true;
+      } catch (caught) {
+        setLinkError(toBridgeError(caught).message);
+        return false;
+      } finally {
+        setLinkBusy(false);
+      }
+    },
+    [loadInventory, rawProfile, reload, selection],
+  );
+
+  const registerAll = useCallback(async () => {
+    if (unregistered.length === 0) {
       return;
     }
-    setLinkBusy(true);
-    setLinkError(null);
+    setBatchBusy(true);
     try {
-      await linkRequest(rawProfile, selection.root, selection.cellId, requestId);
-      reload();
-    } catch (caught) {
-      setLinkError(toBridgeError(caught).message);
+      for (const candidate of unregistered) {
+        // Stop at the owner's first refusal: its own words explain why the rest would fail.
+        if (!(await register(candidate.requestId))) {
+          break;
+        }
+      }
     } finally {
-      setLinkBusy(false);
+      setBatchBusy(false);
     }
-  }, [rawProfile, reload, selection, requestId]);
+  }, [register, unregistered]);
 
   if (selection === null) {
     return <NoSelection />;
   }
 
-  const requestIds = detail?.requestIds ?? [];
   const gaps: string[] = ["G20"];
   if (requestIds.length === 0) {
     gaps.unshift("G18");
   }
-  // A hand-typed id the Cell does not own yet: offer the registration instead of leaving the
-  // user with a read that will always need retyping.
-  const unregistered =
-    requestId !== null && detail !== null && !requestIds.includes(requestId);
 
   return (
     <div className="space-y-4">
@@ -137,8 +209,75 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
             className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
           >
             这个 Cell 还没有 request：按 G18，不传 `request_id` 问 `now` 会让 Core 隐式选取最新
-            Request，所以这里不调用。等 Cell 有了 Core Request 之后再读。
+            Request，所以这里不调用。
+            {unregistered.length > 0
+              ? "Core 存档里已有请求，登记到该 Cell 之后就能按显式 id 继续。"
+              : "等 Cell 有了 Core Request 之后再读。"}
           </p>
+        )}
+
+        {detail !== null && (
+          <div
+            data-testid="workflow-inventory"
+            className="mb-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-500">
+                {inventory === null && inventoryError === null && "读取 Core 请求存档…"}
+                {inventory !== null &&
+                  (inventory.length === 0
+                    ? "Core 存档里还没有请求"
+                    : `Core 存档里 ${inventory.length} 个请求，${unregistered.length} 个还没登记到这个 Cell`)}
+              </p>
+              {unregistered.length > 1 && (
+                <button
+                  type="button"
+                  data-testid="workflow-link-all"
+                  onClick={() => void registerAll()}
+                  disabled={batchBusy || linkBusy}
+                  className="rounded-md border border-slate-300 px-2 py-0.5 text-[11px] text-slate-700 disabled:opacity-50"
+                >
+                  {batchBusy ? "全部登记中…" : `全部登记（${unregistered.length}）`}
+                </button>
+              )}
+            </div>
+            {inventoryError !== null && (
+              <p
+                data-testid="workflow-inventory-error"
+                className="mt-2 text-[11px] text-slate-500"
+              >
+                {inventoryError}（仍可手填 request id）
+              </p>
+            )}
+            {unregistered.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {unregistered.map((request) => (
+                  <li
+                    key={request.requestId}
+                    data-testid="workflow-inventory-row"
+                    className="flex flex-wrap items-center gap-2 text-[11px]"
+                  >
+                    <code className="font-mono text-slate-700">{request.requestId}</code>
+                    {request.status !== null && (
+                      <span className="text-slate-400">{request.status}</span>
+                    )}
+                    {request.question !== null && (
+                      <span className="text-slate-500">{request.question}</span>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="workflow-inventory-link"
+                      onClick={() => void register(request.requestId)}
+                      disabled={linkBusy || batchBusy}
+                      className="rounded border border-slate-300 px-2 py-0.5 text-slate-700 disabled:opacity-50"
+                    >
+                      登记
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -182,12 +321,12 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
           >
             {busy ? "读取中…" : "读取 Core now"}
           </button>
-          {unregistered && (
+          {handTyped && (
             <button
               type="button"
               data-testid="workflow-link-request"
-              onClick={() => void link()}
-              disabled={linkBusy}
+              onClick={() => void register(requestId ?? "")}
+              disabled={linkBusy || batchBusy}
               className="rounded-md border border-slate-300 px-3 py-1 text-[11px] text-slate-700 disabled:opacity-50"
             >
               {linkBusy ? "登记中…" : "登记到该 Cell"}
@@ -195,7 +334,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
           )}
         </div>
 
-        {unregistered && (
+        {handTyped && (
           <p className="mb-3 text-[11px] text-slate-400">
             这个 id 还不是该 Cell 的 request：Core 把 id 交给执行方，登记是 owner 侧的一次写操作
             （`request link`），登记后 Cell 自己就记得它。

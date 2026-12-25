@@ -4,6 +4,7 @@ import {
   bindingDelete,
   bindingSave,
   continueTurn,
+  coreRequests,
   isTauriRuntime,
   linkRequest,
   listRuns,
@@ -58,6 +59,14 @@ describe("会话恢复 IPC outside the desktop shell", () => {
     await expect(
       continueTurn("{}", "http://127.0.0.1:8197", "/srv/token", "conv-1", "再来一轮"),
     ).rejects.toBe("当前在浏览器里预览：续跑会话需要桌面壳");
+  });
+});
+
+describe("请求存档 IPC outside the desktop shell", () => {
+  it("refuses to invent an inventory of requests", async () => {
+    await expect(coreRequests("{}", "/srv/owner/workspace/PPGR")).rejects.toBe(
+      "当前在浏览器里预览：请求存档需要桌面壳",
+    );
   });
 });
 

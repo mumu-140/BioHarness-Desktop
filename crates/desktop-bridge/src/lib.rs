@@ -13,8 +13,10 @@
 pub mod argv;
 pub mod binding;
 pub mod core;
+pub mod core_requests;
 pub mod opid;
 pub mod owner;
+pub mod path_rules;
 pub mod profile;
 pub mod receptor;
 pub mod reconcile;
@@ -27,6 +29,9 @@ pub use argv::{build_local_argv, build_ssh_argv, SshCommandError, ALLOWED_REMOTE
 pub use binding::{
     authorize_remote_dispatch, BindingError, BindingSet, HostPlatform, RemoteExecutionBinding,
     SshHop, BINDING_SCHEMA_VERSION,
+};
+pub use core_requests::{
+    read_core_requests, state_root, CoreRequest, REQUESTS_DIR, STATE_DIR, STATE_ENV,
 };
 pub use core::{
     core_now_argv, parse_core_now, CoreNowOutcome, CoreNowSnapshot, CoreProblem, CoreRefusal,

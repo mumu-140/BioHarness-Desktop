@@ -357,7 +357,10 @@ With the reviewer wired in (`7c0dbe8`) Core judged every stage, but no surface r
 - [x] Workflow panel renders **第三层 · 科学评审**: plan and delivery verdicts verbatim (`REVIEWED:CONCERNS`), the `n/m 已评审` tally, any unreviewed steps, Core's disclosure line, and up to three concerns as claim-only (the reviewer's basis essay stays out of the panel).
 - [x] The stale “这个 Cell 还没有 request” banner now clears once a manual request id has been read (it used to stay after a successful read).
 - [x] Verified in the **installed bundle** (`/Applications/BioHarness.app`, rebuilt dmg `385a4f7f…`, 115,443,852 B) against a real delivered request: 计划 `REVIEWED:CONCERNS` · 步骤 1/1 已评审 · 交付 `REVIEWED:CONCERNS` + Core disclosure + 6 concerns.
-- [ ] Still open: the Cell's own `request_ids` stay empty when a request is created outside the project ledger (the panel then shows `UNAVAILABLE (G18)` and needs the manual id). Registering Core requests into the Cell is a separate, larger change.
+- [x] **G18 自动回填**：请求在项目账本之外创建时，Cell 的 `request_ids` 不再只能靠手抄。面板读出本工作区存档里的请求（`<state>/requests/*.json`，`<state>` = `BIOHARNESS_STATE` 或 `<root>/.bioharness`），列出「还没登记到这个 Cell」的那些，一点即走 `bh-project request link`；也能一次全部登记。id 取记录内的 `id` 字段而不是文件名（Core 会把超长/不安全 id 转义成 `~<prefix><sha256>` stem）。不新增 Core 命令的依据与代价写在 `docs/decisions/ADR-004-request-inventory-via-custody-read.md`：Core `AGENTS.md` 只允许修复与删除，`open_requests()` 又只返回 OPEN 且无 id 时直接 `IDLE/BEGIN`，所以读存档是唯一不越权的发现路径。
+- [x] 同一轮修掉一个漏网的平台断层：`owner.rs::validate_root` 原先只认 `starts_with('/')`，Windows 盘符根（`C:\…`）被判成「必须是绝对路径」，而 `core_now`/`discover`/`cell list`/`cell show`/`record read`/`request link` 全部过它校验 —— Windows 上 owner 侧调用在 Rust 层就失败。现抽 `path_rules`（`/`、`C:\`、`C:/`、UNC、`\\?\`）统一判定，`receptor.rs::validate_token_file` 一并收口。
+- [x] 真机证据：`read_core_requests` 在 `/Users/lili/bh-gui/ws2` 读到未登记的 `sci-20261225-df3301 (OPEN)`、在 `ws` 读到已交付的 `sci-20261224-5352d1 (DELIVERED)`、在不存在的目录读到空表；新工作区 `ws3` 造请求 → `request link` → `cell show` 的 `request_ids` 出现该 id，重复 `link` 仍是 no-op。
+- [ ] Still open: 远端（SSH）工作区的请求发现 —— 隐藏的 `.bioharness/` 没有只读命令面（`file list` 跳过点目录，Core 又只允许修复删除），面板对远端 profile 给明确拒绝文案并保留手填输入框。
 
 ## The app is an observation surface, not a request driver
 

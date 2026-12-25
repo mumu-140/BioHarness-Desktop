@@ -162,6 +162,20 @@ export async function linkRequest(
   return invoke<string>("link_request", { rawProfile, root, cellId, requestId });
 }
 
+/**
+ * List the requests the workspace custody already holds (`<state>/requests/*.json`).
+ *
+ * Read-only, and the only reason it exists: Core records each request on disk but publishes
+ * no listing call, so without this the panel can only accept a hand-typed id. A remote
+ * profile answers with a refusal message instead of a guessed list.
+ */
+export async function coreRequests(rawProfile: string, root: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：请求存档需要桌面壳";
+  }
+  return invoke<string>("core_requests", { rawProfile, root });
+}
+
 /** One T3 with the digest the owner registered (`record-read`); the owner re-hashes it. */
 export async function readRecord(
   rawProfile: string,
