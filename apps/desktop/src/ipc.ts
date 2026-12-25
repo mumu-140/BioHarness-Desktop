@@ -143,9 +143,26 @@ export async function cellDetail(
 }
 
 /**
- * Read one T3 with the digest the owner registered (`record-read`). The owner re-hashes the
- * record itself, so a rejection here is the drift verdict, not a UI guess (FI-04).
+ * Register a Request ID into its Cell (`bh-project request link`).
+ *
+ * This is the only write the shell makes on the owner's ledger, and it only records an ID
+ * Core already returned: without it the Cell owns no Request, the workflow panel falls back
+ * to a hand-typed id, and the owner keeps refusing with G18. The owner rejects a Request that
+ * already belongs to another Cell — that refusal is surfaced verbatim, never retried here.
  */
+export async function linkRequest(
+  rawProfile: string,
+  root: string,
+  cellId: string,
+  requestId: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：登记请求需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("link_request", { rawProfile, root, cellId, requestId });
+}
+
+/** One T3 with the digest the owner registered (`record-read`); the owner re-hashes it. */
 export async function readRecord(
   rawProfile: string,
   root: string,

@@ -35,7 +35,7 @@ pub use core::{
 pub use opid::{operation_id, sha256_hex};
 pub use owner::{
     cell_show_argv, cells_argv, discover_argv, parse_cell_detail, parse_cells, parse_discovery,
-    parse_record_document, record_read_argv, validate_root, CellDetail, CellSummary, Discovery,
+    parse_record_document, record_read_argv, request_link_argv, validate_root, CellDetail, CellSummary, Discovery,
     OwnerError, ProjectRef, RecordDocument, RecordRef, BH_PROJECT,
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};

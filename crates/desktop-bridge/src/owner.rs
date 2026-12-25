@@ -283,6 +283,33 @@ pub fn record_read_argv(
     ])
 }
 
+/// argv for `bh-project --root <root> request link <cell_id> <request_id>`.
+///
+/// This is the one write the shell performs on the owner's ledger, and it only records an ID
+/// Core already returned: Projects never calls Core, so the ID is stored verbatim. Without it
+/// a Cell has no `request_ids`, the workflow panel cannot offer a request to read, and the user
+/// has to paste an id by hand every time (gap `G18`).
+///
+/// # Errors
+/// Propagates [`validate_root`] and [`validate_identifier`] for both ids.
+pub fn request_link_argv(
+    root: &str,
+    cell_id: &str,
+    request_id: &str,
+) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    let cell_id = validate_identifier(cell_id, "cell id")?;
+    let request_id = validate_identifier(request_id, "request id")?;
+    Ok(vec![
+        "--root".to_owned(),
+        root,
+        "request".to_owned(),
+        "link".to_owned(),
+        cell_id,
+        request_id,
+    ])
+}
+
 /// Parse `bh-project cell show` output.
 ///
 /// # Errors
@@ -627,7 +654,8 @@ mod tests {
 #[cfg(test)]
 mod detail_tests {
     use super::{
-        cell_show_argv, parse_cell_detail, record_read_argv, OwnerError, SUPPORTED_CELL_SCHEMA,
+        cell_show_argv, parse_cell_detail, record_read_argv, request_link_argv, OwnerError,
+        SUPPORTED_CELL_SCHEMA,
     };
 
     const CELL_SHOW: &str = r#"{
@@ -695,6 +723,42 @@ mod detail_tests {
             cell_show_argv("/srv/owner/workspace/PPGR", "cell 1; rm -rf /"),
             Err(OwnerError::InvalidIdentifier { .. })
         ));
+    }
+
+    #[test]
+    fn builds_request_link_argv_and_refuses_shell_shaped_ids() {
+        assert_eq!(
+            request_link_argv("/srv/owner/workspace/PPGR", "cell-1", "sci-20261224-5352d1")
+                .expect("argv"),
+            vec![
+                "--root",
+                "/srv/owner/workspace/PPGR",
+                "request",
+                "link",
+                "cell-1",
+                "sci-20261224-5352d1"
+            ]
+        );
+        assert!(matches!(
+            request_link_argv("/srv/owner/workspace/PPGR", "cell-1", "req 1; rm -rf /"),
+            Err(OwnerError::InvalidIdentifier { .. })
+        ));
+        assert!(matches!(
+            request_link_argv("/srv/owner/workspace/PPGR", "cell; whoami", "req-1"),
+            Err(OwnerError::InvalidIdentifier { .. })
+        ));
+    }
+
+    #[test]
+    fn a_link_reply_carries_the_registered_request_id() {
+        // `request link` emits the same Cell manifest as `cell show`; parsing it here is what
+        // lets the shell refresh the panel from the write's own reply instead of re-reading.
+        let raw = CELL_SHOW.replace("\"req-1\"", "\"req-1\", \"sci-20261224-5352d1\"");
+        let detail = parse_cell_detail(&raw).expect("parse");
+        assert_eq!(
+            detail.request_ids,
+            vec!["req-1".to_owned(), "sci-20261224-5352d1".to_owned()]
+        );
     }
 
     #[test]

@@ -16,7 +16,7 @@ use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
     continue_argv, ensure_advisor, events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
     parse_record_document, pick_port, plan_sidecar_with_direct, pump_stream, read_model_config,
-    record_read_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
+    record_read_argv, request_link_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
     Transport,
     ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
@@ -347,6 +347,33 @@ fn read_record(
     run_owner_read(&raw_profile, args, |stdout| {
         let document = parse_record_document(stdout).map_err(|error| error.to_string())?;
         serde_json::to_string(&document).map_err(|error| error.to_string())
+    })
+}
+
+/// `bh-project request link <cell_id> <request_id>` — register a Request into its Cell.
+///
+/// Core hands the Request ID to the consumer; Projects never calls Core, so the ID is stored
+/// verbatim. Without this write a Cell owns no Request, the workflow panel can only be driven
+/// by a hand-typed id, and the owner's own G18 refusal keeps firing. The reply is the Cell
+/// manifest itself, so the panel refreshes from this answer instead of re-reading.
+///
+/// # Errors
+/// Profile/argv rejection, transport failure, or a reply that is not a Cell manifest (for
+/// example the owner's `RequestOwned` refusal, which comes back verbatim).
+#[tauri::command]
+fn link_request(
+    raw_profile: String,
+    root: String,
+    cell_id: String,
+    request_id: String,
+) -> Result<String, String> {
+    let args = request_link_argv(&root, &cell_id, &request_id)
+        .map_err(|error| error.to_string())?;
+    // The transport is exactly the read path's (same profile, same argv shape); only the
+    // subcommand differs and the owner decides whether the write is legal.
+    run_owner_read(&raw_profile, args, |stdout| {
+        let detail = parse_cell_detail(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&detail).map_err(|error| error.to_string())
     })
 }
 
@@ -978,6 +1005,7 @@ pub fn run() {
             list_cells,
             cell_detail,
             read_record,
+            link_request,
             core_now,
             read_run_events,
             stream_run_events,

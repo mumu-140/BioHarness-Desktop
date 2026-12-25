@@ -5,6 +5,7 @@ import {
   bindingSave,
   continueTurn,
   isTauriRuntime,
+  linkRequest,
   listRuns,
   toBridgeError,
 } from "./ipc.js";
@@ -57,5 +58,13 @@ describe("会话恢复 IPC outside the desktop shell", () => {
     await expect(
       continueTurn("{}", "http://127.0.0.1:8197", "/srv/token", "conv-1", "再来一轮"),
     ).rejects.toBe("当前在浏览器里预览：续跑会话需要桌面壳");
+  });
+});
+
+describe("请求登记 IPC outside the desktop shell", () => {
+  it("refuses to claim a request was registered", async () => {
+    await expect(
+      linkRequest("{}", "/srv/owner/workspace/PPGR", "cell-a", "sci-20261224-5352d1"),
+    ).rejects.toBe("当前在浏览器里预览：登记请求需要桌面壳的 SSH 通道");
   });
 });

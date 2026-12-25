@@ -32,6 +32,7 @@ import {
 import { NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
 import {
   coreNow,
+  linkRequest,
   localModelConfig,
   readRunEvents,
   saveLocalModelConfig,
@@ -58,6 +59,8 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
   const [now, setNow] = useState<CoreNowView | null>(null);
   const [nowError, setNowError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const ask = useCallback(async () => {
     if (selection === null || requestId === null) {
@@ -75,6 +78,24 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
     }
   }, [rawProfile, selection, requestId]);
 
+  // Hand the owner the ID Core already returned. This is the write that turns a hand-typed
+  // request into the Cell's own request, which is how G18 stops firing for a real workspace.
+  const link = useCallback(async () => {
+    if (selection === null || requestId === null) {
+      return;
+    }
+    setLinkBusy(true);
+    setLinkError(null);
+    try {
+      await linkRequest(rawProfile, selection.root, selection.cellId, requestId);
+      reload();
+    } catch (caught) {
+      setLinkError(toBridgeError(caught).message);
+    } finally {
+      setLinkBusy(false);
+    }
+  }, [rawProfile, reload, selection, requestId]);
+
   if (selection === null) {
     return <NoSelection />;
   }
@@ -84,6 +105,10 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
   if (requestIds.length === 0) {
     gaps.unshift("G18");
   }
+  // A hand-typed id the Cell does not own yet: offer the registration instead of leaving the
+  // user with a read that will always need retyping.
+  const unregistered =
+    requestId !== null && detail !== null && !requestIds.includes(requestId);
 
   return (
     <div className="space-y-4">
@@ -157,7 +182,34 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
           >
             {busy ? "读取中…" : "读取 Core now"}
           </button>
+          {unregistered && (
+            <button
+              type="button"
+              data-testid="workflow-link-request"
+              onClick={() => void link()}
+              disabled={linkBusy}
+              className="rounded-md border border-slate-300 px-3 py-1 text-[11px] text-slate-700 disabled:opacity-50"
+            >
+              {linkBusy ? "登记中…" : "登记到该 Cell"}
+            </button>
+          )}
         </div>
+
+        {unregistered && (
+          <p className="mb-3 text-[11px] text-slate-400">
+            这个 id 还不是该 Cell 的 request：Core 把 id 交给执行方，登记是 owner 侧的一次写操作
+            （`request link`），登记后 Cell 自己就记得它。
+          </p>
+        )}
+
+        {linkError !== null && (
+          <p
+            data-testid="workflow-link-error"
+            className="mb-3 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+          >
+            {linkError}
+          </p>
+        )}
 
         {nowError !== null && (
           <p className="mb-3 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800">
