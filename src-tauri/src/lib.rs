@@ -11,9 +11,10 @@
 pub mod runner;
 
 use desktop_bridge::{
-    build_ssh_argv, cell_show_argv, cells_argv, discover_argv, events_argv, parse_cell_detail,
-    parse_cells, parse_discovery, parse_record_document, record_read_argv, ConnectionProfile,
-    Decoder, LayerStatus, ScientificStatus, Transport, BH_PROJECT, BH_RECEPTOR,
+    build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv, events_argv,
+    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_record_document,
+    pump_stream, record_read_argv, ConnectionProfile, CoreNowOutcome, Decoder, LayerStatus,
+    ScientificStatus, Transport, BH_HOST, BH_PROJECT, BH_RECEPTOR,
 };
 
 /// Validate a JSON profile and echo the normalised form.
@@ -144,6 +145,57 @@ fn read_record(
     })
 }
 
+/// `bioharness-host now --workspace <workspace> [request_id]` — what Core says to do next.
+///
+/// Core's refusal (`ok=false`) is a verdict, not a transport failure, so it is returned as a
+/// normal payload with `ok: false` and its own `code` / `knownRequestIds` intact.
+///
+/// # Errors
+/// Profile/argv rejection, transport failure, or a payload that is neither guidance nor a
+/// refusal.
+#[tauri::command]
+fn core_now(
+    raw_profile: String,
+    workspace: String,
+    request_id: Option<String>,
+) -> Result<String, String> {
+    let now_args =
+        core_now_argv(&workspace, request_id.as_deref()).map_err(|error| error.to_string())?;
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Ssh {
+        return Err("读取 Core 需要 SSH 通道；本机形态等 Track C".to_owned());
+    }
+    let argv = build_ssh_argv(&profile, BH_HOST, &now_args).map_err(|error| error.to_string())?;
+    // A refusal exits non-zero, so the run may come back as an error string carrying Core's
+    // own JSON on stdout; re-parse whatever we got before deciding it failed.
+    let payload = match runner::run_program(&argv) {
+        Ok(output) => output.stdout,
+        Err(message) => message,
+    };
+    match parse_core_now(&extract_json(&payload)) {
+        Ok(CoreNowOutcome::Guidance(snapshot)) => {
+            let mut value = serde_json::to_value(&snapshot).map_err(|error| error.to_string())?;
+            value["ok"] = serde_json::Value::Bool(true);
+            serde_json::to_string(&value).map_err(|error| error.to_string())
+        }
+        Ok(CoreNowOutcome::Refused(refusal)) => {
+            let mut value = serde_json::to_value(&refusal).map_err(|error| error.to_string())?;
+            value["ok"] = serde_json::Value::Bool(false);
+            serde_json::to_string(&value).map_err(|error| error.to_string())
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Pull the first JSON object out of a runner error string (`<cli> 执行失败：{...}`).
+fn extract_json(payload: &str) -> String {
+    let trimmed = payload.trim();
+    if let Some(start) = trimmed.find('{') {
+        return trimmed[start..].trim().to_owned();
+    }
+    trimmed.to_owned()
+}
+
 /// Read the Receptor event stream of one run, bounded by a deadline.
 ///
 /// Returns the decoded frames plus the honest verdict: a stream that stops without a
@@ -195,6 +247,101 @@ fn read_run_events(
     Ok(payload.to_string())
 }
 
+/// Stream one run's events, pushing every frame to the webview as it arrives.
+///
+/// Same honesty contract as `read_run_events`: a stream that stops before `run.ended` is
+/// resumable, never successful (FI-03), and `request_open: null` stays `UNKNOWN` upstream.
+///
+/// # Errors
+/// Returns the rejection message verbatim; a deadline is reported in the payload, not as an
+/// error, because a resumable partial stream is a fact the UI must show.
+#[tauri::command]
+async fn stream_run_events(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    run_id: String,
+    last_event_id: Option<u64>,
+    max_ms: u64,
+    on_frame: tauri::ipc::Channel<String>,
+) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Ssh {
+        return Err("推流事件需要 SSH 通道；本机形态等 Track C".to_owned());
+    }
+    let owner_args = events_argv(&url, &token_file, &run_id, last_event_id)
+        .map_err(|error| error.to_string())?;
+    let argv =
+        build_ssh_argv(&profile, BH_RECEPTOR, &owner_args).map_err(|error| error.to_string())?;
+
+    tauri::async_runtime::spawn_blocking(move || pump_live(&argv, max_ms, on_frame))
+        .await
+        .map_err(|error| format!("推流任务失败：{error}"))?
+}
+
+/// Read the child's stdout until it closes, forwarding frames and returning the verdict.
+fn pump_live(
+    argv: &[String],
+    max_ms: u64,
+    on_frame: tauri::ipc::Channel<String>,
+) -> Result<String, String> {
+    use std::io::BufReader;
+    use std::time::{Duration, Instant};
+
+    let mut child = runner::spawn_stream(argv)?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "推流进程没有 stdout，拒绝继续".to_owned())?;
+    let pump = std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        pump_stream(&mut reader, |frame| {
+            let payload = serde_json::json!({
+                "id": frame.id,
+                "event": frame.event,
+                "data": frame.data,
+            });
+            let _ = on_frame.send(payload.to_string());
+        })
+    });
+
+    let budget = Duration::from_millis(max_ms.clamp(1_000, 600_000));
+    let deadline = Instant::now() + budget;
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                return Err(format!("等待推流进程失败：{error}"));
+            }
+        }
+        if Instant::now() >= deadline {
+            timed_out = true;
+            let _ = child.kill();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.wait();
+
+    let pumped = match pump.join() {
+        Ok(Ok(pumped)) => pumped,
+        Ok(Err(error)) => return Err(error.to_string()),
+        Err(_) => return Err("推流线程异常结束".to_owned()),
+    };
+    let end = pumped.end;
+    let payload = serde_json::json!({
+        "frames": pumped.frames,
+        "cleanEnd": end.clean_end,
+        "lastEventId": end.last_event_id,
+        "verdict": end.label(),
+        "timedOut": timed_out,
+    });
+    Ok(payload.to_string())
+}
+
 /// Run the desktop shell.
 ///
 /// # Panics
@@ -209,7 +356,9 @@ pub fn run() {
             list_cells,
             cell_detail,
             read_record,
-            read_run_events
+            core_now,
+            read_run_events,
+            stream_run_events
         ])
         .run(tauri::generate_context!())
         .expect("failed to start the BioHarness desktop shell");

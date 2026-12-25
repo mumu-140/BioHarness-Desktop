@@ -14,6 +14,7 @@ import {
 import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
+import { CapabilitiesArea, TraceArea, WorkflowArea } from "./ScienceAreas.js";
 
 import {
   discoverProjects,
@@ -237,6 +238,31 @@ export function App(): ReactElement {
             rawProfile={toBridgeJson(form)}
             transport={form.transport}
             selection={selection}
+            onSelect={setSelection}
+          />
+        )}
+
+        {area === "workflow" && (
+          <WorkflowArea
+            rawProfile={toBridgeJson(form)}
+            transport={form.transport}
+            selection={selection}
+          />
+        )}
+
+        {area === "trace" && (
+          <TraceArea
+            rawProfile={toBridgeJson(form)}
+            transport={form.transport}
+            selection={selection}
+          />
+        )}
+
+        {area === "capabilities" && (
+          <CapabilitiesArea
+            rawProfile={toBridgeJson(form)}
+            transport={form.transport}
+            selection={selection}
           />
         )}
 
@@ -250,12 +276,7 @@ export function App(): ReactElement {
 
         {area === "dialogue" && <DialogueArea rawProfile={toBridgeJson(form)} transport={form.transport} />}
 
-        {area !== "console" &&
-          area !== "canvas" &&
-          area !== "evidence" &&
-          area !== "dialogue" &&
-          area !== "host" &&
-          area !== "settings" && (
+        {!WIRED_AREAS.has(area) && (
           <Panel title="尚未接入" state="pending">
             这一块等 Track A 的下一步：先只读 owner 契约，再接 Receptor 轮次。
           </Panel>
@@ -571,6 +592,19 @@ function DialogueArea({ rawProfile, transport }: DialogueProps): ReactElement {
     </Panel>
   );
 }
+
+/** Every area that has a real surface wired. Anything else must stay explicitly 待接入. */
+const WIRED_AREAS = new Set<AreaId>([
+  "console",
+  "canvas",
+  "workflow",
+  "dialogue",
+  "trace",
+  "evidence",
+  "capabilities",
+  "host",
+  "settings",
+]);
 
 const DEFAULT_READING: LayerReading = {
   transport: "OK",

@@ -3,7 +3,9 @@
 //! Everything else in the renderer receives plain data, which keeps the UI testable in a
 //! browser and keeps network policy in one place: the Rust bridge.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+
+import { parseRunFrame, type RunFrame } from "@bioharness/owner-contracts";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -102,4 +104,60 @@ export async function readRunEvents(
     throw "当前在浏览器里预览：读取事件流需要桌面壳的 SSH 通道";
   }
   return invoke<string>("read_run_events", { rawProfile, url, tokenFile, runId, lastEventId, waitMs });
+}
+
+/**
+ * Ask Core what should happen next (`bioharness-host now`).
+ *
+ * `requestId` is required by the caller: without it Core would silently pick the newest
+ * request (gap `G18`), which is exactly the kind of guess this client refuses to make.
+ */
+export async function coreNow(
+  rawProfile: string,
+  workspace: string,
+  requestId: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：读取 Core 需要桌面壳的 SSH 通道";
+  }
+  return invoke<string>("core_now", { rawProfile, workspace, requestId });
+}
+
+/**
+ * Stream one run's events, handing each frame to `onFrame` as it arrives.
+ *
+ * The frames are decoded by the bridge and validated here, so a malformed frame surfaces as
+ * an explicit error instead of a half-rendered row. The returned payload is the end verdict
+ * only: a push that stopped before `run.ended` is resumable, never a success (FI-03).
+ */
+export async function streamRunEvents(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  runId: string,
+  lastEventId: number | null,
+  maxMs: number,
+  onFrame: (frame: RunFrame) => void,
+  onError?: (message: string) => void,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：推流事件需要桌面壳的 SSH 通道";
+  }
+  const channel = new Channel<string>();
+  channel.onmessage = (raw) => {
+    try {
+      onFrame(parseRunFrame(raw));
+    } catch (caught) {
+      onError?.(toBridgeError(caught).message);
+    }
+  };
+  return invoke<string>("stream_run_events", {
+    rawProfile,
+    url,
+    tokenFile,
+    runId,
+    lastEventId,
+    maxMs,
+    onFrame: channel,
+  });
 }

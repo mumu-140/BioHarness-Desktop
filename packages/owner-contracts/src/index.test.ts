@@ -94,9 +94,19 @@ describe("readOwnerValue", () => {
 });
 
 describe("capability areas", () => {
-  it("covers the six documented surfaces once", () => {
+  it("covers the six science views plus shell surfaces, each exactly once", () => {
     const ids = CAPABILITY_AREAS.map((area) => area.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(["console", "canvas", "dialogue", "evidence", "host", "settings"]);
+    expect(ids).toEqual([
+      "console",
+      "canvas",
+      "workflow",
+      "dialogue",
+      "trace",
+      "evidence",
+      "capabilities",
+      "host",
+      "settings",
+    ]);
   });
 });

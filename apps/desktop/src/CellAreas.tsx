@@ -8,18 +8,21 @@ import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import {
   parseCellDetail,
+  parseCellViews,
   parseRecordDocument,
   type CellDetailView,
+  type CellView,
 } from "@bioharness/owner-contracts";
 import {
   CapabilityPanel,
   CellCanvasPanel,
   EvidencePanel,
   Panel,
+  ProjectCanvasPanel,
   type EvidenceReading,
 } from "@bioharness/shared-ui";
 
-import { cellDetail, readRecord, toBridgeError } from "./ipc.js";
+import { cellDetail, listCells, readRecord, toBridgeError } from "./ipc.js";
 
 export interface CellSelection {
   readonly root: string;
@@ -27,13 +30,13 @@ export interface CellSelection {
   readonly name: string;
 }
 
-interface AreaProps {
+export interface AreaProps {
   readonly rawProfile: string;
   readonly transport: "local" | "ssh";
   readonly selection: CellSelection | null;
 }
 
-function useCellDetail(rawProfile: string, selection: CellSelection | null): {
+export function useCellDetail(rawProfile: string, selection: CellSelection | null): {
   detail: CellDetailView | null;
   error: string | null;
   loading: boolean;
@@ -81,7 +84,7 @@ function useCellDetail(rawProfile: string, selection: CellSelection | null): {
   return { detail, error, loading, reload };
 }
 
-function NoSelection(): ReactElement {
+export function NoSelection(): ReactElement {
   return (
     <Panel title="先选一个 Cell" state="pending">
       <p className="text-xs text-slate-600">
@@ -92,7 +95,7 @@ function NoSelection(): ReactElement {
   );
 }
 
-function LocalTransport(): ReactElement {
+export function LocalTransport(): ReactElement {
   return (
     <Panel title="需要 SSH 通道" state="pending">
       <p className="text-xs text-slate-600">
@@ -102,8 +105,44 @@ function LocalTransport(): ReactElement {
   );
 }
 
-export function CanvasArea({ rawProfile, transport, selection }: AreaProps): ReactElement {
+interface CanvasProps extends AreaProps {
+  readonly onSelect: (selection: CellSelection) => void;
+}
+
+export function CanvasArea({
+  rawProfile,
+  transport,
+  selection,
+  onSelect,
+}: CanvasProps): ReactElement {
   const { detail, error, loading, reload } = useCellDetail(rawProfile, selection);
+  const [cells, setCells] = useState<readonly CellView[]>([]);
+  const [cellsError, setCellsError] = useState<string | null>(null);
+  const root = selection?.root ?? null;
+
+  useEffect(() => {
+    if (root === null) {
+      setCells([]);
+      return;
+    }
+    let cancelled = false;
+    void listCells(rawProfile, root)
+      .then((raw) => {
+        if (!cancelled) {
+          setCells(parseCellViews(raw));
+          setCellsError(null);
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setCells([]);
+          setCellsError(toBridgeError(caught).message);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawProfile, root]);
   if (transport !== "ssh") {
     return <LocalTransport />;
   }
@@ -112,6 +151,31 @@ export function CanvasArea({ rawProfile, transport, selection }: AreaProps): Rea
   }
   return (
     <div className="space-y-4">
+      <Panel title={`Project 画布 · ${selection.root}`} state={cells.length === 0 ? "pending" : "ready"}>
+        {cellsError !== null && (
+          <p className="mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {cellsError}
+          </p>
+        )}
+        <ProjectCanvasPanel
+          nodes={cells.map((cell) => ({
+            cellId: cell.cellId,
+            name: cell.name,
+            parentCellId: cell.parentCellId,
+          }))}
+          selectedCellId={selection.cellId}
+          gaps={["G42"]}
+          onSelect={(cellId) => {
+            const cell = cells.find((item) => item.cellId === cellId);
+            onSelect({
+              root: selection.root,
+              cellId,
+              name: cell?.name ?? cellId,
+            });
+          }}
+        />
+      </Panel>
+
       <Panel title={`研究画布 · ${selection.name}`} state={detail === null ? "pending" : "ready"}>
         {loading && <p className="text-xs text-slate-500">读取 cell show…</p>}
         {error !== null && (
