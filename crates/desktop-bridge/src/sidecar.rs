@@ -439,11 +439,11 @@ mod tests {
         let posix = render_routes(
             "https://api.example.com/v1",
             "gpt-4o-mini",
-            Path::new("/home/owner/app/model/api-key"),
+            Path::new("/home/user/app/model/api-key"),
             2,
         );
         assert!(!posix.contains('\\'));
-        assert!(posix.contains(r#"api_key_file = "/home/owner/app/model/api-key""#));
+        assert!(posix.contains(r#"api_key_file = "/home/user/app/model/api-key""#));
     }
 
     #[test]

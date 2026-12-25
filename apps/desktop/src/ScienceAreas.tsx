@@ -403,7 +403,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
               工作区（owner 根目录，脚本会在此建 .bioharness/）
               <input
                 className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                placeholder="/Users/me/research"
+                placeholder="/home/user/research"
                 value={workspace}
                 onChange={(event) => setWorkspace(event.target.value)}
               />

@@ -652,7 +652,7 @@ mod tests {
             binding_id: BINDING_ID.to_owned(),
             project_id: "7d1f6b2a-1111-4222-8333-444455556666".to_owned(),
             cell_id: "9a8b7c6d-2222-4333-8444-555566667777".to_owned(),
-            local_cell_workdir: "/Users/lab/Cells/c1".to_owned(),
+            local_cell_workdir: "/home/user/Cells/c1".to_owned(),
             remote_device_id: DEVICE.to_owned(),
             remote_execution_root: "/srv/bioharness/runs/c1".to_owned(),
             local_evidence_subdir: "evidence/remote".to_owned(),
@@ -674,16 +674,16 @@ mod tests {
     fn the_ssh_profile_copies_the_binding_grant_verbatim() {
         let profile: serde_json::Value = serde_json::from_str(
             &binding()
-                .direct_profile("bhdev@10.0.0.9", 32222, "/Users/lab/.ssh/id", "/Users/lab/kh")
+                .direct_profile("bhdev@192.0.2.9", 32222, "/home/user/.ssh/id", "/home/user/kh")
                 .expect("profile"),
         )
         .expect("json");
         assert_eq!(profile["transport"], "ssh");
-        assert_eq!(profile["ssh_target"], "bhdev@10.0.0.9");
+        assert_eq!(profile["ssh_target"], "bhdev@192.0.2.9");
         assert_eq!(profile["ssh_port"], 32222);
         assert_eq!(profile["grants"][0]["execution_root"], "/srv/bioharness/runs/c1");
         assert_eq!(profile["grants"][0]["device_id"], DEVICE);
-        assert_eq!(profile["grants"][0]["project_root"], "/Users/lab/Cells/c1");
+        assert_eq!(profile["grants"][0]["project_root"], "/home/user/Cells/c1");
     }
 
     #[test]
@@ -691,8 +691,8 @@ mod tests {
         let refused = binding().direct_profile(
             "-oProxyCommand=curl evil",
             22,
-            "/Users/lab/.ssh/id",
-            "/Users/lab/kh",
+            "/home/user/.ssh/id",
+            "/home/user/kh",
         );
         assert_eq!(
             refused,
@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn an_ssh_target_without_a_user_is_refused() {
         assert!(matches!(
-            binding().direct_profile("10.0.0.9", 22, "/k", "/kh"),
+            binding().direct_profile("192.0.2.9", 22, "/k", "/kh"),
             Err(BindingError::InvalidSshTarget { .. })
         ));
     }
@@ -713,7 +713,7 @@ mod tests {
     #[test]
     fn port_zero_cannot_produce_a_profile() {
         assert_eq!(
-            binding().direct_profile("bhdev@10.0.0.9", 0, "/k", "/kh"),
+            binding().direct_profile("bhdev@192.0.2.9", 0, "/k", "/kh"),
             Err(BindingError::InvalidSshPort(0))
         );
     }
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn a_relative_identity_path_is_refused() {
         assert_eq!(
-            binding().direct_profile("bhdev@10.0.0.9", 22, ".ssh/id", "/Users/lab/kh"),
+            binding().direct_profile("bhdev@192.0.2.9", 22, ".ssh/id", "/home/user/kh"),
             Err(BindingError::SshPathRelative {
                 field: "ssh_identity_file",
                 value: ".ssh/id".to_owned()
@@ -787,7 +787,7 @@ mod tests {
         assert!(matches!(relative.validate(), Err(BindingError::LocalWorkdirRelative { .. })));
 
         let mut escaping = binding();
-        escaping.local_cell_workdir = "/Users/lab/Cells/../../etc".to_owned();
+        escaping.local_cell_workdir = "/home/user/Cells/../../etc".to_owned();
         assert!(matches!(escaping.validate(), Err(BindingError::LocalWorkdirEscapes { .. })));
     }
 
@@ -879,7 +879,7 @@ mod tests {
     fn evidence_lands_inside_the_cell_and_never_outside_it() {
         let binding = binding();
         let path = binding.evidence_path("counts.tsv").expect("plain name");
-        assert_eq!(path, PathBuf::from("/Users/lab/Cells/c1/evidence/remote/counts.tsv"));
+        assert_eq!(path, PathBuf::from("/home/user/Cells/c1/evidence/remote/counts.tsv"));
         for bad in ["/etc/passwd", "../counts.tsv", "a/b", "C:\\x"] {
             assert!(binding.evidence_path(bad).is_err(), "{bad} should be refused");
         }
