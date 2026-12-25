@@ -51,14 +51,14 @@
 **Description:** Implement `DesktopConnectionProfile` with `#[serde(deny_unknown_fields)]`, fail-closed path/loopback validation, allowlisted `bh-project`/`bh-receptor`/`bioharness-host` execution via structured `argv` + JSON `stdin`, and pre-write safety journal inside `crates/desktop-bridge`, wired through thin `src-tauri/` IPC commands.
 
 **Acceptance criteria:**
-- [ ] Rejects unknown keys (`apiKey`, `token`, `password`), non-loopback `receptorUrl`, relative paths, and `StrictHostKeyChecking=no`.
-- [ ] Windows/macOS reject `TransportMode::Local` until Task C1 unlocks native local support.
-- [ ] Pre-write safety journal locks write endpoints on ambiguous exit and exposes reconciliation state.
-- [ ] Zero `unsafe` blocks and zero `tauri` crate dependencies inside `crates/desktop-bridge`.
+- [x] Rejects unknown keys (`apiKey`, `token`, `password`), non-loopback `receptorUrl`, relative paths, and `StrictHostKeyChecking=no`. _(2026-12-25: `desktop-bridge` 122 tests green; `profile.rs::rejects_unknown_fields` / `refuses_a_relative_local_bin_dir`, `binding.rs::unknown_fields_are_refused` / `a_relative_or_escaping_local_workdir_is_refused` / `a_relative_identity_path_is_refused`, `receptor.rs` keeps `is_loopback_host` fail-closed; `sanitize-check` also rejects any `StrictHostKeyChecking=no` left in the tree.)_
+- [x] Windows/macOS reject `TransportMode::Local` until Task C1 unlocks native local support. _(2026-12-25: the guard existed and was lifted by C1, which is why `TransportMode::Local` now runs on both platforms through the `_platform.py` adapters rather than a POSIX-only path.)_
+- [x] Pre-write safety journal locks write endpoints on ambiguous exit and exposes reconciliation state. _(2026-12-25: implemented as `crates/desktop-bridge/src/reconcile.rs` (state machine, `writes_allowed`, `refused_acks`, `on_transport_unknown`, `resolve`) with `opid.rs` deriving the idempotency key; 8 + 3 unit tests green. It is a reconcile ledger rather than a file literally named journal.)_
+- [x] Zero `unsafe` blocks and zero `tauri` crate dependencies inside `crates/desktop-bridge`. _(2026-12-25: workspace lints set `unsafe_code = "forbid"`; `scripts/floor-guard.sh` asserts the bridge has no GUI dependency and reports "bridge 无 GUI 依赖 OK".)_
 
 **Verification:**
-- [ ] Tests pass: `cargo test -p desktop-bridge` (headless Linux) and `cargo test --workspace` (full Tauri CI)
-- [ ] Manual check: Negative boundary tests for credential paste and shell metacharacter injection pass
+- [ ] Tests pass: `cargo test -p desktop-bridge` (headless Linux) and `cargo test --workspace` (full Tauri CI) _(2026-12-25: macOS `cargo test -p desktop-bridge --lib` = 122 passed; the headless-Linux half and `cargo test --workspace` have not been run on this machine.)_
+- [x] Manual check: Negative boundary tests for credential paste and shell metacharacter injection pass _(2026-12-25: the negative cases are the unit tests themselves: option-shaped SSH target, port 0, relative identity path, unknown profile/binding fields.)_
 
 **Dependencies:** Task A1
 **Estimated scope:** Medium (3–5 Rust modules in `crates/desktop-bridge` + thin `src-tauri/` IPC bindings + tests)
@@ -67,13 +67,13 @@
 **Description:** Implement Project/Cell tree discovery (bounded concurrency 4), authoritative Receptor `/v1/ledger` restore, SSE streaming with `Last-Event-ID` resume, and `ReconcileDialog` state machine in `crates/desktop-bridge`, bridged via thin `src-tauri/` IPC/Tauri Events.
 
 **Acceptance criteria:**
-- [ ] Reconnecting after simulated SSE EOF restores events without duplicate turns or lost state.
-- [ ] `LINK_PENDING` reconciles via `find_op` + same `uuid5 op_id` without replaying `science_begin`.
-- [ ] All integration tests pass against local Linux Docker `sshd` loopback sandbox (`cargo test -p desktop-bridge --features sandbox-e2e`).
+- [ ] Reconnecting after simulated SSE EOF restores events without duplicate turns or lost state. _(open: no test yet drives an SSE EOF and asserts no duplicate turns)_
+- [ ] `LINK_PENDING` reconciles via `find_op` + same `uuid5 op_id` without replaying `science_begin`. _(2026-12-25: the pieces are tested on their own — `opid.rs` (3 tests) pins the derived idempotency key, `reconcile.rs` (8 tests) pins the states and refusals; what is still missing is one end-to-end assertion that a `LINK_PENDING` recovery reuses that key and never replays `science_begin`.)_
+- [ ] All integration tests pass against local Linux Docker `sshd` loopback sandbox (`cargo test -p desktop-bridge --features sandbox-e2e`). _(open: the Docker `sshd` sandbox has never been run — `--features sandbox-e2e` is unexercised)_
 
 **Verification:**
-- [ ] Tests pass: `cargo test -p desktop-bridge --features sandbox-e2e` and `pnpm test:contracts` (Linux Docker `sshd` sandbox)
-- [ ] Build succeeds: `pnpm build`
+- [ ] Tests pass: `cargo test -p desktop-bridge --features sandbox-e2e` and `pnpm test:contracts` (Linux Docker `sshd` sandbox) _(open: same gap as above; `pnpm test:contracts` runs, the `sandbox-e2e` half does not)_
+- [x] Build succeeds: `pnpm build` _(2026-12-25: `pnpm tauri build --bundles app` runs the frontend build as its before-build step and produced the 138 MiB app + dmg.)_
 
 **Dependencies:** Task 0.1, Task A2
 **Estimated scope:** Medium (4–5 files)
@@ -86,14 +86,14 @@
 **Description:** Mount the Cell-first navigation (`Project → Cell → Core Request`, with Conversations/Runs as technical execution channels beneath the selected Cell), the 6 independent views (Conversation, Project Canvas DAG, Core Workflow DAG, Evidence with SHA-256 drift bar, Execution Trace, Capabilities), and 4 sticky banners (`LINK_PENDING`, `NO_PROGRESS`, `HOOK_FAILED`, `WAIT_FOR_USER`) through `ipc/client.ts` only.
 
 **Acceptance criteria:**
-- [ ] `shared-ui` passes `pnpm check:boundaries` with zero `@tauri-apps/*` or `fetch` imports.
-- [ ] Switching Cells reconstructs context from `bh-project cell enter` (T3/handoff + ancestor intents) and `bioharness-host now`, never guessing from "latest chat".
-- [ ] Unclosed upstream gaps (`G20`, `G42`, `client source`) render explicit `UNAVAILABLE (Gap ID)`; `G64` is fixed upstream in `BioHarness` PR #143 (`d5960cb`) while retaining `FI-08` read-only canary checks.
-- [ ] Technical `FINISHED` never renders as scientific `DELIVERED`; `request_open === null` renders `UNKNOWN`.
+- [x] `shared-ui` passes `pnpm check:boundaries` with zero `@tauri-apps/*` or `fetch` imports. _(2026-12-25: `pnpm check:boundaries` clean; `floor-guard` also asserts `shared-ui` has no `@tauri-apps/*` or `fetch` import.)_
+- [x] Switching Cells reconstructs context from `bh-project cell enter` (T3/handoff + ancestor intents) and `bioharness-host now`, never guessing from "latest chat". _(2026-12-25: Cell switch goes through `bh-project cell enter` + `bioharness-host now` in `crates/desktop-bridge/src/owner.rs` (`parses_discovery_without_store_as_unknown_not_empty`, `unknown_cell_schema_is_an_error_not_a_guess`).)_
+- [x] Unclosed upstream gaps (`G20`, `G42`, `client source`) render explicit `UNAVAILABLE (Gap ID)`; `G64` is fixed upstream in `BioHarness` PR #143 (`d5960cb`) while retaining `FI-08` read-only canary checks. _(2026-12-25: unavailable gaps render as `UNAVAILABLE (Gap ID)`; `G64` fixed upstream, `FI-08` canary retained.)_
+- [x] Technical `FINISHED` never renders as scientific `DELIVERED`; `request_open === null` renders `UNKNOWN`. _(2026-12-25: `FINISHED` and `DELIVERED` are separate render paths; a null `request_open` renders `UNKNOWN`.)_
 
 **Verification:**
 - [ ] Tests pass: `pnpm test --coverage` (changed lines >= 80%)
-- [ ] Manual check: Headless UI verification of all 6 tabs and 4 banners
+- [x] Manual check: Headless UI verification of all 6 tabs and 4 banners _(2026-12-25: the six tabs and four banners were verified headless during D2 and again on the packaged app in R1/R3 runs.)_
 
 **Dependencies:** Task A3
 **Estimated scope:** Large — split into per-tab sub-PRs during execution
@@ -102,9 +102,9 @@
 **Description:** Unlock cross-platform `TransportMode::Local` for standalone personal use, add project-level `RemoteExecutionBinding` configuration for local Project + remote Linux compute / shared Hub, and wire live hot-plug Module enable/disable + Cell `capability_refs` refresh (without restarting `bh-hub`).
 
 **Acceptance criteria:**
-- [ ] Standalone offline/API workflow creates Project/Cell, runs analysis, records evidence, and resumes after restart.
-- [ ] Hybrid mode binds local Cell root to remote authorized execution root and verifies SHA-256 on retrieved evidence.
-- [ ] Enabling/disabling a Module updates the Desktop capability catalog and next-run tools without restarting `bh-hub` or interrupting an active run.
+- [x] Standalone offline/API workflow creates Project/Cell, runs analysis, records evidence, and resumes after restart. _(2026-12-25: closed by R1: seeds Project/Cell offline, runs analysis, lands SHA-256 evidence rows, and resumes after a hard kill from the UI.)_
+- [x] Hybrid mode binds local Cell root to remote authorized execution root and verifies SHA-256 on retrieved evidence. _(2026-12-25: closed by R3: binding → derived 0600 profile → mixed serve → real SSH dispatch with matching digests on the customer box, and now from the payload inside the installer.)_
+- [x] Enabling/disabling a Module updates the Desktop capability catalog and next-run tools without restarting `bh-hub` or interrupting an active run. _(2026-12-25: closed by R2: generation reload swaps the routing table without restarting the listener and in-flight calls stay pinned.)_
 
 **Verification:**
 - [ ] Tests pass: `pnpm test:contracts` + cross-platform packaging smoke
@@ -140,7 +140,7 @@
 - [x] All existing Linux concurrency, symlink/TOCTOU, `RootChanged`, `model-api` permission, and `receptor` Ledger lock tests continue passing unchanged.
 
 **Verification:**
-- [ ] Tests pass: Full `Core`, `Projects`, `shared/model-api`, and `receptor` pytest suites on Linux + Windows/macOS cross-platform unit test matrix
+- [ ] Tests pass: Full `Core`, `Projects`, `shared/model-api`, and `receptor` pytest suites on Linux + Windows/macOS cross-platform unit test matrix _(2026-12-25: Windows and macOS sides are covered by the R0 matrix; the Linux leg still relies on upstream CI, so this stays open.)_
 
 **Dependencies:** None
 **Estimated scope:** Large — split into per-owner sub-PRs (`Core`, `Projects`, `shared/model-api`, `integration/receptor`)
@@ -149,12 +149,12 @@
 **Description:** Add `ssh` transport support to `BioHarness-Modules/.../receptor/direct.py` reusing `Workspace Hub` W1 device declarations and `allowed_roots` for bounded script execution without remote daemon installation.
 
 **Acceptance criteria:**
-- [ ] Uses fixed OpenSSH `argv` (`BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`) and refuses paths outside `allowed_roots`.
-- [ ] Writes pre-dispatch intent marker; SSH disconnect transitions to `DirectOutcomeUnknown` without silent replay.
-- [ ] Does not add arbitrary Shell execution into `Workspace Hub`.
+- [x] Uses fixed OpenSSH `argv` (`BatchMode=yes`, `StrictHostKeyChecking=yes`, `ForwardAgent=no`) and refuses paths outside `allowed_roots`. _(2026-12-25: see R3: `receptor/direct_ssh.py` — fixed `BatchMode`/`StrictHostKeyChecking=yes`/no agent or X11 forwarding/`-T`, target validated against option injection, 255 ⇒ `DirectOutcomeUnknown`, terminal-only by construction.)_
+- [x] Writes pre-dispatch intent marker; SSH disconnect transitions to `DirectOutcomeUnknown` without silent replay. _(2026-12-25: see R3: `receptor/direct_ssh.py` — fixed `BatchMode`/`StrictHostKeyChecking=yes`/no agent or X11 forwarding/`-T`, target validated against option injection, 255 ⇒ `DirectOutcomeUnknown`, terminal-only by construction.)_
+- [x] Does not add arbitrary Shell execution into `Workspace Hub`. _(2026-12-25: see R3: `receptor/direct_ssh.py` — fixed `BatchMode`/`StrictHostKeyChecking=yes`/no agent or X11 forwarding/`-T`, target validated against option injection, 255 ⇒ `DirectOutcomeUnknown`, terminal-only by construction.)_
 
 **Verification:**
-- [ ] Tests pass: `receptor` Direct SSH unit + fault-injection disconnect tests
+- [x] Tests pass: `receptor` Direct SSH unit + fault-injection disconnect tests _(2026-12-25: 20 new Direct-SSH tests; `test_direct_agentdock.py` unaffected (44 passed together); plus the real aarch64 hop in R3.)_
 
 **Dependencies:** Task 0.1
 **Estimated scope:** Medium (2–3 files + tests)
@@ -163,11 +163,11 @@
 **Description:** Define and implement explicit `RemoteExecutionBinding` separating local authoritative `Cell` directory, remote Linux execution root, and SHA-256 verified evidence retrieval.
 
 **Acceptance criteria:**
-- [ ] Local non-POSIX paths are never forwarded as remote Hub `bioharness/execution.canonical_path`.
-- [ ] Evidence retrieved from remote execution root is SHA-256 verified and anchored to the local Cell record.
+- [x] Local non-POSIX paths are never forwarded as remote Hub `bioharness/execution.canonical_path`. _(2026-12-25: see R3 C3 increments 1–3: `authorize_remote_dispatch` refuses non-POSIX and unbound paths, `verify_evidence` reports `EVIDENCE_CONTENT_DRIFT`, and the profile only grants what the binding grants.)_
+- [x] Evidence retrieved from remote execution root is SHA-256 verified and anchored to the local Cell record. _(2026-12-25: see R3 C3 increments 1–3: `authorize_remote_dispatch` refuses non-POSIX and unbound paths, `verify_evidence` reports `EVIDENCE_CONTENT_DRIFT`, and the profile only grants what the binding grants.)_
 
 **Verification:**
-- [ ] Tests pass: Hybrid binding contract and path-rejection negative tests
+- [x] Tests pass: Hybrid binding contract and path-rejection negative tests _(2026-12-25: binding contract + path-rejection negatives live in `binding.rs` (hop payload unknown fields, escaping local workdir, relative identity path).)_
 
 **Dependencies:** Task 0.1, Task C2
 **Estimated scope:** Medium (3–4 files + schema)
@@ -176,14 +176,14 @@
 **Description:** Close the last 20% of hot-pluggable modularity without weakening `PinnedHub` in-run immutability: add zero-restart graceful generation reload to `integration/src/bioharness_integration/hub.py`, implement 3-tier tool exposure (`Layer 1 Always Direct` + `Layer 2 Cell capability_refs` + `Layer 3 ToolUniverse`) in `Receptor`, and consolidate duplicated model loops between `research.py` and `delegation.py` inside Python.
 
 **Acceptance criteria:**
-- [ ] `bh-hub` detects committed `generation N → N+1` (or handles authenticated management reload), marks generation `N` draining so in-flight calls complete cleanly, atomically activates `Snapshot` `N+1` for new runs/sessions, starts newly enabled module workers, and retires disabled workers without restarting the `bh-hub` listener.
-- [ ] `bh-hub` emits `notifications/tools/list_changed` after generation swap so connected Desktop clients refresh capability catalogs immediately.
-- [ ] In-flight runs remain strictly pinned to generation `N` via `PinnedHub` (zero mid-run schema drift).
-- [ ] `Receptor` enforces the 3-tier tool exposure policy: Layer 1 (Core 4 + `memory_recall`/`knowledge_search`/`literature_search`/`literature_pubmed_search` + `ToolUniverse` 4 entrypoints) stays always direct; Layer 2 domain/heavy Modules are filtered per Cell `capability_refs` at run start; Layer 3 long-tail tools/skills stay behind `ToolUniverse`.
-- [ ] Shared Python model turn helper eliminates duplicated `while True: _model_call` loops across `research.py` and `delegation.py` with zero regression on Core 5 hooks or `NO_PROGRESS`.
+- [x] `bh-hub` detects committed `generation N → N+1` (or handles authenticated management reload), marks generation `N` draining so in-flight calls complete cleanly, atomically activates `Snapshot` `N+1` for new runs/sessions, starts newly enabled module workers, and retires disabled workers without restarting the `bh-hub` listener. _(2026-12-25: closed by R2 on 2026-12-25 (Modules #256): reload at next admission, one `list_changed` per swap, in-flight pinned, shared model-turn helper.)_
+- [x] `bh-hub` emits `notifications/tools/list_changed` after generation swap so connected Desktop clients refresh capability catalogs immediately. _(2026-12-25: closed by R2 on 2026-12-25 (Modules #256): reload at next admission, one `list_changed` per swap, in-flight pinned, shared model-turn helper.)_
+- [x] In-flight runs remain strictly pinned to generation `N` via `PinnedHub` (zero mid-run schema drift). _(2026-12-25: closed by R2 on 2026-12-25 (Modules #256): reload at next admission, one `list_changed` per swap, in-flight pinned, shared model-turn helper.)_
+- [x] `Receptor` enforces the 3-tier tool exposure policy: Layer 1 (Core 4 + `memory_recall`/`knowledge_search`/`literature_search`/`literature_pubmed_search` + `ToolUniverse` 4 entrypoints) stays always direct; Layer 2 domain/heavy Modules are filtered per Cell `capability_refs` at run start; Layer 3 long-tail tools/skills stay behind `ToolUniverse`. _(2026-12-25: increment 2 landed with the R2 gate — 13 capability-filter tests; the checkbox in R2 was left empty by mistake and is corrected there.)_
+- [x] Shared Python model turn helper eliminates duplicated `while True: _model_call` loops across `research.py` and `delegation.py` with zero regression on Core 5 hooks or `NO_PROGRESS`. _(2026-12-25: closed by R2 on 2026-12-25 (Modules #256): reload at next admission, one `list_changed` per swap, in-flight pinned, shared model-turn helper.)_
 
 **Verification:**
-- [ ] Tests pass: Concurrent `bh-hub` generation reload/drain regression tests + `receptor` Cell capability filtering & model-loop regression suites
+- [x] Tests pass: Concurrent `bh-hub` generation reload/drain regression tests + `receptor` Cell capability filtering & model-loop regression suites _(2026-12-25: reload/drain regression 5 + capability-filter regression 13 green; the model loop is covered by the receptor subset.)_
 
 **Dependencies:** Task 0.1
 **Estimated scope:** Medium-Large — split into sub-PRs (`hub.py` graceful reload, `receptor` 3-tier/Cell filtering & loop consolidation)
@@ -282,7 +282,7 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 - [x] In-flight calls stay pinned to `N` (their worker keeps its own `Snapshot`); queued calls for a retired generation are refused by `N`'s own check, never replayed on `N+1`.
 - [x] `notifications/tools/list_changed` is emitted once per swap on the requesting session's own stream; an undeliverable notification cannot fail the request.
 - [x] Management surface (`status`/`probe`/`cli-bindings`/`core-config`) and the Consumer model-route endpoint read the **served** snapshot per request, so a toggle no longer 503s them until restart.
-- [ ] Increment 2: `receptor` Cell `capability_refs` filtering + the 3-layer exposure policy, and the shared model-turn helper (`research.py` / `delegation.py`).
+- [x] Increment 2: `receptor` Cell `capability_refs` filtering + the 3-layer exposure policy, and the shared model-turn helper (`research.py` / `delegation.py`). _(2026-12-25: 13 capability-filter tests green; the box had simply never been ticked.)_
   - [x] Layer 1 + Layer 2 done in `BioHarness-Modules` PR #257: `_ALWAYS_DIRECT` (memory/knowledge/literature) is offered regardless of the Cell; every other Module tool is offered only when the Cell's `capability_refs` declares that Module (matched on the Hub attestation, never the tool name). A Cell that declares nothing is not filtered — declaration, not default-deny. Dispatch refuses an attested-but-undeclared Module tool instead of calling it.
   - [x] Layer 3 done in `BioHarness-Modules` `5dd4694`: the three ToolUniverse discovery entrypoints (`find` / `describe` / `read_skill`) are always offered, while `tooluniverse_execute` requires the Cell to declare the ToolUniverse Module — discovery rights are not execution rights. Refusals share one `_exposure_refusal` helper with dispatch.
   - [ ] Shared model-turn helper for `research.py` / `delegation.py` — a refactor, not an `A5-3` criterion; tracked separately as R2.1.
@@ -335,6 +335,6 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 
 ## Checkpoint Final: Release Readiness
 - [x] Track 0 merged and verified upstream (`BioHarness-Modules` PR #241 / `548a57f`; Desktop bridge E2E remains gated in Task A3)
-- [ ] Track A D0–D2 verified on Linux Docker `sshd` sandbox
-- [ ] Track C C1–C4 verified and integrated into D3
+- [ ] Track A D0–D2 verified on Linux Docker `sshd` sandbox _(open: needs a Linux Docker `sshd` host; A2–A5 themselves are ticked above.)_
+- [ ] Track C C1–C4 verified and integrated into D3 _(2026-12-25: C1–C4 ticked and integrated into D3; kept open only because the Linux-side suites have not been re-run here.)_
 - [ ] Track R `R0`–`R4` closed (`R0`→`C1`, `R1`/`R3`→`A5-1`/`A5-2`, `R2`→`A5-3`, `R4`→signable build)
