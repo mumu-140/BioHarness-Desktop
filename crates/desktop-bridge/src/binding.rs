@@ -655,6 +655,16 @@ mod tests {
             "/home/user/Cells/c1".to_owned()
         }
     }
+    /// Same reason as `local_root`: the profile validates that the identity file and the
+    /// known-hosts store are absolute *on this machine* (`SshPathRelative` otherwise), and a
+    /// `/home/user/...` string is relative on Windows.
+    fn home_file(name: &str) -> String {
+        if cfg!(windows) {
+            format!(r"C:\Users\user\{name}")
+        } else {
+            format!("/home/user/{name}")
+        }
+    }
     const BINDING_ID: &str = "3f9c1d8e-6a4b-4c2f-9d1e-7b5a2c8e4f10";
 
     fn binding() -> RemoteExecutionBinding {
@@ -685,7 +695,12 @@ mod tests {
     fn the_ssh_profile_copies_the_binding_grant_verbatim() {
         let profile: serde_json::Value = serde_json::from_str(
             &binding()
-                .direct_profile("user@192.0.2.9", 2222, "/home/user/.ssh/id", "/home/user/kh")
+                .direct_profile(
+                    "user@192.0.2.9",
+                    2222,
+                    &home_file(".ssh/id"),
+                    &home_file("kh"),
+                )
                 .expect("profile"),
         )
         .expect("json");
