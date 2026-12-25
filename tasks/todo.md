@@ -333,6 +333,12 @@ Unchanged scope from `Task C4` above; sequenced here because `A5-3` ("enabling/d
 
 ---
 
+## Release state as of 2026-12-25
+
+- macOS `BioHarness_0.1.0_arm64.dmg` rebuilt from `6ad983a` with the quoting fix: 115,455,364 bytes, sha256 `86703f931dc20d80150f28cefe0fb9d6b554e4d9a0e6c42c96b4e02b7982fd3e`. The packaged binary was grepped for `UserKnownHostsFile=` to prove the new argv code is inside, not just in the tree.
+- Windows NSIS exes were **not** rebuilt: on `DESKTOP-FV6MK0H` this session exposes no shell (Bash refuses, no PowerShell tool is registered) and desktop control failed with `CU_PREPARATION_FAILED` / `CONTEXT_CLOSED`, so `package-windows.ps1` could not be driven. The two exes from the previous build therefore predate the quoting fix and must not be shipped as final.
+- Rebuild is one command once a shell is available: sync the tree, then `pwsh scripts\package-windows.ps1 -SkipEngine`.
+
 ## Checkpoint Final: Release Readiness
 - [x] Track 0 merged and verified upstream (`BioHarness-Modules` PR #241 / `548a57f`; Desktop bridge E2E remains gated in Task A3)
 - [x] Track A D0–D2 verified on Linux Docker `sshd` sandbox _(2026-12-25: the sandbox now exists and runs against a real OpenSSH server; A2–A5 were already ticked from the live runs. The host-key half also motivated a real gap fix: `ConnectionProfile` gained an optional `known_hosts_file`, so a machine with a shared home can pin host keys in a store the app controls instead of relying on `~/.ssh/known_hosts`.)_
