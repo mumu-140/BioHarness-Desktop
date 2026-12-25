@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/desktop-bridge", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.79"
+license = "UNLICENSED"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "allow"
+
+[workspace.lints.clippy]
+all = "deny"
+pedantic = "warn"
