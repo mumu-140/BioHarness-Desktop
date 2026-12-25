@@ -10,6 +10,20 @@ export interface CoreProblemView {
   readonly fix: string;
 }
 
+/** Core's own tally of the science layer — never re-worded by the renderer. */
+export interface CoreReviewView {
+  readonly plan: string | null;
+  readonly stepsWithWork: number;
+  readonly stepsReviewed: number;
+  readonly stepsUnreviewed: readonly string[];
+  readonly delivery: string | null;
+}
+
+export interface CoreConcernView {
+  readonly about: string;
+  readonly concern: string;
+}
+
 export interface CoreNowGuidance {
   readonly ok: true;
   readonly phase: string;
@@ -17,6 +31,10 @@ export interface CoreNowGuidance {
   readonly mustNotStop: boolean;
   readonly instruction: string;
   readonly tool: string | null;
+  /** `null` when the bridge (or Core) published no review summary. */
+  readonly review: CoreReviewView | null;
+  readonly disclosure: string | null;
+  readonly concerns: readonly CoreConcernView[];
 }
 
 export interface CoreNowRefusal {
@@ -98,5 +116,59 @@ export function parseCoreNow(raw: string): CoreNowView {
     mustNotStop,
     instruction: asText(record["instruction"], "instruction"),
     tool: tool as string | null,
+    review: parseReview(record["review"]),
+    disclosure: asOptionalText(record["disclosure"], "disclosure"),
+    concerns: parseConcerns(record["concerns"]),
   };
+}
+
+function asOptionalText(value: unknown, where: string): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  return asText(value, where);
+}
+
+function asCount(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new Error(`${where} 不是非负整数`);
+  }
+  return value;
+}
+
+/** `review` is optional: an older bridge simply does not publish it, and `null` says so. */
+function parseReview(value: unknown): CoreReviewView | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  const review = asRecord(value, "review");
+  const unreviewed = review["stepsUnreviewed"];
+  if (!Array.isArray(unreviewed)) {
+    throw new Error("review.stepsUnreviewed 不是数组");
+  }
+  return {
+    plan: asOptionalText(review["plan"], "review.plan"),
+    stepsWithWork: asCount(review["stepsWithWork"], "review.stepsWithWork"),
+    stepsReviewed: asCount(review["stepsReviewed"], "review.stepsReviewed"),
+    stepsUnreviewed: unreviewed.map((item, index) =>
+      asText(item, `review.stepsUnreviewed[${index}]`),
+    ),
+    delivery: asOptionalText(review["delivery"], "review.delivery"),
+  };
+}
+
+function parseConcerns(value: unknown): readonly CoreConcernView[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("concerns 不是数组");
+  }
+  return value.map((item, index) => {
+    const concern = asRecord(item, `concerns[${index}]`);
+    return {
+      about: asText(concern["about"], `concerns[${index}].about`),
+      concern: asText(concern["concern"], `concerns[${index}].concern`),
+    };
+  });
 }

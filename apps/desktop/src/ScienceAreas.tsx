@@ -106,7 +106,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
           </div>
         )}
 
-        {detail !== null && requestIds.length === 0 && (
+        {detail !== null && requestIds.length === 0 && now === null && (
           <p
             data-testid="workflow-no-request"
             className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
