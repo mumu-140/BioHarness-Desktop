@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 
 # No tauri / GTK / WebKit here on purpose: this crate must compile on headless Linux.
+[features]
+# Integration suite that needs a running OpenSSH target. Off by default so
+# `cargo test` never depends on Docker; `scripts/sandbox-e2e.sh` turns it on.
+sandbox-e2e = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

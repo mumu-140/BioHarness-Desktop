@@ -73,6 +73,40 @@ fn validate_remote(program: &str, args: &[String]) -> Result<(), SshCommandError
     Ok(())
 }
 
+/// Characters that reach the remote program untouched, so they need no quoting.
+fn needs_quoting(token: &str) -> bool {
+    token.is_empty()
+        || !token.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '.' | '_' | '-' | '/' | ':' | '@' | '+' | ',' | '=' | '%')
+        })
+}
+
+/// Quote one remote token for the POSIX shell that re-parses the command.
+///
+/// OpenSSH does not preserve an argument vector: it joins the arguments with single spaces and
+/// the login shell splits them again. A path with a space, a quote or a `$` therefore arrives
+/// mangled unless it is quoted here — which is how a project root under a directory whose name
+/// contains a space used to turn into two arguments. Single-quoting makes the shell reproduce
+/// the exact bytes, and the `'\''` splice is what lets a literal apostrophe through.
+fn quote_for_remote_shell(token: &str) -> String {
+    if !needs_quoting(token) {
+        return token.to_owned();
+    }
+    let mut quoted = String::with_capacity(token.len() + 2);
+    quoted.push('\'');
+    for c in token.chars() {
+        if c == '\'' {
+            quoted.push_str("'\\''");
+        } else {
+            quoted.push(c);
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
+
 /// Build the OpenSSH `argv` for `program` executed on the profile's host.
 ///
 /// Interactive prompts and password auth are disabled so an unreachable or unknown
@@ -120,10 +154,18 @@ pub fn build_ssh_argv(
         cmd.push("-o".to_owned());
         cmd.push("IdentitiesOnly=yes".to_owned());
     }
+    // A stated store replaces ssh's default `~/.ssh/known_hosts`; leaving it unset keeps the
+    // user's own file, which is what an unmanaged laptop expects.
+    if let Some(known_hosts) = profile.known_hosts_file.as_deref() {
+        cmd.push("-o".to_owned());
+        cmd.push(format!("UserKnownHostsFile={known_hosts}"));
+    }
     cmd.push("--".to_owned());
     cmd.push(destination);
-    cmd.push(program.to_owned());
-    cmd.extend(args.iter().cloned());
+    // The remote side is a shell, not an exec: quote every token so the program sees the argv
+    // that was built rather than whatever a re-split happens to produce.
+    cmd.push(quote_for_remote_shell(program));
+    cmd.extend(args.iter().map(|argument| quote_for_remote_shell(argument)));
     Ok(cmd)
 }
 
@@ -210,6 +252,83 @@ mod tests {
         assert_eq!(
             &argv[separator + 1..],
             &["user@hpc.example.org", "bh-project", "tree"]
+        );
+    }
+
+    #[test]
+    fn pins_the_host_key_store_only_when_the_profile_states_one() {
+        assert!(
+            !build_ssh_argv(&ssh_profile(), "bh-project", &[])
+                .expect("argv")
+                .iter()
+                .any(|a| a.starts_with("UserKnownHostsFile=")),
+            "an unset profile must keep ssh's own known_hosts"
+        );
+        let pinned = ConnectionProfile::from_json(
+            r#"{
+                "id": "lab-a", "display_name": "Lab A", "transport": "ssh",
+                "host": "hpc.example.org", "user": "user",
+                "known_hosts_file": "/etc/bioharness/known_hosts"
+            }"#,
+        )
+        .expect("valid profile");
+        let argv = build_ssh_argv(&pinned, "bh-project", &[]).expect("argv");
+        assert!(
+            argv.iter()
+                .any(|a| a == "UserKnownHostsFile=/etc/bioharness/known_hosts"),
+            "a stated store must reach ssh: {argv:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_a_known_hosts_path_that_is_not_an_absolute_clean_path() {
+        for bad in ["relative/known_hosts", "/etc/../known_hosts", "/etc/known hosts", ""] {
+            let json = format!(
+                r#"{{"id":"a","display_name":"A","transport":"ssh","host":"h","known_hosts_file":"{bad}"}}"#
+            );
+            assert!(
+                ConnectionProfile::from_json(&json)
+                    .map(|profile| profile.validate())
+                    .is_err(),
+                "{bad:?} should not validate as a known_hosts path"
+            );
+        }
+        let local = ConnectionProfile::from_json(
+            r#"{"id":"l","display_name":"L","transport":"local","known_hosts_file":"/etc/known_hosts"}"#,
+        );
+        assert!(
+            local.map(|p| p.validate()).is_err(),
+            "a local profile has no host key to pin"
+        );
+    }
+
+    #[test]
+    fn quotes_only_the_remote_tokens_the_shell_would_otherwise_rewrite() {
+        let argv = build_ssh_argv(
+            &ssh_profile(),
+            "bh-project",
+            &[
+                "--root".to_owned(),
+                "/tmp/a b".to_owned(),
+                "it's".to_owned(),
+                "--flag=$HOME".to_owned(),
+                "科研".to_owned(),
+            ],
+        )
+        .expect("argv");
+        let separator = argv.iter().position(|a| a == "--").expect("-- separator");
+        assert_eq!(
+            &argv[separator + 1..],
+            &[
+                "user@hpc.example.org",
+                "bh-project",
+                "--root",
+                "'/tmp/a b'",
+                "'it'\\''s'",
+                "'--flag=$HOME'",
+                "'科研'",
+            ],
+            "the remote shell must be handed tokens it cannot re-split"
         );
     }
 

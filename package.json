@@ -10,6 +10,7 @@
     "typecheck": "pnpm -r --if-present run typecheck",
     "lint": "pnpm -r --if-present run lint",
     "test": "pnpm -r --if-present run test",
+    "test:contracts": "bash scripts/sandbox-e2e.sh",
     "build": "pnpm --filter @bioharness/desktop build",
     "gate": "pnpm sanitize && pnpm floor-guard && pnpm check:boundaries && pnpm typecheck && pnpm lint && pnpm test"
   },
