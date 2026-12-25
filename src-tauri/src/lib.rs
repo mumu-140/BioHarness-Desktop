@@ -14,7 +14,7 @@ use tauri::Manager;
 
 use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
-    continue_argv, events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
+    continue_argv, ensure_advisor, events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
     parse_record_document, pick_port, plan_sidecar_with_direct, pump_stream, read_model_config,
     record_read_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
@@ -858,6 +858,16 @@ fn start_receptor(
     }
 
     let workspace_path = std::path::Path::new(&workspace);
+    // Point the workspace's Host config at the bundled scientific reviewer before the Receptor
+    // reads it; without `[advisor]` every stage records UNREVIEWED and delivery is unreachable.
+    // An owner-written `[advisor]` wins, and a failure here must not stop the service.
+    let advisor = match ensure_advisor(workspace_path, &config.routes) {
+        Ok(done) => Some(done),
+        Err(error) => {
+            eprintln!("advisor config not written: {error}");
+            None
+        }
+    };
     let port = pick_port()?;
     let bin_dir = profile.local_bin_dir.as_deref().map(std::path::Path::new);
     let plan = plan_sidecar_with_direct(bin_dir, workspace_path, &config, port, direct.as_deref())?;
@@ -896,6 +906,10 @@ fn start_receptor(
         "port": plan.port,
         "workspace": workspace,
         "reused": false,
+        "advisor": advisor.as_ref().map(|done| serde_json::json!({
+            "config": done.path.to_string_lossy(),
+            "state": done.state,
+        })),
     })
     .to_string();
     *guard = Some(Sidecar {

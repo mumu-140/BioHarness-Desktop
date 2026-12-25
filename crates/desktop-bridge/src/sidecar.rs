@@ -38,6 +38,86 @@ pub struct SidecarPlan {
     pub routes: PathBuf,
 }
 
+/// The factory `bioharness_host` loads for `[advisor]`, bundled in the engine payload.
+pub const ADVISOR_FACTORY: &str = "bioharness_modules.scientific_review:build_advisor";
+
+/// The route name the shell writes into `model-routes.toml`.
+pub const ADVISOR_ROUTE: &str = "default";
+
+const HOST_STATE_DIR: &str = ".bioharness";
+const HOST_CONFIG_NAME: &str = "config.toml";
+const REVIEW_DIR_NAME: &str = "review";
+
+/// Outcome of pointing a workspace's Host config at the bundled scientific reviewer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvisorConfig {
+    /// `<workspace>/.bioharness/config.toml`.
+    pub path: PathBuf,
+    /// `created`, `appended` or `kept` (an owner-written `[advisor]` table wins).
+    pub state: &'static str,
+}
+
+/// Render the `[advisor]` tables for one workspace.
+///
+/// Absolute paths only: the Host resolves relative ones against its own cwd, and the reviewer
+/// refuses a `routes_file` that is not absolute.
+#[must_use]
+pub fn render_advisor_block(workspace: &Path, routes_file: &Path, trace_dir: &Path) -> String {
+    format!(
+        "[advisor]\nfactory = \"{factory}\"\n\n[advisor.options]\nroute = \"{route}\"\n\
+         routes_file = \"{routes}\"\ntrace_dir = \"{trace}\"\nworkspace = \"{ws}\"\n",
+        factory = ADVISOR_FACTORY,
+        route = ADVISOR_ROUTE,
+        routes = escape_toml_string(&routes_file.display().to_string()),
+        trace = escape_toml_string(&trace_dir.display().to_string()),
+        ws = escape_toml_string(&workspace.display().to_string()),
+    )
+}
+
+/// Make `<workspace>/.bioharness/config.toml` name the bundled reviewer.
+///
+/// Without this the Host builds no advisor at all and every stage records `UNREVIEWED`, so the
+/// delivery state can never be reached. An existing `[advisor]` table is left untouched: the
+/// owner may have bound a different reviewer on purpose.
+///
+/// # Errors
+/// Any I/O failure, or a state directory that cannot be made owner-private (the Host ignores a
+/// config file that group/others can write).
+pub fn ensure_advisor(workspace: &Path, routes_file: &Path) -> Result<AdvisorConfig, String> {
+    let state_dir = workspace.join(HOST_STATE_DIR);
+    std::fs::create_dir_all(&state_dir)
+        .map_err(|error| format!("无法创建 {}：{error}", state_dir.display()))?;
+    restrict_dir(&state_dir)?;
+    let trace_dir = state_dir.join(REVIEW_DIR_NAME);
+    std::fs::create_dir_all(&trace_dir)
+        .map_err(|error| format!("无法创建 {}：{error}", trace_dir.display()))?;
+    restrict_dir(&trace_dir)?;
+
+    let path = state_dir.join(HOST_CONFIG_NAME);
+    let block = render_advisor_block(workspace, routes_file, &trace_dir);
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("无法读取 {}：{error}", path.display())),
+    };
+    let (text, state) = match existing {
+        None => (block, "created"),
+        Some(text) if text.contains("[advisor]") => {
+            return Ok(AdvisorConfig { path, state: "kept" });
+        }
+        Some(mut text) => {
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push('\n');
+            text.push_str(&block);
+            (text, "appended")
+        }
+    };
+    write_private(&path, text.as_bytes())?;
+    Ok(AdvisorConfig { path, state })
+}
+
 /// Resolve the two config paths under `dir`, creating `dir` with `0700`.
 ///
 /// # Errors
@@ -458,5 +538,60 @@ mod tests {
         assert!(plan.argv.iter().any(|arg| arg == "--token-file"));
         assert!(plan.token_file.starts_with(&workspace));
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn fresh_workspace(tag: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("bh-{tag}-{}", uuid::Uuid::new_v4()));
+        let workspace = root.join("ws");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let config = model_config(&root.join("cfg")).unwrap();
+        write_model_config(&config, "https://api.example.com/v1", "m", "sk-x", 2).unwrap();
+        (workspace, config.routes)
+    }
+
+    #[test]
+    fn a_workspace_without_a_config_gets_the_reviewer() {
+        let (workspace, routes) = fresh_workspace("advisor-new");
+        let done = ensure_advisor(&workspace, &routes).unwrap();
+        assert_eq!(done.state, "created");
+        assert_eq!(done.path, workspace.join(".bioharness").join("config.toml"));
+        let text = std::fs::read_to_string(&done.path).unwrap();
+        assert!(text.contains("[advisor]"));
+        assert!(text.contains("bioharness_modules.scientific_review:build_advisor"));
+        assert!(text.contains(&format!("routes_file = \"{}\"", routes.display())));
+        assert!(text.contains(&format!("workspace = \"{}\"", workspace.display())));
+        // The reviewer refuses a trace dir that does not exist, so it must be created here.
+        assert!(workspace.join(".bioharness").join("review").is_dir());
+        std::fs::remove_dir_all(workspace.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn an_existing_config_keeps_its_own_keys_and_gains_the_reviewer() {
+        let (workspace, routes) = fresh_workspace("advisor-append");
+        let state = workspace.join(".bioharness");
+        std::fs::create_dir_all(&state).unwrap();
+        let config = state.join("config.toml");
+        std::fs::write(&config, "# owner notes\nevidence_roots = [\"/data\"]\n").unwrap();
+        let done = ensure_advisor(&workspace, &routes).unwrap();
+        assert_eq!(done.state, "appended");
+        let text = std::fs::read_to_string(&config).unwrap();
+        assert!(text.starts_with("# owner notes"));
+        assert!(text.contains("evidence_roots"));
+        assert!(text.contains("[advisor]"));
+        std::fs::remove_dir_all(workspace.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn an_owner_bound_reviewer_is_never_replaced() {
+        let (workspace, routes) = fresh_workspace("advisor-kept");
+        let state = workspace.join(".bioharness");
+        std::fs::create_dir_all(&state).unwrap();
+        let config = state.join("config.toml");
+        let owner = "[advisor]\nfactory = \"bioharness_modules.mine:build\"\n";
+        std::fs::write(&config, owner).unwrap();
+        let done = ensure_advisor(&workspace, &routes).unwrap();
+        assert_eq!(done.state, "kept");
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), owner);
+        std::fs::remove_dir_all(workspace.parent().unwrap()).ok();
     }
 }

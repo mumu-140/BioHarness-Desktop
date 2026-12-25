@@ -37,6 +37,7 @@ PATHEX = [
     os.path.join(ROOT, "model-api", "src"),
     os.path.join(ROOT, "integration", "src"),
     os.path.join(ROOT, "receptor", "src"),
+    os.path.join(ROOT, "bioharness-module-scientific-review", "src"),
 ]
 for entry_path in reversed(PATHEX):
     if not os.path.isdir(entry_path):
@@ -82,6 +83,12 @@ HIDDEN = [
     "bioharness_receptor",
     "bioharness_model_api",
     "bioharness_integration",
+    # The scientific reviewer is named by `[advisor] factory` in host.toml, not by
+    # an import, so it must be listed or the payload ships without a reviewer.
+    "bioharness_modules.scientific_review",
+    "bioharness_modules.scientific_review.core_advisor",
+    "bioharness_modules.scientific_review.transport",
+    "bioharness_modules.scientific_review.method_fidelity",
     # Model routes resolve their provider lazily, so PyInstaller cannot see these.
     "openai",
     "pydantic_ai.models.openai",

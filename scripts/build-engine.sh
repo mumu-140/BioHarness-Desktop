@@ -54,6 +54,10 @@ mkdir -p "$BUILD/src"
 "${COPY[@]}" "$MODULES/shared/model-api" "$BUILD/src/"
 "${COPY[@]}" --exclude receptor "$MODULES/integration" "$BUILD/src/"
 "${COPY[@]}" "$MODULES/integration/receptor" "$BUILD/src/"
+# The default scientific reviewer. Core loads it at runtime by the name in
+# `[advisor] factory` (host.toml), so PyInstaller cannot discover it from an
+# import; it has to be staged here or every local run stays UNREVIEWED.
+"${COPY[@]}" "$MODULES/packages/bioharness-module-scientific-review" "$BUILD/src/"
 
 STAGED=$BUILD/src
 
@@ -78,7 +82,7 @@ for pyproject in sorted(staged.glob("*/pyproject.toml")):
     )
     print("  %s %s" % (name, version))
 METAEOF
-ENGINE_PATH="$STAGED/BioHarness/src:$STAGED/BioHarness-Projects/src:$STAGED/model-api/src:$STAGED/integration/src:$STAGED/receptor/src"
+ENGINE_PATH="$STAGED/BioHarness/src:$STAGED/BioHarness-Projects/src:$STAGED/model-api/src:$STAGED/integration/src:$STAGED/receptor/src:$STAGED/bioharness-module-scientific-review/src"
 
 echo "== 3/5 install third-party dependencies (wheels only)"
 VIRTUAL_ENV=$BUILD uv pip install -q pyinstaller \
@@ -101,6 +105,7 @@ VIRTUAL_ENV=$BUILD uv pip install -q pyinstaller \
 PYTHONPATH=$ENGINE_PATH "$BUILD/bin/python" - <<'PY'
 import bioharness, bioharness_host, bioharness_projects
 import bioharness_receptor.cli, bioharness_integration.manager, bioharness_model_api
+import bioharness_modules.scientific_review
 print("staged sources import ok")
 PY
 
