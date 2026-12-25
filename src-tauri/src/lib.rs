@@ -716,7 +716,11 @@ fn bundled_engine(app: tauri::AppHandle) -> Option<String> {
     let dir = base.join("engine").join("bh-engine");
     // `.exe` exists only on Windows, and checking both keeps this honest on every platform.
     let has_bh_project = dir.join("bh-project").is_file() || dir.join("bh-project.exe").is_file();
-    let resolved = has_bh_project.then(|| dir.to_string_lossy().to_string());
+    // Windows reports `resource_dir()` as `\\?\C:\…`, and a verbatim path cannot carry the
+    // forward slash the local argv builder used to join on: that was `os error 123`, and the
+    // installed app could not start a single owner command. Hand out the plain form instead.
+    let resolved = has_bh_project
+        .then(|| desktop_bridge::path_rules::simplify_verbatim(&dir.to_string_lossy()));
     // One line on stderr so a smoke run can prove the payload was found without a screenshot.
     eprintln!("bundled_engine -> {resolved:?}");
     resolved
