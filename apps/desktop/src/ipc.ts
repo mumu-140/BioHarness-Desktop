@@ -523,6 +523,20 @@ export async function startMixedReceptor(
   ) as LocalReceptorStatus;
 }
 
+/**
+ * Ask the shell about the Receptor it already owns, without starting one.
+ *
+ * The panel is a page, and a page that the operator navigated away from is unmounted: without
+ * this call a running service becomes invisible and its own "停止" button unreachable, while
+ * the process keeps listening.
+ */
+export async function localReceptorStatus(): Promise<LocalReceptorStatus> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：本机 Receptor 状态由桌面壳提供";
+  }
+  return JSON.parse(await invoke<string>("local_receptor_status")) as LocalReceptorStatus;
+}
+
 /** Stop the Receptor this shell started (a no-op when nothing is running). */
 export async function stopLocalReceptor(): Promise<LocalReceptorStatus> {
   if (!isTauriRuntime()) {

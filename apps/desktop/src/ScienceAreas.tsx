@@ -40,6 +40,7 @@ import {
   linkRequest,
   localModelConfig,
   readRunEvents,
+  localReceptorStatus,
   saveLocalModelConfig,
   testLocalModelConfig,
   startLocalReceptor,
@@ -424,6 +425,26 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
         if (!cancelled) {
           setServiceError(toBridgeError(caught).message);
         }
+      });
+    // The shell may already own a Receptor from an earlier visit to this page. Adopt it, so a
+    // running service stays visible and stoppable instead of turning into an orphan process.
+    void localReceptorStatus()
+      .then((status) => {
+        if (cancelled || status.running !== true) {
+          return;
+        }
+        setService(status);
+        if (status.url !== undefined) setUrl(status.url);
+        if (status.tokenFile !== undefined) setTokenFile(status.tokenFile);
+        if (status.workspace !== undefined && status.workspace !== "") {
+          // The service's workspace is a fact, not a suggestion: do not let the Cell follow
+          // effect overwrite what the running process actually serves.
+          setWorkspaceDirty(true);
+          setWorkspace(status.workspace);
+        }
+      })
+      .catch(() => {
+        // No shell, no service: nothing to adopt.
       });
     return () => {
       cancelled = true;
