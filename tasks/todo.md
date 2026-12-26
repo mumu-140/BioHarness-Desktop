@@ -542,3 +542,25 @@ The Windows click pass was possible because that machine was never locked. macOS
 
 - [ ] Windows 装机窗口只取到一张截图，点击级取证没在用户桌面上做（那是正在使用的桌面，不做接管）。
 - [ ] `tse 8.77` 卡住 TypeScript 上限这件事只在 PR 说明里写了，等它放开 `<6.1.0` 再评估 TS 7 原生编译器。
+
+## 2026-12-27 交付前夜：全量巡检整改、孤儿 Receptor、两端 0.1.2
+
+**做了什么**
+
+- [x] 巡检 #28（12 项，PR #29 / `aab54b4`，页头口径 PR #30 / `4ab97e2`）：20 个阻塞命令改 `#[tauri::command(async)]`（同步命令在 webview 事件线程跑，长任务会卡整窗）；`serves_same_scope` 让本机 Receptor 复用时校验工作区与派生 Direct，不一致直接拒并点名现服务；执行追踪工作区跟随 Cell 可被打断；端口改文本态（`sshPortText` / `portText`，`parsePort(...) ?? 22`）；`freshId()` 兜底 `crypto.randomUUID`；删除绑定二段确认；Panel 区分「未读取 / 待接入」；页头 chip 用运营口径（`owner-contracts→只读 owner` 等）；内置引擎提示条提到首屏可关；绑定卡加「刷新」；新增 `app_info` 命令与设置页「关于本构建 + 运行时与安全策略」；页脚加 `v{version} · {platform}/{arch}`。测试 58 / 41 / 18、`cargo test -p desktop-bridge` 160、clippy 0 告警。
+- [x] 装机实测发现新问题 #31（PR #32 / `bd2d983`）：功能区分页即 unmount，切走再回来本机 Receptor 的卡片、地址、`停止` 全丢，而 sidecar 仍在监听 → 界面看不见也停不掉的孤儿进程。修法：`ipc.ts` 增 `localReceptorStatus()`；`TraceArea` 挂载时回收壳里在跑的服务（`url`/`tokenFile`/`workspace` 一起回填，并置 `workspaceDirty` 防止被 Cell 跟随覆盖）。
+- [x] 版本 `0.1.1 → 0.1.2`（`src-tauri/tauri.conf.json`），两端重打。
+
+**验证**
+
+- [x] Windows 装机（`C:\build\inst29`，0.1.2）：起 Receptor 于 `C:/build/bhws29`（`127.0.0.1:10240`）→ 切设置页 → 切回执行追踪，卡片与 `停止` 仍在、地址为真实端口；点 `停止` 后端口释放、`bh-receptor.exe` 进程归零，证明接管的是同一句柄而不是占位显示。
+- [x] 正常关窗（点窗口关闭）后 `bh-receptor.exe` 与端口一并消失；**只有强杀进程才会留下子进程**（`Stop-Process -Force` 时出现过一个 9263 的残留，已手工清掉），这条写进验收说明。
+- [x] 长任务不卡窗口：装机窗口里点「测试连接」（真打到 Ark）期间切到设置页，设置页正常渲染并显示版本卡；Receptor 启动耗时十几秒，此间按钮显示「处理中…」而窗口仍可切页。注意 gcu 的 AX 点击每次固定 ~770 ms 开销，用它测绝对耗时不可靠，结论只取「命令在飞时界面可交互」。
+- [x] macOS 0.1.2 装入 `/Applications/BioHarness.app`（`CFBundleShortVersionString=0.1.2`），引擎载荷 5 个 CLI 齐全；界面证据改用 headless CDP 重出 5 张（断言：页头 `["只读 owner","未选 Cell"]`、追踪 chip「未读取」、绑定「暂无绑定」+刷新、设置「未读取 / 已接入」、对话「需切到 SSH」）。
+- [x] 包：mac `BioHarness_0.1.2_arm64.dmg` `140,581,690 B`，sha256 `60539170d09daf7c24115f4860f361592ec27a4147560be589c84b38dd4c4ce2`；Windows `BioHarness_0.1.2_x64-setup.exe` `133,562,705 B`，sha256 `D57BBF7CD5D7EF8B1B0528DFC74DC7905F42E53383C71299868D97B52AD0F824`，载荷摘要仍 `6b140eb72d2623fe`（1295 文件，引擎未动）。
+
+**未做 / 下一次**
+
+- [ ] tailwind 里仍有硬编码色值，没收敛到 `--bh-*` 令牌（低优先，记在 #28 第 13 项）。
+- [ ] `apps/desktop/package.json` 与各 crate 版本仍是 0.0.0 / 0.1.0，只有 `tauri.conf.json` 参与产物命名，暂未对齐。
+- [ ] Windows 侧没重复跑 `accept-advisor` 全链路，理由是同载荷摘要（引擎未变），mac 已用装机二进制跑通。
