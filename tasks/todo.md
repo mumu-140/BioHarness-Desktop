@@ -519,3 +519,26 @@ The Windows click pass was possible because that machine was never locked. macOS
 
 - [ ] 装机 GUI 点击级截图仍缺（Mac Mini 屏幕锁）。
 - [ ] 开发依赖审计 62 条（构建链与测试框架老版本，不进安装包）未升级。
+
+## 2026-12-26 收尾三件：0.9.3 发版、开发依赖清零漏洞、点击级证据
+
+**做了什么**
+
+- [x] 正式发 **scientific-review 0.9.3**（Modules #267 → PR #268，合并提交 `3e7ee16`）：`0.9.2` 及更早清单一律不动，0.3.1 的适配作为新版本落地；`pyproject` 依赖改钉 `bioharness-model-api==0.3.1`，新增 `manifests/0.9.3.json`（revision 指分支前一提交 `9618353`、tree `50faa0a…`），契约测试常量与商店目录 `docs/module-store/{catalog.json,index.html}` 按规范脚本再生。
+  - 为让清单位于 main 历史，PR 用 **merge commit** 而不是 squash：否则 `test_pinned_source_trees_match_git` 在主干上永远解析不到这个 revision。
+  - 顺手修掉这盏常红灯：`memory 0.1.0/0.1.1` 的 pin 在仓库历史重写后已不是 main 祖先（GitHub 仍按 SHA 提供对象），改成**具名豁免** `LEGACY_PINS_OUTSIDE_HISTORY` 并写清原因（#269 / PR #270），其它 pin 仍逐个校验。
+- [x] 开发依赖整链升级（Desktop #26 → PR #27，合并提交 `986b40b`）：vite `6.0.7→8.4.6`、`@vitejs/plugin-react 4.3.4→6.4.0`、vitest `2.1.8→5.1.2`、eslint `9.17.0→10.17.0`、typescript-eslint `8.18.1→8.77.0`、tailwind `4.1.13→4.3.5`、`@tauri-apps/cli 2→2.13.1`、`@tauri-apps/api 2.1.1→2.13.0`；TypeScript 停在 `5.9.3`（tse 8.77 的 peer 是 `<6.1.0`，不能跟 7.x）。
+  - 本地 npmmirror 没有 audit 端点，审计走 `--registry https://registry.npmjs.org`：**52 条（5 critical / 23 high / 20 moderate / 4 low）→ 0**。
+- [x] 两端引擎按 0.9.3 重建、安装包统一重打（这轮只出一次包）：mac `154M` 载荷、Windows `161.7 MB`（`_internal` 内有 `bioharness_module_scientific_review-0.9.3.dist-info`）。
+
+**验证**
+
+- [x] macOS：坏路由 `doctor --ask-advisor` 打出 `ReviewConfigError: model route 'no-such-route': RouteConfigError: no chat route named 'no-such-route'`；`accept-advisor.sh` 用**装机二进制**跑真模型，plan REVIEWED / SUPPORTED、deliver REVIEWED / SUPPORTED、`DELIVERED`。
+- [x] Windows：装机后（`C:\build\inst27`）同样打出根因；`science_begin → plan → submit → deliver` 真模型跑通，`plan_review` / `delivery_review` 均 REVIEWED / SUPPORTED、`phase: DELIVERED`；`bioharness-desktop.exe` 拉起存活 12s；安装后的 exe 里能 grep 到 `index-AOWKN7S5.js`、`index-BuK4jxdB.css`，即新产物确实进了包。
+- [x] 界面证据：macOS 屏仍锁，改为对**与安装包同一份**的构建产物做脚本化点击（9 个能力区逐个点、通道切 SSH 后表单随之变形、填模板后点「校验并保存」得到「当前在浏览器预览：混合绑定必须由桌面壳校验」），产物名 `index-Ce6y0WHS.js` / `index-DRVQNMQB.css` 与装机 app 二进制内嵌的资源名逐一对应。Windows 侧拿到真实装机窗口截图（页脚「桌面壳已就绪」，非浏览器预览）。
+- [x] 包体积 / 摘要：mac dmg `141,733,323 B`，sha256 `f84e7061249eb6b54a39b88362591727166056c9c12d5941bc0bb32be89eaefa`；Windows `BioHarness_0.1.0_x64-setup.exe` `133,523,390 B`，sha256 `F3D20D885E3D56229C8543BABE85B05C952E2753ED14DB67CD62A65CD2F78166`，载荷摘要 `6b140eb72d2623fe`（1295 文件）。
+
+**未做 / 下一次**
+
+- [ ] Windows 装机窗口只取到一张截图，点击级取证没在用户桌面上做（那是正在使用的桌面，不做接管）。
+- [ ] `tse 8.77` 卡住 TypeScript 上限这件事只在 PR 说明里写了，等它放开 `<6.1.0` 再评估 TS 7 原生编译器。
