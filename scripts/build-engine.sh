@@ -85,6 +85,10 @@ METAEOF
 ENGINE_PATH="$STAGED/BioHarness/src:$STAGED/BioHarness-Projects/src:$STAGED/model-api/src:$STAGED/integration/src:$STAGED/receptor/src:$STAGED/bioharness-module-scientific-review/src"
 
 echo "== 3/5 install third-party dependencies (wheels only)"
+# The model SDKs are hard requirements: `bioharness_model_api._stainless` imports
+# both openai and anthropic at module level, and `_replay.google_client` refuses
+# any google-genai other than the validated 2.34.0. Leaving them out made every
+# real call in the frozen payload die with ModuleNotFoundError (issue #22).
 VIRTUAL_ENV=$BUILD uv pip install -q pyinstaller \
   "pydantic>=2.9,<3" \
   "mcp==2.3.0" \
@@ -95,7 +99,8 @@ VIRTUAL_ENV=$BUILD uv pip install -q pyinstaller \
   "rfc8785>=0.1,<1" \
   "jsonschema>=4.23,<5" \
   "networkx>=3,<4" \
-  "pydantic-ai-slim[openai,retries]>=2.75,<3" \
+  "pydantic-ai-slim[openai,anthropic,google,retries]>=2.75,<3" \
+  "google-genai==2.34.0" \
   "tomlkit>=0.13.3,<1" \
   "starlette>=0.47,<2" \
   "uvicorn>=0.38,<1" \

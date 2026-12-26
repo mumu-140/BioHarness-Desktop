@@ -438,3 +438,36 @@ The Windows click pass was possible because that machine was never locked. macOS
 **没做（外部条件，需要打包机）**
 
 - [ ] 重打 macOS / Windows 安装包并装机点一遍「切协议 → 填内网地址 → 点测试连接」：打包机是 Mac Mini，本轮多环境切换不可达；代码与门禁已绿，出包后再补点击级证据。
+
+## 装机包里的模型调用全是坏的（issue #22，2026-12-26）
+
+重打 macOS 包之后按 `doctor --ask-advisor` 复核通路，发现装机版里**每一次真实模型调用都失败**，而源码环境完全正常。这是本轮重打载荷暴露出来的既有缺陷，不是 #20 引入的。
+
+**根因**
+
+- `shared/model-api/_stainless.py` 在模块顶层无条件 `from anthropic import AsyncAnthropic`，而 `scripts/engine/bh-engine.spec` 把 `anthropic` 写进了 `EXCLUDES`、`build-engine.sh` 也只装 `pydantic-ai-slim[openai,retries]`。
+- 冻结载荷里一构造 OpenAI 客户端就 `ModuleNotFoundError: No module named 'anthropic'`；科学评审模块把 `_run()` 的异常统一包成 `ReviewConfigError`，Core 只记类名，界面上只剩「advisor failed: ReviewConfigError」。
+- 同一层还有第二个洞：`_replay.google_client` 只认 `google-genai==2.34.0`，载荷里既没装 google 也不用这个版本，`protocol="google"` 必然 `RuntimeError`。
+
+**定位方式（可复用）**
+
+- 用 `PyInstaller.archive.readers` 把载荷 exe 的 `PYZ.pyz` 抽到磁盘、与 `_internal` 合并，得到与冻结环境等价的模块集，再用装机的 `model-routes.toml` 复现，直接拿到真实栈（`_stainless.py:2 ModuleNotFoundError: anthropic`）。
+- 旁证：`bh-receptor chat` 只报 `(ModuleNotFoundError)`、`doctor` 只报 `ReviewConfigError`，都不能定位；`bh-receptor info` 不构造客户端，所以是绿的。
+
+**修法**
+
+- [x] `build-engine.sh`：依赖改成 `pydantic-ai-slim[openai,anthropic,google,retries]` 并显式钉 `google-genai==2.34.0`。
+- [x] `bh-engine.spec`：`EXCLUDES` 去掉 `anthropic`；`HIDDEN` 补 `anthropic`、`google.genai`、`pydantic_ai.models/providers` 的 anthropic、google 与 `pydantic_ai.retries`。
+
+**验证（装机路径，`/Applications/BioHarness.app`）**
+
+- [x] `bh-receptor chat`（装机 `model-routes.toml`，真实方舟路由）→ 返回 `OK`。
+- [x] `bioharness-host doctor --ask-advisor` → `workspace/state/config/evidence-roots/mcp-package/advisor` 全 `OK`。
+- [x] `scripts/accept-advisor.sh` → `ok:true`，plan `REVIEWED/SUPPORTED`、deliver `REVIEWED/SUPPORTED`，4 条 trace 全 `REVIEWED`、`model_responses=1`。
+- [x] 四协议构造客户端：`anthropic` / `google` / `openai-responses` 对死端口分别给 `ModelConnectionError`（说明 SDK 已在、连上了才失败），`openai` 真实路由返回正常文本。
+- [x] 新包 `141,725,865 B`、sha256 `2e91a4dc…`，已装入 `/Applications`；`sanitize-check` / `floor-guard` 全绿。
+
+**未做**
+
+- [ ] Windows 包未按新 spec 重打：同一份 spec 的 Windows 包在旧 `EXCLUDES` 下生成的，装到客户机上同样会坏，需在 Windows 机重跑 `package-windows.ps1`。
+- [ ] 装机 GUI 点击证据仍缺：Mac Mini 屏幕锁着（`CGSSessionScreenIsLocked`=1），本轮只能用 CLI 证明链路通。

@@ -45,7 +45,10 @@ for entry_path in reversed(PATHEX):
     sys.path.insert(0, entry_path)
 
 EXCLUDES = [
-    "anthropic",
+    # `anthropic` used to be excluded here, which broke every real model call:
+    # `bioharness_model_api._stainless` imports both SDKs at module level, so the
+    # payload raised ModuleNotFoundError: No module named 'anthropic' the moment a
+    # route opened an OpenAI client (issue #22). It is a hard dependency now.
     "pydantic_ai_harness",
     "uvloop",
     "psycopg",
@@ -90,9 +93,18 @@ HIDDEN = [
     "bioharness_modules.scientific_review.transport",
     "bioharness_modules.scientific_review.method_fidelity",
     # Model routes resolve their provider lazily, so PyInstaller cannot see these.
+    # `_stainless` subclasses both SDK clients at import time, and #20 lets the
+    # owner pick any of the four protocols, so all providers ship (issue #22).
     "openai",
+    "anthropic",
+    "google.genai",
     "pydantic_ai.models.openai",
     "pydantic_ai.providers.openai",
+    "pydantic_ai.models.anthropic",
+    "pydantic_ai.providers.anthropic",
+    "pydantic_ai.models.google",
+    "pydantic_ai.providers.google",
+    "pydantic_ai.retries",
 ]
 
 
