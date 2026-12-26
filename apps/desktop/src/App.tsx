@@ -118,53 +118,71 @@ export function App(): ReactElement {
     }
   }, [form]);
 
+  const active = CAPABILITY_AREAS.find((item) => item.id === area);
+
   return (
-    <div className="flex h-full">
-      <nav className="w-52 shrink-0 border-r border-slate-200 bg-white px-3 py-5">
-        <div className="mb-6 px-2">
-          <p className="text-base font-semibold text-slate-900">BioHarness</p>
-          <p className="text-xs text-slate-500">桌面科研工作台 · D1</p>
+    <div className="bh-shell">
+      <nav className="bh-sidebar" aria-label="能力区">
+        <div className="bh-brand">
+          <span className="bh-brand-mark" aria-hidden="true">
+            <BrandGlyph />
+          </span>
+          <div className="min-w-0">
+            <p className="bh-brand-name">BioHarness</p>
+            <p className="bh-brand-sub">桌面科研工作台</p>
+          </div>
         </div>
-        <ul className="space-y-1">
+
+        <div className="bh-nav">
           {CAPABILITY_AREAS.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => setArea(item.id)}
-                aria-current={area === item.id ? "page" : undefined}
-                className={`w-full rounded-md px-3 py-2 text-left text-sm ${
-                  area === item.id
-                    ? "bg-slate-900 text-white"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                {item.label}
-              </button>
-            </li>
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setArea(item.id)}
+              aria-current={area === item.id ? "page" : undefined}
+              className="bh-nav-item"
+            >
+              <span className="bh-nav-icon" aria-hidden="true">
+                <AreaGlyph id={item.id} />
+              </span>
+              {item.label}
+            </button>
           ))}
-        </ul>
-        <p className="mt-6 px-2 text-[11px] leading-5 text-slate-400">
-          {tauri ? "桌面壳已就绪" : "浏览器预览模式：桥接不可用"}
-        </p>
+        </div>
+
+        <div className="bh-sidebar-foot">
+          <span className="bh-runtime">
+            <span className={`bh-dot ${tauri ? "" : "bh-dot--idle"}`} aria-hidden="true" />
+            {tauri ? "桌面壳已就绪" : "浏览器预览：桥接不可用"}
+          </span>
+          <span>只读 owner · 不写入不执行</span>
+        </div>
       </nav>
 
-      <main className="flex-1 overflow-auto px-8 py-6">
-        <header className="mb-5 flex items-baseline justify-between">
-          <h1 className="text-lg font-semibold text-slate-900">
-            {CAPABILITY_AREAS.find((item) => item.id === area)?.label}
-          </h1>
-          <span className="text-xs text-slate-400">三层状态分开显示，不合并</span>
+      <div className="bh-main">
+        <header className="bh-header">
+          <div className="min-w-0">
+            <h1>{active?.label ?? "BioHarness"}</h1>
+            <p className="bh-header-sub">{AREA_BLURB[area]}</p>
+          </div>
+          <div className="bh-header-meta">
+            <span className="bh-chip">{active?.surface ?? "local"}</span>
+            <span className="bh-chip bh-chip--ready">三层状态分开显示</span>
+          </div>
         </header>
 
-        {badge === null ? (
-          <p className="mb-5 rounded-lg border border-dashed border-slate-300 px-4 py-3 text-xs text-slate-500">
-            尚无链路记录：工作台只读取 owner，不写入、不执行任务。
-          </p>
-        ) : (
-          <div className="mb-5">
-            <StatusBanner reading={DEFAULT_READING} detail={`桥接返回：${badge}`} />
-          </div>
-        )}
+        <main className="bh-content">
+          <div className="bh-stack">
+            {badge === null ? (
+              <p className="bh-empty">
+                <span className="bh-empty-icon" aria-hidden="true">
+                  i
+                </span>
+                尚无链路记录：工作台只读取 owner，不写入、不执行任务。
+              </p>
+            ) : (
+              <StatusBanner reading={DEFAULT_READING} detail={`桥接返回：${badge}`} />
+            )}
 
         {area === "console" && (
           <ConsoleArea
@@ -179,26 +197,26 @@ export function App(): ReactElement {
         {area === "host" && (
           <Panel title="连接配置（本机 / SSH）" state="ready">
             <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
-              <label className="text-xs text-slate-500">
+              <label className="bh-label">
                 标识
                 <input
-                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                  className="mt-1 w-full bh-input"
                   value={form.id}
                   onChange={(event) => setForm({ ...form, id: event.target.value })}
                 />
               </label>
-              <label className="text-xs text-slate-500">
+              <label className="bh-label">
                 名称
                 <input
-                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                  className="mt-1 w-full bh-input"
                   value={form.displayName}
                   onChange={(event) => setForm({ ...form, displayName: event.target.value })}
                 />
               </label>
-              <label className="text-xs text-slate-500">
+              <label className="bh-label">
                 通道
                 <select
-                  className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                  className="mt-1 w-full bh-input"
                   value={form.transport}
                   onChange={(event) =>
                     setForm({ ...form, transport: event.target.value as "local" | "ssh" })
@@ -212,7 +230,7 @@ export function App(): ReactElement {
                 <label className="text-xs text-slate-500 sm:col-span-2">
                   本机 CLI 目录（绝对路径，可留空走 PATH）
                   <input
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                    className="mt-1 w-full bh-input"
                     value={form.localBinDir}
                     onChange={(event) => setForm({ ...form, localBinDir: event.target.value })}
                   />
@@ -220,29 +238,29 @@ export function App(): ReactElement {
               )}
               {form.transport === "ssh" && (
                 <>
-                  <label className="text-xs text-slate-500">
+                  <label className="bh-label">
                     主机
                     <input
-                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                      className="mt-1 w-full bh-input"
                       value={form.host}
                       onChange={(event) => setForm({ ...form, host: event.target.value })}
                     />
                   </label>
-                  <label className="text-xs text-slate-500">
+                  <label className="bh-label">
                     端口
                     <input
                       type="number"
-                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                      className="mt-1 w-full bh-input"
                       value={form.sshPort}
                       onChange={(event) =>
                         setForm({ ...form, sshPort: Number(event.target.value) })
                       }
                     />
                   </label>
-                  <label className="text-xs text-slate-500">
+                  <label className="bh-label">
                     登录用户
                     <input
-                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                      className="mt-1 w-full bh-input"
                       value={form.user}
                       onChange={(event) => setForm({ ...form, user: event.target.value })}
                     />
@@ -250,7 +268,7 @@ export function App(): ReactElement {
                   <label className="text-xs text-slate-500 sm:col-span-2">
                     私钥绝对路径（不保存密钥本体）
                     <input
-                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                      className="mt-1 w-full bh-input"
                       value={form.identityFile}
                       onChange={(event) => setForm({ ...form, identityFile: event.target.value })}
                     />
@@ -262,11 +280,11 @@ export function App(): ReactElement {
               <button
                 type="button"
                 onClick={() => void probe()}
-                className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white"
+                className="bh-btn bh-btn--primary"
               >
                 交给桥接校验
               </button>
-              {notice !== null && <span className="text-xs text-slate-500">{notice}</span>}
+              {notice !== null && <span className="bh-label">{notice}</span>}
             </div>
 
             {form.transport === "local" && (
@@ -275,7 +293,7 @@ export function App(): ReactElement {
                   <button
                     type="button"
                     onClick={() => void checkLocal()}
-                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+                    className="bh-btn"
                   >
                     本机 CLI 探活（三个 CLI --help）
                   </button>
@@ -380,10 +398,83 @@ export function App(): ReactElement {
             这一块等 Track A 的下一步：先只读 owner 契约，再接 Receptor 轮次。
           </Panel>
         )}
-      </main>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
+
+/** A small molecular mark: two orbits and a nucleus, drawn with the brand gradient. */
+function BrandGlyph(): ReactElement {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <ellipse cx="12" cy="12" rx="9" ry="4.2" stroke="currentColor" strokeWidth="1.5" />
+      <ellipse
+        cx="12"
+        cy="12"
+        rx="9"
+        ry="4.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        transform="rotate(60 12 12)"
+      />
+      <ellipse
+        cx="12"
+        cy="12"
+        rx="9"
+        ry="4.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        transform="rotate(120 12 12)"
+      />
+      <circle cx="12" cy="12" r="2.1" fill="currentColor" />
+    </svg>
+  );
+}
+
+const AREA_GLYPHS: Record<string, string> = {
+  console: "M4 13h5l2 4h2l2-4h5",
+  canvas: "M4 5h16v11H4zM8 20h8M12 16v4",
+  workflow: "M5 6h5v5H5zM14 13h5v5h-5zM10 8.5h4a2 2 0 0 1 2 2v2.5",
+  dialogue: "M4 6h16v9H9l-5 4z",
+  trace: "M4 15l4-6 4 4 4-7 4 5",
+  evidence: "M7 4h7l4 4v12H7zM14 4v4h4",
+  capabilities: "M12 3l7 4v10l-7 4-7-4V7zM12 12l7-5M12 12v9",
+  host: "M4 6h16v5H4zM4 13h16v5H4zM8 8.5h.01M8 15.5h.01",
+  settings: "M5 8h14M5 16h14M9 5.5v5M15 13.5v5",
+};
+
+function AreaGlyph({ id }: { readonly id: string }): ReactElement {
+  const path = AREA_GLYPHS[id] ?? "M5 5h14v14H5z";
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
+const AREA_BLURB: Record<AreaId, string> = {
+  console: "读取 owner 工作区里的 Project 与 Cell，只读、不写、不执行",
+  canvas: "一个 Cell 的意图、记录与本地产物，未声明的字段如实留白",
+  workflow: "Core 的科学请求与阶段：计划、提交、交付各自独立评审",
+  dialogue: "Receptor 的轮次与事件流，配三层状态显示",
+  trace: "逐帧读执行事件，成功不等于交付",
+  evidence: "证据引用与交付记录，空就是空",
+  capabilities: "Cell 声明的能力引用，不推断任何工具箱",
+  host: "本机与 SSH 通道配置、模块热插拔与绑定",
+  settings: "运行时与安全策略：外网、远端命令与密钥各守什么线",
+};
 
 interface ConsoleProps {
   readonly rawProfile: string;
@@ -448,10 +539,10 @@ function ConsoleArea({
   return (
     <Panel title="工作台 · 只读读取 owner" state="ready">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           owner 工作区根目录（绝对路径）
           <input
-            className="mt-1 w-96 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-96 bh-input"
             placeholder="/srv/owner/workspace"
             value={root}
             onChange={(event) => onRootChange(event.target.value)}
@@ -461,16 +552,33 @@ function ConsoleArea({
           type="button"
           onClick={() => void loadProjects()}
           disabled={phase === "discovering"}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+          className="bh-btn bh-btn--primary disabled:opacity-50"
         >
           {phase === "discovering" ? "读取中…" : "读取项目"}
         </button>
       </div>
 
       {error !== null && (
-        <p className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           {error}
         </p>
+      )}
+
+      {discovery === null && cells === null && phase !== "failed" && (
+        <ol className="mt-5 grid gap-3 sm:grid-cols-3">
+          {CONSOLE_STEPS.map((step, index) => (
+            <li
+              key={step.title}
+              className="rounded-xl border border-slate-200 bg-gradient-to-b from-white to-slate-50/70 px-3.5 py-3"
+            >
+              <span className="text-[11px] font-semibold text-indigo-500">
+                0{index + 1}
+              </span>
+              <p className="mt-1 text-[13px] font-medium text-slate-800">{step.title}</p>
+              <p className="mt-1 text-[11px] leading-5 text-slate-500">{step.body}</p>
+            </li>
+          ))}
+        </ol>
       )}
 
       {discovery !== null && (
@@ -481,17 +589,20 @@ function ConsoleArea({
               ? `，另有 ${discovery.scanErrors.length} 处扫描告警`
               : ""}
           </p>
-          <ul className="mt-2 divide-y divide-slate-100">
+          <ul className="mt-2 space-y-2">
             {discovery.projects.map((project) => (
-              <li key={project.root} className="flex items-center justify-between py-2">
-                <div>
-                  <p className="text-sm text-slate-800">{project.root}</p>
+              <li
+                key={project.root}
+                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-slate-800">{project.root}</p>
                   <p className="text-[11px] text-slate-400">store={project.store}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void loadCells(project.root)}
-                  className="rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-700"
+                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600"
                 >
                   {activeRoot === project.root && phase === "cells" ? "读取中…" : "读取 Cell"}
                 </button>
@@ -518,8 +629,10 @@ function ConsoleArea({
               return (
                 <li
                   key={cell.cellId}
-                  className={`rounded-md border px-3 py-2 ${
-                    active ? "border-slate-900 bg-slate-50" : "border-slate-200"
+                  className={`rounded-xl border px-3 py-2 transition ${
+                    active
+                      ? "border-indigo-300 bg-indigo-50/70 ring-1 ring-indigo-200"
+                      : "border-slate-200 bg-white hover:border-slate-300"
                   }`}
                 >
                   <div className="flex items-baseline justify-between gap-3">
@@ -535,10 +648,10 @@ function ConsoleArea({
                             name: cell.name,
                           })
                         }
-                        className={`rounded-md border px-2 py-0.5 text-[11px] ${
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
                           active
-                            ? "border-slate-900 bg-slate-900 text-white"
-                            : "border-slate-300 text-slate-700"
+                            ? "border-indigo-500 bg-indigo-500 text-white"
+                            : "border-slate-300 text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
                         }`}
                       >
                         {active ? "已选中" : "选中"}
@@ -620,18 +733,18 @@ function DialogueArea({ rawProfile, transport, selection }: DialogueProps): Reac
     <Panel title="对话 · Receptor 事件流（只读，可续传）" state="ready">
       {resumePanel}
       <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           Receptor 地址（仅 loopback）
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
           />
         </label>
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           token 文件绝对路径（不读取内容）
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={tokenFile}
             onChange={(event) => setTokenFile(event.target.value)}
           />
@@ -639,7 +752,7 @@ function DialogueArea({ rawProfile, transport, selection }: DialogueProps): Reac
         <label className="text-xs text-slate-500 sm:col-span-2">
           run id
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={runId}
             onChange={(event) => setRunId(event.target.value)}
           />
@@ -650,7 +763,7 @@ function DialogueArea({ rawProfile, transport, selection }: DialogueProps): Reac
           type="button"
           onClick={() => void load(null)}
           disabled={busy}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+          className="bh-btn bh-btn--primary disabled:opacity-50"
         >
           {busy ? "读取中…" : "读取事件流"}
         </button>
@@ -715,3 +828,10 @@ const DEFAULT_READING: LayerReading = {
   execution: "SUCCEEDED",
   scientific: "OPEN",
 };
+
+/** 空工作台时的三步引导，纯展示、不触发任何调用。 */
+const CONSOLE_STEPS: ReadonlyArray<{ title: string; body: string }> = [
+  { title: "填根目录", body: "指向 owner 工作区根目录，只读扫描其中的 Project。" },
+  { title: "选 Project", body: "读到 Project 后挑一个，继续读它下面的 Cell。" },
+  { title: "选中 Cell", body: "选中后上方状态条会带上该 Cell，其余面板跟着联动。" },
+];

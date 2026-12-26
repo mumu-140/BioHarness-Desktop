@@ -163,7 +163,7 @@ export function CanvasArea({
       </Panel>
 
       <Panel title={`研究画布 · ${selection.name}`} state={detail === null ? "pending" : "ready"}>
-        {loading && <p className="text-xs text-slate-500">读取 cell show…</p>}
+        {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
           <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             <p>{error}</p>
@@ -228,7 +228,7 @@ export function EvidenceArea({ rawProfile, selection }: AreaProps): ReactElement
   }
   return (
     <Panel title={`证据与交付 · ${selection.name}`} state={detail === null ? "pending" : "ready"}>
-      {loading && <p className="text-xs text-slate-500">读取 cell show…</p>}
+      {loading && <p className="bh-label">读取 cell show…</p>}
       {error !== null && (
         <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <p>{error}</p>
