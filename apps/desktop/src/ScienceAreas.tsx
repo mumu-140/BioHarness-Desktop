@@ -40,12 +40,14 @@ import {
   localModelConfig,
   readRunEvents,
   saveLocalModelConfig,
+  testLocalModelConfig,
   startLocalReceptor,
   stopLocalReceptor,
   streamRunEvents,
   toBridgeError,
   type LocalModelConfig,
   type LocalReceptorStatus,
+  type ModelProbeResult,
 } from "./ipc.js";
 
 /** Convert Core's answer into the four-banner signals we can actually justify. */
@@ -378,8 +380,17 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
 
   // Local service controls. Kept in this panel because this is the only place that needs a
   // running Receptor, and filling the two inputs below is the whole point of starting one.
-  const [modelForm, setModelForm] = useState({ baseUrl: "", model: "", apiKey: "" });
+  const [modelForm, setModelForm] = useState({
+    baseUrl: "",
+    model: "",
+    apiKey: "",
+    protocol: "openai",
+  });
   const [config, setConfig] = useState<LocalModelConfig | null>(null);
+  // Kept apart from `serviceError`: a failed probe is a statement about the values in the
+  // form, not about the service that is already saved and running.
+  const [probe, setProbe] = useState<ModelProbeResult | null>(null);
+  const [probeBusy, setProbeBusy] = useState(false);
   const [service, setService] = useState<LocalReceptorStatus | null>(null);
   const [serviceError, setServiceError] = useState<string | null>(null);
   const [serviceBusy, setServiceBusy] = useState(false);
@@ -394,6 +405,11 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
       .then((next) => {
         if (!cancelled) {
           setConfig(next);
+          // An installed route keeps the protocol it was written with; an empty form starts
+          // from whatever is on disk instead of silently offering to rewrite it as `openai`.
+          if (next.protocol !== undefined && next.protocol !== "") {
+            setModelForm((prev) => ({ ...prev, protocol: next.protocol ?? "openai" }));
+          }
         }
       })
       .catch((caught: unknown) => {
@@ -411,15 +427,47 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
     setServiceError(null);
     try {
       setConfig(
-        await saveLocalModelConfig(modelForm.baseUrl, modelForm.model, modelForm.apiKey),
+        await saveLocalModelConfig(
+          modelForm.baseUrl,
+          modelForm.model,
+          modelForm.apiKey,
+          modelForm.protocol,
+        ),
       );
-      setModelForm({ baseUrl: "", model: "", apiKey: "" });
+      setModelForm({ baseUrl: "", model: "", apiKey: "", protocol: modelForm.protocol });
     } catch (caught) {
       setServiceError(toBridgeError(caught).message);
     } finally {
       setServiceBusy(false);
     }
   }, [modelForm]);
+
+  const probeModel = useCallback(async () => {
+    setProbeBusy(true);
+    setProbe(null);
+    try {
+      setProbe(
+        await testLocalModelConfig(
+          rawProfile,
+          modelForm.baseUrl,
+          modelForm.model,
+          modelForm.apiKey,
+          modelForm.protocol,
+        ),
+      );
+    } catch (caught) {
+      // A transport-level refusal (no engine, bad profile) has no engine verdict to show, so
+      // it is reported as a failed probe with the shell's own words.
+      setProbe({
+        ok: false,
+        status: "PROBLEM",
+        detail: toBridgeError(caught).message,
+        elapsedMs: 0,
+      });
+    } finally {
+      setProbeBusy(false);
+    }
+  }, [modelForm, rawProfile]);
 
   const startService = useCallback(async () => {
     setServiceBusy(true);
@@ -538,7 +586,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
           </p>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-xs text-slate-500">
-              模型地址（https 或本机 127.0.0.1）
+              模型地址（https；本机或内网可用 http）
               <input
                 className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
                 placeholder="https://api.example.com/v1"
@@ -570,6 +618,24 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
                 }
               />
             </label>
+            <label className="text-xs text-slate-500">
+              协议
+              <select
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                value={modelForm.protocol}
+                onChange={(event) =>
+                  setModelForm((prev) => ({ ...prev, protocol: event.target.value }))
+                }
+              >
+                {(config?.protocols ?? ["openai", "openai-responses", "anthropic", "google"]).map(
+                  (protocol) => (
+                    <option key={protocol} value={protocol}>
+                      {protocol}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -580,15 +646,42 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
             >
               保存模型配置
             </button>
+            <button
+              type="button"
+              onClick={() => void probeModel()}
+              disabled={probeBusy}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+            >
+              {probeBusy ? "测试中…（真实调用一次模型）" : "测试连接"}
+            </button>
             {config !== null && (
               <span className="text-[11px] text-slate-500">
                 {config.configured
-                  ? `已配置：${config.model} @ ${config.baseUrl}`
+                  ? `已配置：${config.model} @ ${config.baseUrl}${
+                      config.protocol === undefined ? "" : `（${config.protocol}）`
+                    }`
                   : "尚未配置模型"}{" "}
                 · {config.routesFile}
               </span>
             )}
           </div>
+          {probe !== null && (
+            <p
+              className={
+                probe.ok
+                  ? "text-[11px] leading-relaxed text-emerald-700"
+                  : "text-[11px] leading-relaxed text-rose-700"
+              }
+            >
+              {probe.ok ? "连接通过" : "连接失败"}（{probe.elapsedMs} ms）：{probe.detail}
+              {probe.fix === undefined || probe.fix === null || probe.fix === ""
+                ? ""
+                : ` · 建议：${probe.fix}`}
+              {probe.otherProblems !== undefined && probe.otherProblems.length > 0
+                ? ` · 另有 ${probe.otherProblems.length} 项与模型无关的检查未通过`
+                : ""}
+            </p>
+          )}
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-64 text-xs text-slate-500">
               工作区（owner 根目录，脚本会在此建 .bioharness/）

@@ -182,9 +182,7 @@ fn is_absolute_path(value: &str) -> bool {
 
 /// Whether any path segment is the parent directory `..`, on either separator.
 fn has_parent_segment(value: &str) -> bool {
-    value
-        .split(['/', '\\'])
-        .any(|segment| segment == "..")
+    value.split(['/', '\\']).any(|segment| segment == "..")
 }
 
 fn validate_identity_path(value: &str) -> Result<(), ProfileError> {

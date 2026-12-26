@@ -223,7 +223,10 @@ pub fn parse_core_now(stdout: &str) -> Result<CoreNowOutcome, OwnerError> {
         concerns: raw
             .open_concerns
             .into_iter()
-            .map(|concern| CoreConcern { about: concern.about, concern: concern.concern })
+            .map(|concern| CoreConcern {
+                about: concern.about,
+                concern: concern.concern,
+            })
             .collect(),
     }))
 }

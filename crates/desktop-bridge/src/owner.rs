@@ -638,10 +638,7 @@ mod tests {
     fn accepts_windows_roots_so_the_owner_surface_is_not_posix_only() {
         // A Windows machine hands the same argv shape with a drive root; refusing it here
         // made every owner call fail on Windows while Core and Modules already ran there.
-        assert_eq!(
-            validate_root(r"C:\build\bhws4").unwrap(),
-            r"C:\build\bhws4"
-        );
+        assert_eq!(validate_root(r"C:\build\bhws4").unwrap(), r"C:\build\bhws4");
         assert_eq!(validate_root("C:/build/bhws4").unwrap(), "C:/build/bhws4");
         assert_eq!(
             validate_root(r"\\server\share\owner").unwrap(),

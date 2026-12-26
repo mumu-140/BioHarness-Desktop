@@ -13,13 +13,14 @@ pub mod runner;
 use tauri::Manager;
 
 use desktop_bridge::{
-    authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
-    continue_argv, ensure_advisor, events_argv, model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
-    parse_record_document, pick_port, plan_sidecar_with_direct, pump_stream, read_model_config,
-    read_core_requests, record_read_argv, request_link_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
+    authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv,
+    continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, model_config,
+    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_doctor,
+    parse_record_document, pick_port, plan_sidecar_with_direct, probe_argv, pump_stream,
+    read_core_requests, read_model_config, record_read_argv, request_link_argv, runs_argv,
+    wait_until_listening, write_model_config, BindingSet, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
-    Transport,
-    ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
+    Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
 
 use std::path::{Path, PathBuf};
@@ -78,9 +79,9 @@ fn binding_authorize(
     host_posix: Option<bool>,
 ) -> Result<String, String> {
     let binding = match raw {
-        Some(raw) => Some(
-            RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?,
-        ),
+        Some(raw) => {
+            Some(RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?)
+        }
         None => None,
     };
     let host = match host_posix {
@@ -112,7 +113,9 @@ fn binding_verify_evidence(
     remote_sha256: String,
 ) -> Result<String, String> {
     let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
-    let path = binding.evidence_path(&file_name).map_err(|error| error.to_string())?;
+    let path = binding
+        .evidence_path(&file_name)
+        .map_err(|error| error.to_string())?;
     let landed = std::fs::read(&path)
         .map_err(|error| format!("cannot read evidence file {}: {error}", path.display()))?;
     let digest = binding
@@ -367,8 +370,8 @@ fn link_request(
     cell_id: String,
     request_id: String,
 ) -> Result<String, String> {
-    let args = request_link_argv(&root, &cell_id, &request_id)
-        .map_err(|error| error.to_string())?;
+    let args =
+        request_link_argv(&root, &cell_id, &request_id).map_err(|error| error.to_string())?;
     // The transport is exactly the read path's (same profile, same argv shape); only the
     // subcommand differs and the owner decides whether the write is legal.
     run_owner_read(&raw_profile, args, |stdout| {
@@ -489,7 +492,10 @@ fn continue_turn(
     let budget = std::time::Duration::from_secs(180);
     let output = runner::run_program_with_stdin(&argv, &body, budget)?;
     if output.timed_out {
-        return Err("续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试".to_owned());
+        return Err(
+            "续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试"
+                .to_owned(),
+        );
     }
     let receipt: serde_json::Value = serde_json::from_str(&output.stdout)
         .map_err(|error| format!("owner 回执不是 JSON：{error}"))?;
@@ -528,8 +534,8 @@ fn list_runs(
 
     let budget = std::time::Duration::from_secs(30);
     let output = runner::run_program_bounded(&argv, budget)?;
-    let listing: serde_json::Value =
-        serde_json::from_str(&output.stdout).map_err(|error| format!("运行列表不是 JSON：{error}"))?;
+    let listing: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|error| format!("运行列表不是 JSON：{error}"))?;
     serde_json::to_string(&listing).map_err(|error| error.to_string())
 }
 
@@ -749,8 +755,7 @@ fn model_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .path()
         .app_config_dir()
         .map_err(|error| format!("无法定位配置目录：{error}"))?;
-    model_config(&base.join("model"))
-        .map(|config| config.dir)
+    model_config(&base.join("model")).map(|config| config.dir)
 }
 
 /// Report whether a local model route is configured (never the key itself).
@@ -762,9 +767,14 @@ fn local_model_config(app: tauri::AppHandle) -> Result<String, String> {
     let dir = model_config_dir(&app)?;
     let config = model_config(&dir)?;
     let configured = config.routes.is_file() && config.key.is_file();
-    let (model, base_url) = match read_model_config(&config) {
-        Some((model, base_url)) if configured => (model, base_url),
-        _ => (String::new(), String::new()),
+    let route = configured.then(|| read_model_config(&config)).flatten();
+    let (model, base_url, protocol) = match route {
+        Some(route) => (route.model, route.base_url, route.protocol),
+        None => (
+            String::new(),
+            String::new(),
+            desktop_bridge::DEFAULT_MODEL_PROTOCOL.to_owned(),
+        ),
     };
     Ok(serde_json::json!({
         "configured": configured,
@@ -772,6 +782,8 @@ fn local_model_config(app: tauri::AppHandle) -> Result<String, String> {
         "routesFile": config.routes.to_string_lossy(),
         "model": model,
         "baseUrl": base_url,
+        "protocol": protocol,
+        "protocols": desktop_bridge::MODEL_PROTOCOLS,
     })
     .to_string())
 }
@@ -786,18 +798,98 @@ fn save_local_model_config(
     base_url: String,
     model: String,
     api_key: String,
+    protocol: String,
 ) -> Result<String, String> {
     let dir = model_config_dir(&app)?;
     let config = model_config(&dir)?;
-    write_model_config(&config, &base_url, &model, &api_key, 3)?;
+    write_model_config(&config, &base_url, &model, &protocol, &api_key, 3)?;
     Ok(serde_json::json!({
         "configured": true,
         "dir": dir.to_string_lossy(),
         "routesFile": config.routes.to_string_lossy(),
         "model": model.trim(),
         "baseUrl": base_url.trim(),
+        "protocol": protocol.trim(),
+        "protocols": desktop_bridge::MODEL_PROTOCOLS,
     })
     .to_string())
+}
+
+/// Try one live model call with the settings the form is holding, without saving them.
+///
+/// This is deliberately not an HTTP client of our own: it runs the bundled
+/// `bioharness-host doctor --ask-advisor`, which makes exactly one real advisor call through
+/// `shared/model-api`. That means the probe speaks all four protocols, honours `api_key_file`,
+/// applies the route's retry policy, and reports the model's own error text — so "测试通过"
+/// really does mean the route the product will use works, not that a URL looked plausible.
+///
+/// Nothing the user typed is persisted: the probe writes a throwaway route and key under the
+/// app cache directory, then deletes the whole directory. A failed probe therefore leaves the
+/// saved configuration exactly as it was.
+///
+/// # Errors
+/// Returns only when the profile is not `local`; every probe outcome is data, including a
+/// refusal from the model.
+#[tauri::command]
+fn test_local_model_config(
+    app: tauri::AppHandle,
+    raw_profile: String,
+    base_url: String,
+    model: String,
+    api_key: String,
+    protocol: String,
+) -> Result<String, String> {
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    if profile.transport != Transport::Local {
+        return Err("测试连接只适用于本机模式：远端宿主上的模型要单独配".to_owned());
+    }
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| format!("无法定位缓存目录：{error}"))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or_default();
+    let root = cache.join(format!("model-probe-{stamp}"));
+    let workspace = root.join("ws");
+    std::fs::create_dir_all(&workspace).map_err(|error| format!("无法创建探针目录：{error}"))?;
+
+    let started = std::time::Instant::now();
+    let outcome = (|| -> Result<desktop_bridge::ProbeReport, String> {
+        // The route file lives beside the workspace, never inside it: `bioharness_model_api`
+        // refuses a route file inside a workspace, and it is right to.
+        let config = model_config(&root.join("model"))?;
+        write_model_config(&config, &base_url, &model, &protocol, &api_key, 1)?;
+        ensure_advisor(&workspace, &config.routes)?;
+        let argv = build_local_argv(&profile, BH_HOST, &probe_argv(&workspace))
+            .map_err(|error| error.to_string())?;
+        let output = runner::run_program_bounded(&argv, std::time::Duration::from_secs(180))?;
+        if output.timed_out && output.stdout.trim().is_empty() {
+            return Err("测试超时：180 秒内模型没有回应".to_owned());
+        }
+        parse_doctor(&output.stdout)
+    })();
+    let elapsed = started.elapsed().as_millis();
+    let _ = std::fs::remove_dir_all(&root);
+
+    let payload = match outcome {
+        Ok(report) => serde_json::json!({
+            "ok": report.ok,
+            "status": report.status,
+            "detail": report.detail,
+            "fix": report.fix,
+            "otherProblems": report.others,
+            "elapsedMs": elapsed,
+        }),
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "status": "PROBLEM",
+            "detail": error,
+            "elapsedMs": elapsed,
+        }),
+    };
+    Ok(payload.to_string())
 }
 
 /// Start the local Receptor for one workspace and hand the UI its address and token file.
@@ -854,7 +946,8 @@ fn local_receptor_mixed_start(
     raw_binding: String,
     raw_hop: String,
 ) -> Result<String, String> {
-    let binding = RemoteExecutionBinding::from_json(&raw_binding).map_err(|error| error.to_string())?;
+    let binding =
+        RemoteExecutionBinding::from_json(&raw_binding).map_err(|error| error.to_string())?;
     let granted = std::path::Path::new(&binding.local_cell_workdir);
     let served = std::path::Path::new(&workspace);
     let same = match (granted.canonicalize(), served.canonicalize()) {
@@ -875,8 +968,8 @@ fn local_receptor_mixed_start(
     let path = dir.join(format!("direct-{}.json", binding.binding_id));
     write_private_file(&path, profile.as_bytes())?;
     let started = start_receptor(app, &state, &raw_profile, &workspace, Some(path.clone()))?;
-    let mut payload: serde_json::Value =
-        serde_json::from_str(&started).map_err(|error| format!("无法解析 Receptor 启动结果：{error}"))?;
+    let mut payload: serde_json::Value = serde_json::from_str(&started)
+        .map_err(|error| format!("无法解析 Receptor 启动结果：{error}"))?;
     payload["directProfile"] = serde_json::json!(path.to_string_lossy());
     Ok(payload.to_string())
 }
@@ -1044,6 +1137,7 @@ pub fn run() {
             bundled_engine,
             local_model_config,
             save_local_model_config,
+            test_local_model_config,
             local_receptor_start,
             local_receptor_mixed_start,
             local_receptor_stop,

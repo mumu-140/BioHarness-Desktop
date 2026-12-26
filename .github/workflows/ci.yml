@@ -44,6 +44,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev libssl-dev
+      # 壳的 build.rs 要两样仓里没有的东西：前端 dist/（本地由 pnpm build 产出、已 gitignore）
+      # 和引擎载荷 src-tauri/engine/bh-engine/（由打包脚本塞进去、同样 gitignore）。
+      # 这个 job 只验 Rust 代码能不能编、测能不能过，所以先补一个能编过的最小现场：
+      # 前端真构建，引擎目录给占位文件让 glob 有命中。装机包仍走打包脚本，不从这里出。
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - name: 准备壳编译现场（前端 dist + 引擎占位）
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @bioharness/desktop build
+          mkdir -p src-tauri/engine/bh-engine
+          printf 'CI placeholder: 真正的载荷由打包脚本注入\n' > src-tauri/engine/bh-engine/PACKAGING-PLACEHOLDER.txt
       - name: cargo fmt
         run: cargo fmt --all --check
       - name: clippy（-D warnings）

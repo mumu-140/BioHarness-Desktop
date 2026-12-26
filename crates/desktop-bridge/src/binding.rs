@@ -249,24 +249,27 @@ fn require_identifier(value: &str, field: &'static str) -> Result<(), BindingErr
 
 fn require_canonical_uuid(value: &str, field: &'static str) -> Result<(), BindingError> {
     require_identifier(value, field)?;
-    let parsed = Uuid::parse_str(value)
-        .map_err(|_| BindingError::NotCanonical { field, value: value.to_owned() })?;
+    let parsed = Uuid::parse_str(value).map_err(|_| BindingError::NotCanonical {
+        field,
+        value: value.to_owned(),
+    })?;
     if parsed.hyphenated().to_string() != value {
-        return Err(BindingError::NotCanonical { field, value: value.to_owned() });
+        return Err(BindingError::NotCanonical {
+            field,
+            value: value.to_owned(),
+        });
     }
     Ok(())
 }
 
 /// `dev_` followed by exactly 32 lowercase hex digits.
 fn is_device_id(value: &str) -> bool {
-    value
-        .strip_prefix(DEVICE_PREFIX)
-        .is_some_and(|rest| {
-            rest.len() == DEVICE_HEX_LEN
-                && rest
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
+    value.strip_prefix(DEVICE_PREFIX).is_some_and(|rest| {
+        rest.len() == DEVICE_HEX_LEN
+            && rest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
 }
 
 fn is_windows_path(value: &str) -> bool {
@@ -282,14 +285,19 @@ fn is_windows_path(value: &str) -> bool {
 
 /// Validate one normalised absolute POSIX directory the way the Receptor does.
 fn require_posix_absolute(value: &str) -> Result<(), BindingError> {
-    let reject = || BindingError::NonPosixRemoteRoot { value: value.to_owned() };
+    let reject = || BindingError::NonPosixRemoteRoot {
+        value: value.to_owned(),
+    };
     if !value.starts_with('/') || value.starts_with("//") || value == "/" {
         return Err(reject());
     }
     if has_control_or_space(value) || value.contains('\\') || value.ends_with('/') {
         return Err(reject());
     }
-    if value.split('/').any(|segment| segment == "." || segment == "..") {
+    if value
+        .split('/')
+        .any(|segment| segment == "." || segment == "..")
+    {
         return Err(reject());
     }
     Ok(())
@@ -301,8 +309,9 @@ impl RemoteExecutionBinding {
     /// # Errors
     /// Returns the schema or validation refusal verbatim so the UI can render it.
     pub fn from_json(raw: &str) -> Result<Self, BindingError> {
-        let binding: Self = serde_json::from_str(raw)
-            .map_err(|_| BindingError::Empty { field: "binding payload" })?;
+        let binding: Self = serde_json::from_str(raw).map_err(|_| BindingError::Empty {
+            field: "binding payload",
+        })?;
         binding.validate()?;
         Ok(binding)
     }
@@ -340,7 +349,9 @@ impl RemoteExecutionBinding {
         }
         require_posix_absolute(&self.remote_execution_root)?;
         let evidence = &self.local_evidence_subdir;
-        if evidence.is_empty() || evidence == "." || evidence.starts_with('/')
+        if evidence.is_empty()
+            || evidence == "."
+            || evidence.starts_with('/')
             || evidence.starts_with('\\')
         {
             return Err(BindingError::EvidenceSubdirAbsolute {
@@ -401,11 +412,12 @@ impl RemoteExecutionBinding {
         ssh_identity_file: &str,
         ssh_known_hosts: &str,
     ) -> Result<String, BindingError> {
-        let (user, host) = ssh_target
-            .split_once('@')
-            .ok_or_else(|| BindingError::InvalidSshTarget {
-                value: ssh_target.to_owned(),
-            })?;
+        let (user, host) =
+            ssh_target
+                .split_once('@')
+                .ok_or_else(|| BindingError::InvalidSshTarget {
+                    value: ssh_target.to_owned(),
+                })?;
         if ssh_target.starts_with('-')
             || user.is_empty()
             || host.is_empty()
@@ -462,7 +474,9 @@ impl RemoteExecutionBinding {
     /// # Errors
     /// Refuses an absolute name or one that climbs out of the evidence directory.
     pub fn evidence_path(&self, name: &str) -> Result<PathBuf, BindingError> {
-        let reject = || BindingError::EvidenceNameRejected { value: name.to_owned() };
+        let reject = || BindingError::EvidenceNameRejected {
+            value: name.to_owned(),
+        };
         if name.is_empty()
             || name.starts_with('/')
             || name.contains('/')
@@ -487,7 +501,11 @@ impl RemoteExecutionBinding {
     ///
     /// # Errors
     /// `EVIDENCE_CONTENT_DRIFT` naming both digests; nothing is anchored on a mismatch.
-    pub fn verify_evidence(&self, remote_sha256: &str, landed: &[u8]) -> Result<String, BindingError> {
+    pub fn verify_evidence(
+        &self,
+        remote_sha256: &str,
+        landed: &[u8],
+    ) -> Result<String, BindingError> {
         let local = sha256_hex(landed);
         let remote = remote_sha256.trim().to_ascii_lowercase();
         if remote != local {
@@ -543,7 +561,10 @@ pub struct BindingSet {
 
 impl Default for BindingSet {
     fn default() -> Self {
-        Self { schema_version: BINDING_SCHEMA_VERSION, bindings: Vec::new() }
+        Self {
+            schema_version: BINDING_SCHEMA_VERSION,
+            bindings: Vec::new(),
+        }
     }
 }
 
@@ -560,8 +581,9 @@ impl BindingSet {
     /// `Malformed` for a shape mismatch, otherwise the first invalid binding's refusal: a
     /// file edited by hand is not trusted just because it parses.
     pub fn from_json(raw: &str) -> Result<Self, BindingError> {
-        let set: Self = serde_json::from_str(raw)
-            .map_err(|error| BindingError::Malformed { reason: error.to_string() })?;
+        let set: Self = serde_json::from_str(raw).map_err(|error| BindingError::Malformed {
+            reason: error.to_string(),
+        })?;
         if set.schema_version != BINDING_SCHEMA_VERSION {
             return Err(BindingError::UnsupportedSchema(set.schema_version));
         }
@@ -577,14 +599,17 @@ impl BindingSet {
     /// # Errors
     /// `Malformed` if serialisation fails.
     pub fn to_json(&self) -> Result<String, BindingError> {
-        serde_json::to_string_pretty(self)
-            .map_err(|error| BindingError::Malformed { reason: error.to_string() })
+        serde_json::to_string_pretty(self).map_err(|error| BindingError::Malformed {
+            reason: error.to_string(),
+        })
     }
 
     /// The binding with this id, if the operator saved one.
     #[must_use]
     pub fn get(&self, binding_id: &str) -> Option<&RemoteExecutionBinding> {
-        self.bindings.iter().find(|binding| binding.binding_id == binding_id)
+        self.bindings
+            .iter()
+            .find(|binding| binding.binding_id == binding_id)
     }
 
     /// Insert or replace the binding with the same `binding_id`.
@@ -625,7 +650,9 @@ impl BindingSet {
             .bindings
             .iter()
             .position(|binding| binding.binding_id == binding_id)
-            .ok_or_else(|| BindingError::UnknownBinding { binding_id: binding_id.to_owned() })?;
+            .ok_or_else(|| BindingError::UnknownBinding {
+                binding_id: binding_id.to_owned(),
+            })?;
         Ok(self.bindings.remove(index))
     }
 
@@ -707,7 +734,10 @@ mod tests {
         assert_eq!(profile["transport"], "ssh");
         assert_eq!(profile["ssh_target"], "user@192.0.2.9");
         assert_eq!(profile["ssh_port"], 2222);
-        assert_eq!(profile["grants"][0]["execution_root"], "/srv/bioharness/runs/c1");
+        assert_eq!(
+            profile["grants"][0]["execution_root"],
+            "/srv/bioharness/runs/c1"
+        );
         assert_eq!(profile["grants"][0]["device_id"], DEVICE);
         assert_eq!(profile["grants"][0]["project_root"], local_root());
     }
@@ -803,18 +833,27 @@ mod tests {
     fn a_nexus_style_device_id_is_refused() {
         let mut wrong = binding();
         wrong.remote_device_id = format!("node_{}", "a".repeat(32));
-        assert!(matches!(wrong.validate(), Err(BindingError::InvalidDeviceId { .. })));
+        assert!(matches!(
+            wrong.validate(),
+            Err(BindingError::InvalidDeviceId { .. })
+        ));
     }
 
     #[test]
     fn a_relative_or_escaping_local_workdir_is_refused() {
         let mut relative = binding();
         relative.local_cell_workdir = "Cells/c1".to_owned();
-        assert!(matches!(relative.validate(), Err(BindingError::LocalWorkdirRelative { .. })));
+        assert!(matches!(
+            relative.validate(),
+            Err(BindingError::LocalWorkdirRelative { .. })
+        ));
 
         let mut escaping = binding();
         escaping.local_cell_workdir = format!("{}/../../etc", local_root());
-        assert!(matches!(escaping.validate(), Err(BindingError::LocalWorkdirEscapes { .. })));
+        assert!(matches!(
+            escaping.validate(),
+            Err(BindingError::LocalWorkdirEscapes { .. })
+        ));
     }
 
     #[test]
@@ -823,7 +862,10 @@ mod tests {
             let mut candidate = binding();
             candidate.remote_execution_root = bad.to_owned();
             assert!(
-                matches!(candidate.validate(), Err(BindingError::NonPosixRemoteRoot { .. })),
+                matches!(
+                    candidate.validate(),
+                    Err(BindingError::NonPosixRemoteRoot { .. })
+                ),
                 "{bad} should be refused"
             );
         }
@@ -881,12 +923,12 @@ mod tests {
     #[test]
     fn a_windows_path_is_refused_even_with_a_binding() {
         let bound = binding();
-        let refused = authorize_remote_dispatch(
-            HostPlatform::NonPosix,
-            Some(&bound),
-            "C:\\runs\\c1\\x",
-        );
-        assert!(matches!(refused, Err(BindingError::NonPosixExecutionPath { .. })));
+        let refused =
+            authorize_remote_dispatch(HostPlatform::NonPosix, Some(&bound), "C:\\runs\\c1\\x");
+        assert!(matches!(
+            refused,
+            Err(BindingError::NonPosixExecutionPath { .. })
+        ));
     }
 
     #[test]
@@ -898,7 +940,10 @@ mod tests {
             Some(&stale),
             "/srv/bioharness/runs/c1/x",
         );
-        assert!(matches!(refused, Err(BindingError::NonPosixRemoteRoot { .. })));
+        assert!(matches!(
+            refused,
+            Err(BindingError::NonPosixRemoteRoot { .. })
+        ));
     }
 
     #[test]
@@ -907,10 +952,16 @@ mod tests {
         let path = binding.evidence_path("counts.tsv").expect("plain name");
         assert_eq!(
             path,
-            PathBuf::from(local_root()).join("evidence").join("remote").join("counts.tsv")
+            PathBuf::from(local_root())
+                .join("evidence")
+                .join("remote")
+                .join("counts.tsv")
         );
         for bad in ["/etc/passwd", "../counts.tsv", "a/b", "C:\\x"] {
-            assert!(binding.evidence_path(bad).is_err(), "{bad} should be refused");
+            assert!(
+                binding.evidence_path(bad).is_err(),
+                "{bad} should be refused"
+            );
         }
     }
 
@@ -925,14 +976,18 @@ mod tests {
             Ok(digest.clone())
         );
         let drifted = binding.verify_evidence(&digest, b"counts\t4\n");
-        assert!(matches!(drifted, Err(BindingError::EvidenceContentDrift { .. })));
+        assert!(matches!(
+            drifted,
+            Err(BindingError::EvidenceContentDrift { .. })
+        ));
         let message = drifted.expect_err("drift").to_string();
         assert!(message.starts_with("EVIDENCE_CONTENT_DRIFT"));
     }
 
     fn stored(binding: &RemoteExecutionBinding) -> String {
         let mut set = BindingSet::empty();
-        set.upsert(binding.clone()).expect("valid binding is stored");
+        set.upsert(binding.clone())
+            .expect("valid binding is stored");
         set.to_json().expect("store serialises")
     }
 
@@ -945,7 +1000,10 @@ mod tests {
         let mut tampered = serde_json::to_value(&set).expect("value");
         tampered["bindings"][0]["remote_execution_root"] = serde_json::json!("C:\\runs");
         let refused = BindingSet::from_json(&tampered.to_string());
-        assert!(matches!(refused, Err(BindingError::NonPosixRemoteRoot { .. })));
+        assert!(matches!(
+            refused,
+            Err(BindingError::NonPosixRemoteRoot { .. })
+        ));
 
         let future = BindingSet::from_json(r#"{"schema_version":9,"bindings":[]}"#);
         assert_eq!(future, Err(BindingError::UnsupportedSchema(9)));
@@ -984,11 +1042,16 @@ mod tests {
     fn deleting_something_absent_is_reported_not_swallowed() {
         let mut set = BindingSet::empty();
         set.upsert(binding()).expect("first");
-        assert_eq!(set.remove(BINDING_ID).expect("removed").binding_id, BINDING_ID);
+        assert_eq!(
+            set.remove(BINDING_ID).expect("removed").binding_id,
+            BINDING_ID
+        );
         assert_eq!(set.bindings.len(), 0);
         assert_eq!(
             set.remove(BINDING_ID),
-            Err(BindingError::UnknownBinding { binding_id: BINDING_ID.to_owned() })
+            Err(BindingError::UnknownBinding {
+                binding_id: BINDING_ID.to_owned()
+            })
         );
     }
 
@@ -997,7 +1060,10 @@ mod tests {
         let mut set = BindingSet::empty();
         let original = binding();
         set.upsert(original.clone()).expect("first");
-        assert_eq!(set.for_cell(&original.project_id, &original.cell_id).len(), 1);
+        assert_eq!(
+            set.for_cell(&original.project_id, &original.cell_id).len(),
+            1
+        );
         assert_eq!(set.for_cell(&original.project_id, "other-cell").len(), 0);
     }
 
@@ -1006,8 +1072,10 @@ mod tests {
         assert!(BindingError::HybridPathUnbound
             .to_string()
             .starts_with("HYBRID_PATH_UNBOUND"));
-        assert!(BindingError::NonPosixExecutionPath { value: "C:\\x".to_owned() }
-            .to_string()
-            .starts_with("NON_POSIX_EXECUTION_PATH"));
+        assert!(BindingError::NonPosixExecutionPath {
+            value: "C:\\x".to_owned()
+        }
+        .to_string()
+        .starts_with("NON_POSIX_EXECUTION_PATH"));
     }
 }

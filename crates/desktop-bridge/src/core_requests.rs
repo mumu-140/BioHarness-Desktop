@@ -127,7 +127,10 @@ pub fn read_requests_dir(dir: &Path) -> Result<Vec<CoreRequest>, OwnerError> {
             continue;
         };
         if let Some(request) = request_from(&value) {
-            if !requests.iter().any(|kept| kept.request_id == request.request_id) {
+            if !requests
+                .iter()
+                .any(|kept| kept.request_id == request.request_id)
+            {
                 requests.push(request);
             }
         }

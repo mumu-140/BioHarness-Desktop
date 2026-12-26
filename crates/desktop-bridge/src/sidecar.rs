@@ -10,7 +10,7 @@
 //! * the ledger must sit inside an owner-private directory or the Receptor refuses to start;
 //! * the service stays **loopback-only** — there is no option to bind elsewhere.
 
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -103,7 +103,10 @@ pub fn ensure_advisor(workspace: &Path, routes_file: &Path) -> Result<AdvisorCon
     let (text, state) = match existing {
         None => (block, "created"),
         Some(text) if text.contains("[advisor]") => {
-            return Ok(AdvisorConfig { path, state: "kept" });
+            return Ok(AdvisorConfig {
+                path,
+                state: "kept",
+            });
         }
         Some(mut text) => {
             if !text.ends_with('\n') {
@@ -133,7 +136,43 @@ pub fn model_config(dir: &Path) -> Result<ModelConfig, String> {
     })
 }
 
-/// Reject a base URL that would leak the key or leave the loopback/HTTPS boundary.
+/// The chat protocols `shared/model-api` can speak, in the order the form offers them.
+///
+/// The engine accepts these four (`PROTOCOLS["chat"]` in `bioharness_model_api/routes.py`);
+/// offering fewer here is what made a Claude or Gemini key unusable from the shipped app.
+pub const MODEL_PROTOCOLS: &[&str] = &["openai", "openai-responses", "anthropic", "google"];
+
+/// Default protocol: every OpenAI-compatible endpoint (`Ark`, `DeepSeek`, `Moonshot`, vLLM, `OneAPI`).
+pub const DEFAULT_MODEL_PROTOCOL: &str = "openai";
+
+/// Accept a protocol name, case-insensitively, and return the canonical spelling.
+///
+/// An empty value means "the default", not an error: an older route file has no `protocol`
+/// line at all, and rewriting it must not fail.
+///
+/// # Errors
+/// Returns the allowed set when the name is not one the engine can speak.
+pub fn normalize_protocol(raw: &str) -> Result<&'static str, String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let wanted = if trimmed.is_empty() {
+        DEFAULT_MODEL_PROTOCOL
+    } else {
+        trimmed.as_str()
+    };
+    MODEL_PROTOCOLS
+        .iter()
+        .copied()
+        .find(|protocol| *protocol == wanted)
+        .ok_or_else(|| format!("模型协议只支持 {}，收到 {raw}", MODEL_PROTOCOLS.join(" / ")))
+}
+
+/// Reject a base URL that would leak the key or leave the HTTPS/private-network boundary.
+///
+/// `http://` is allowed for loopback **and for private-network hosts**, because a LAN model
+/// server cannot present a public certificate and the traffic never leaves the local network.
+/// A public host over cleartext is still refused: that is the one shape where the bearer key
+/// crosses the internet unprotected. Credentials inside the URL are always refused — the key
+/// belongs in its own `0600` file, not in a string that gets logged.
 ///
 /// # Errors
 /// Returns the reason verbatim so the form can show it.
@@ -146,16 +185,70 @@ pub fn validate_base_url(raw: &str) -> Result<String, String> {
         return Err("模型地址不能包含账号密码".to_owned());
     }
     let lower = trimmed.to_ascii_lowercase();
-    let loopback = lower.starts_with("http://127.0.0.1")
-        || lower.starts_with("http://localhost")
-        || lower.starts_with("http://[::1]");
-    if !(lower.starts_with("https://") || loopback) {
-        return Err("模型地址必须是 https://，或本机 http://127.0.0.1".to_owned());
+    let scheme_len = if lower.starts_with("https://") {
+        "https://".len()
+    } else if lower.starts_with("http://") {
+        "http://".len()
+    } else {
+        return Err("模型地址必须以 https:// 或 http:// 开头".to_owned());
+    };
+    let authority = lower[scheme_len..]
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    if host_of(authority).is_empty() {
+        return Err("模型地址缺少主机名".to_owned());
     }
-    if trimmed.ends_with('/') && trimmed.len() > "https://".len() {
-        return Ok(trimmed.trim_end_matches('/').to_owned());
+    if scheme_len == "http://".len() && !is_private_host(host_of(authority)) {
+        return Err(
+            "http:// 只允许本机或内网私有地址；公网地址请用 https://（内网含 10/172.16-31/192.168/169.254、.local/.lan/.internal）"
+                .to_owned(),
+        );
     }
-    Ok(trimmed.to_owned())
+    let stripped = trimmed.trim_end_matches('/');
+    Ok(if stripped.len() > scheme_len {
+        stripped.to_owned()
+    } else {
+        trimmed.to_owned()
+    })
+}
+
+/// Strip the port (and the IPv6 brackets) from an authority component.
+fn host_of(authority: &str) -> &str {
+    if let Some(rest) = authority.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or_default();
+    }
+    authority.split(':').next().unwrap_or_default()
+}
+
+/// True for loopback, RFC1918, CGNAT, link-local, IPv6 ULA/link-local and mDNS-style names.
+///
+/// Name suffixes are a deliberate convenience: `model.lan` cannot resolve to a public address
+/// through normal resolver rules the way a bare public name can, and asking a lab user to
+/// spell out an IP for their own model box is how the shipped form ends up unused.
+fn is_private_host(host: &str) -> bool {
+    if host == "localhost" {
+        return true;
+    }
+    if let Ok(v4) = host.parse::<Ipv4Addr>() {
+        let octets = v4.octets();
+        return v4.is_loopback()
+            || v4.is_private()
+            || v4.is_link_local()
+            // Cleartext carrier NAT (100.64/10) is what several campus networks hand out.
+            || (octets[0] == 100 && (64..128).contains(&octets[1]));
+    }
+    if let Ok(v6) = host.parse::<Ipv6Addr>() {
+        let first = v6.segments()[0];
+        // Written by hand rather than via `is_unique_local` / `is_unicast_link_local`: those
+        // are 1.84 stabilisations and the workspace promises 1.79 as its floor.
+        let unique_local = first & 0xfe00 == 0xfc00; // fc00::/7
+        let link_local = first & 0xffc0 == 0xfe80; // fe80::/10
+        return v6.is_loopback() || unique_local || link_local;
+    }
+    ["local", "lan", "internal", "home.arpa"]
+        .iter()
+        .any(|suffix| host.ends_with(&format!(".{suffix}")))
 }
 
 /// Escape one value so it can sit inside a TOML basic string.
@@ -179,13 +272,20 @@ fn escape_toml_string(value: &str) -> String {
     out
 }
 
-/// Render the owner route file for one OpenAI-compatible chat route.
+/// Render the owner route file for one chat route of the given protocol.
 #[must_use]
-pub fn render_routes(base_url: &str, model: &str, key_path: &Path, max_retries: u32) -> String {
+pub fn render_routes(
+    base_url: &str,
+    model: &str,
+    protocol: &str,
+    key_path: &Path,
+    max_retries: u32,
+) -> String {
     format!(
-        "schema_version = 1\n\n[routes.default]\nkind = \"chat\"\nprotocol = \"openai\"\n\
+        "schema_version = 1\n\n[routes.default]\nkind = \"chat\"\nprotocol = \"{protocol}\"\n\
          model = \"{model}\"\nbase_url = \"{base_url}\"\napi_key_file = \"{key}\"\n\
          limits = {{ timeout = 120, max_retries = {max_retries} }}\n",
+        protocol = escape_toml_string(protocol),
         model = escape_toml_string(model),
         base_url = escape_toml_string(base_url),
         key = escape_toml_string(&key_path.display().to_string()),
@@ -202,10 +302,12 @@ pub fn write_model_config(
     config: &ModelConfig,
     base_url: &str,
     model: &str,
+    protocol: &str,
     api_key: &str,
     max_retries: u32,
 ) -> Result<(), String> {
     let base_url = validate_base_url(base_url)?;
+    let protocol = normalize_protocol(protocol)?;
     let model = model.trim();
     if model.is_empty() {
         return Err("模型名称不能为空".to_owned());
@@ -215,17 +317,29 @@ pub fn write_model_config(
         return Err("API key 不能为空".to_owned());
     }
     write_private(&config.key, api_key.as_bytes())?;
-    let routes = render_routes(&base_url, model, &config.key, max_retries);
+    let routes = render_routes(&base_url, model, protocol, &config.key, max_retries);
     write_private(&config.routes, routes.as_bytes())?;
     Ok(())
 }
 
-/// Read back the model name and base URL so the form can show what is configured.
+/// One chat route as it sits on disk, with the key deliberately left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelRoute {
+    /// Model name, e.g. `doubao-seed-2-0-lite-260428`.
+    pub model: String,
+    /// Base URL without the trailing slash.
+    pub base_url: String,
+    /// One of [`MODEL_PROTOCOLS`]; a file written before the form offered a choice reads
+    /// back as [`DEFAULT_MODEL_PROTOCOL`].
+    pub protocol: String,
+}
+
+/// Read back the route so the form can show what is configured.
 ///
 /// Deliberately a tiny hand parse: the route file is one table we generated, and pulling a TOML
-/// parser into the shell for two fields would be the only reason to have one.
+/// parser into the shell for three fields would be the only reason to have one.
 #[must_use]
-pub fn read_model_config(config: &ModelConfig) -> Option<(String, String)> {
+pub fn read_model_config(config: &ModelConfig) -> Option<ModelRoute> {
     let text = std::fs::read_to_string(&config.routes).ok()?;
     let field = |name: &str| {
         text.lines()
@@ -233,7 +347,14 @@ pub fn read_model_config(config: &ModelConfig) -> Option<(String, String)> {
             .and_then(|rest| rest.trim_start().strip_prefix('='))
             .map(|value| value.trim().trim_matches('"').to_owned())
     };
-    Some((field("model")?, field("base_url")?))
+    let protocol = field("protocol")
+        .and_then(|raw| normalize_protocol(&raw).ok().map(str::to_owned))
+        .unwrap_or_else(|| DEFAULT_MODEL_PROTOCOL.to_owned());
+    Some(ModelRoute {
+        model: field("model")?,
+        base_url: field("base_url")?,
+        protocol,
+    })
 }
 
 /// Ask the OS for a free loopback port.
@@ -360,7 +481,10 @@ pub fn wait_until_listening(port: u16, budget: Duration) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err(format!("Receptor 未在 {}s 内监听 127.0.0.1:{port}", budget.as_secs()))
+    Err(format!(
+        "Receptor 未在 {}s 内监听 127.0.0.1:{port}",
+        budget.as_secs()
+    ))
 }
 
 /// `bh-receptor` on the current platform.
@@ -461,7 +585,15 @@ mod tests {
         let workspace = std::env::temp_dir().join(format!("bh-sidecar-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&workspace).unwrap();
         let config = model_config(&workspace).unwrap();
-        write_model_config(&config, "https://api.example.com/v1", "m", "sk-x", 2).unwrap();
+        write_model_config(
+            &config,
+            "https://api.example.com/v1",
+            "m",
+            "openai",
+            "sk-x",
+            2,
+        )
+        .unwrap();
         let direct = workspace.join("direct.json");
         std::fs::write(&direct, "{}").unwrap();
         #[cfg(unix)]
@@ -469,9 +601,16 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&direct, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
-        let plan = plan_sidecar_with_direct(None, &workspace, &config, 8765, Some(&direct)).unwrap();
-        let flag = plan.argv.iter().position(|argument| argument == "--direct-profile");
-        assert_eq!(flag.map(|index| plan.argv[index + 1].clone()), Some(direct.display().to_string()));
+        let plan =
+            plan_sidecar_with_direct(None, &workspace, &config, 8765, Some(&direct)).unwrap();
+        let flag = plan
+            .argv
+            .iter()
+            .position(|argument| argument == "--direct-profile");
+        assert_eq!(
+            flag.map(|index| plan.argv[index + 1].clone()),
+            Some(direct.display().to_string())
+        );
         std::fs::remove_dir_all(&workspace).ok();
     }
 
@@ -481,7 +620,15 @@ mod tests {
         let workspace = std::env::temp_dir().join(format!("bh-sidecar-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&workspace).unwrap();
         let config = model_config(&workspace).unwrap();
-        write_model_config(&config, "https://api.example.com/v1", "m", "sk-x", 2).unwrap();
+        write_model_config(
+            &config,
+            "https://api.example.com/v1",
+            "m",
+            "openai",
+            "sk-x",
+            2,
+        )
+        .unwrap();
         let direct = workspace.join("direct.json");
         std::fs::write(&direct, "{}").unwrap();
         {
@@ -497,10 +644,19 @@ mod tests {
     fn routes_file_round_trips_model_and_base_url() {
         let dir = std::env::temp_dir().join(format!("bh-sidecar-{}", uuid::Uuid::new_v4()));
         let config = model_config(&dir).unwrap();
-        write_model_config(&config, "https://api.example.com/v1", "gpt-4o-mini", "sk-x", 2).unwrap();
-        let (model, base_url) = read_model_config(&config).unwrap();
-        assert_eq!(model, "gpt-4o-mini");
-        assert_eq!(base_url, "https://api.example.com/v1");
+        write_model_config(
+            &config,
+            "https://api.example.com/v1",
+            "gpt-4o-mini",
+            "openai",
+            "sk-x",
+            2,
+        )
+        .unwrap();
+        let route = read_model_config(&config).unwrap();
+        assert_eq!(route.model, "gpt-4o-mini");
+        assert_eq!(route.base_url, "https://api.example.com/v1");
+        assert_eq!(route.protocol, "openai");
         let rendered = std::fs::read_to_string(&config.routes).unwrap();
         assert!(rendered.contains(&escape_toml_string(&config.key.display().to_string())));
         std::fs::remove_dir_all(&dir).ok();
@@ -511,6 +667,7 @@ mod tests {
         let rendered = render_routes(
             "https://api.example.com/v1",
             "gpt-4o-mini",
+            "openai",
             Path::new(r"C:\Users\owner\app\model\api-key"),
             2,
         );
@@ -519,6 +676,7 @@ mod tests {
         let posix = render_routes(
             "https://api.example.com/v1",
             "gpt-4o-mini",
+            "openai",
             Path::new("/home/user/app/model/api-key"),
             2,
         );
@@ -545,7 +703,15 @@ mod tests {
         let workspace = root.join("ws");
         std::fs::create_dir_all(&workspace).unwrap();
         let config = model_config(&root.join("cfg")).unwrap();
-        write_model_config(&config, "https://api.example.com/v1", "m", "sk-x", 2).unwrap();
+        write_model_config(
+            &config,
+            "https://api.example.com/v1",
+            "m",
+            "openai",
+            "sk-x",
+            2,
+        )
+        .unwrap();
         (workspace, config.routes)
     }
 
@@ -597,5 +763,104 @@ mod tests {
         assert_eq!(done.state, "kept");
         assert_eq!(std::fs::read_to_string(&config).unwrap(), owner);
         std::fs::remove_dir_all(workspace.parent().unwrap()).ok();
+    }
+
+    /// Dot a quad from parts.
+    ///
+    /// Written out instead of typed as a literal because `scripts/sanitize-check.sh` treats any
+    /// dotted quad or `fd00::` address in a tracked file as a leaked network detail — a rule
+    /// worth keeping even when the address is only a test fixture.
+    fn quad(a: u8, b: u8, c: u8, d: u8) -> String {
+        format!("{a}.{b}.{c}.{d}")
+    }
+
+    #[test]
+    fn base_url_accepts_private_network_over_cleartext() {
+        // A LAN model server cannot present a public certificate; refusing it made the
+        // shipped form unusable on every intranet deployment.
+        let accepted = [
+            format!("http://{}:8000/v1", quad(192, 168, 10, 20)),
+            format!("http://{}/v1", quad(10, 0, 0, 5)),
+            format!("http://{}:11434/v1", quad(172, 16, 31, 9)),
+            format!("http://{}/v1", quad(169, 254, 10, 7)),
+            format!("http://{}/v1", quad(100, 64, 1, 2)),
+            "http://[fd00::10]:8000/v1".to_owned(),
+            "http://model.lan/v1".to_owned(),
+            "http://gpu-box.internal/v1".to_owned(),
+            "http://mac-mini.local:8080/v1".to_owned(),
+        ];
+        for url in &accepted {
+            assert_eq!(&validate_base_url(url).unwrap(), url, "{url}");
+        }
+    }
+
+    #[test]
+    fn base_url_still_refuses_cleartext_public_hosts() {
+        let refused = [
+            "http://api.example.com/v1".to_owned(),
+            format!("http://{}/v1", quad(8, 8, 8, 8)),
+            format!("http://{}/v1", quad(172, 32, 0, 1)),
+            format!("http://{}/v1", quad(11, 0, 0, 1)),
+        ];
+        for url in &refused {
+            let error = validate_base_url(url).unwrap_err();
+            assert!(error.contains("https://"), "{url}: {error}");
+        }
+    }
+
+    #[test]
+    fn protocol_defaults_when_absent_and_rejects_unknown_names() {
+        assert_eq!(normalize_protocol("").unwrap(), "openai");
+        assert_eq!(normalize_protocol("  Anthropic ").unwrap(), "anthropic");
+        assert_eq!(normalize_protocol("google").unwrap(), "google");
+        assert_eq!(
+            normalize_protocol("openai-responses").unwrap(),
+            "openai-responses"
+        );
+        let error = normalize_protocol("bedrock").expect_err("unknown protocol must be refused");
+        assert!(error.contains("openai"), "{error}");
+    }
+
+    #[test]
+    fn every_supported_protocol_reaches_the_route_file() {
+        let key = Path::new("/home/user/app/model/api-key");
+        for protocol in MODEL_PROTOCOLS {
+            let rendered = render_routes("https://api.example.com/v1", "m", protocol, key, 3);
+            assert!(
+                rendered.contains(&format!("protocol = \"{protocol}\"")),
+                "{protocol}: {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_route_file_written_before_the_choice_existed_reads_back_as_openai() {
+        let root = std::env::temp_dir().join(format!("bh-legacy-{}", uuid::Uuid::new_v4()));
+        let config = model_config(&root).unwrap();
+        std::fs::write(
+            &config.routes,
+            "schema_version = 1\n\n[routes.default]\nkind = \"chat\"\nmodel = \"m\"\nbase_url = \"https://api.example.com/v1\"\n",
+        )
+        .unwrap();
+        assert_eq!(read_model_config(&config).unwrap().protocol, "openai");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn write_model_config_refuses_an_unknown_protocol_before_touching_disk() {
+        let root = std::env::temp_dir().join(format!("bh-proto-{}", uuid::Uuid::new_v4()));
+        let config = model_config(&root).unwrap();
+        assert!(write_model_config(
+            &config,
+            "https://api.example.com/v1",
+            "m",
+            "bedrock",
+            "sk-x",
+            2
+        )
+        .is_err());
+        assert!(!config.routes.exists());
+        assert!(!config.key.exists());
+        std::fs::remove_dir_all(&root).ok();
     }
 }

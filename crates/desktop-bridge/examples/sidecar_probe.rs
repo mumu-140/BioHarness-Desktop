@@ -28,6 +28,7 @@ fn main() -> Result<(), String> {
             &config,
             "https://api.example.invalid/v1",
             "gpt-4o-mini",
+            "openai",
             "sk-test-not-a-real-key",
             1,
         )?;

@@ -117,7 +117,11 @@ fn a_nonzero_remote_exit_reaches_the_caller_verbatim() {
 
     let output = Sandbox::run(&profile, "bh-mod", &["fail"]);
 
-    assert_eq!(output.status.code(), Some(7), "remote exit code was rewritten");
+    assert_eq!(
+        output.status.code(),
+        Some(7),
+        "remote exit code was rewritten"
+    );
     assert!(output.stdout.is_empty(), "stdout should carry nothing here");
 }
 
@@ -128,7 +132,10 @@ fn a_mismatched_host_key_is_refused_before_anything_runs() {
 
     let output = Sandbox::run(&profile, "bh-project", &["--root", "/tmp"]);
 
-    assert!(!output.status.success(), "a wrong host key must not connect");
+    assert!(
+        !output.status.success(),
+        "a wrong host key must not connect"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("Host key verification failed"),

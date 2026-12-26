@@ -377,6 +377,24 @@ export interface LocalModelConfig {
   readonly routesFile: string;
   readonly model: string;
   readonly baseUrl: string;
+  /** `openai` | `openai-responses` | `anthropic` | `google`, as the engine spells them. */
+  readonly protocol?: string;
+  /** The protocols this build offers, so the form does not hard-code the list. */
+  readonly protocols?: readonly string[];
+}
+
+/** Verdict of one live model call, made through the engine rather than an HTTP probe. */
+export interface ModelProbeResult {
+  readonly ok: boolean;
+  /** `OK` / `INFO` / `PROBLEM`, verbatim from `bioharness-host doctor`. */
+  readonly status: string;
+  /** The engine's own sentence, including the live answer when the model replied. */
+  readonly detail: string;
+  /** The engine's suggested fix, when it offered one. */
+  readonly fix?: string | null;
+  /** Other failing checks, so a packaging problem is not blamed on the key. */
+  readonly otherProblems?: readonly string[];
+  readonly elapsedMs: number;
 }
 
 /** State of the local Receptor the shell started, if any. */
@@ -399,18 +417,47 @@ export async function localModelConfig(): Promise<LocalModelConfig> {
   return JSON.parse(await invoke<string>("local_model_config")) as LocalModelConfig;
 }
 
-/** Persist one OpenAI-compatible chat route; the shell keeps it owner-private. */
+/** Persist one chat route; the shell keeps the route and the key owner-private. */
 export async function saveLocalModelConfig(
   baseUrl: string,
   model: string,
   apiKey: string,
+  protocol: string,
 ): Promise<LocalModelConfig> {
   if (!isTauriRuntime()) {
     throw "当前在浏览器里预览：本机模型配置必须由桌面壳写入";
   }
   return JSON.parse(
-    await invoke<string>("save_local_model_config", { baseUrl, model, apiKey }),
+    await invoke<string>("save_local_model_config", { baseUrl, model, apiKey, protocol }),
   ) as LocalModelConfig;
+}
+
+/**
+ * Make one real model call with the form's values, without saving them.
+ *
+ * The shell runs the bundled `bioharness-host doctor --ask-advisor` against a throwaway route,
+ * so the verdict is the engine's own, in the engine's own words. A failed probe changes nothing
+ * on disk: the saved configuration is exactly what it was before.
+ */
+export async function testLocalModelConfig(
+  rawProfile: string,
+  baseUrl: string,
+  model: string,
+  apiKey: string,
+  protocol: string,
+): Promise<ModelProbeResult> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：连通性测试必须由桌面壳执行";
+  }
+  return JSON.parse(
+    await invoke<string>("test_local_model_config", {
+      rawProfile,
+      baseUrl,
+      model,
+      apiKey,
+      protocol,
+    }),
+  ) as ModelProbeResult;
 }
 
 /**

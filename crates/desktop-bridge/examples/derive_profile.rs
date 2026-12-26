@@ -46,9 +46,16 @@ fn run() -> Result<String, String> {
     let binding = set
         .get(&binding_id)
         .ok_or_else(|| format!("no binding with id {binding_id}"))?;
-    let port: u16 = flag("--port")?.parse().map_err(|_| "--port must be 1..=65535".to_owned())?;
+    let port: u16 = flag("--port")?
+        .parse()
+        .map_err(|_| "--port must be 1..=65535".to_owned())?;
     let profile = binding
-        .direct_profile(&flag("--target")?, port, &flag("--identity")?, &flag("--known-hosts")?)
+        .direct_profile(
+            &flag("--target")?,
+            port,
+            &flag("--identity")?,
+            &flag("--known-hosts")?,
+        )
         .map_err(|error| error.to_string())?;
     let out = flag("--out")?;
     std::fs::write(Path::new(&out), &profile).map_err(|error| error.to_string())?;

@@ -411,9 +411,30 @@ Root cause, not a missing file: Tauri's `resource_dir()` returns a verbatim path
 
 The Windows click pass was possible because that machine was never locked. macOS was, and `screencapture` kept returning a bare wallpaper, which is indistinguishable from "the app drew nothing" unless you check. The check that settles it: `ioreg -n Root -d1 -a | grep CGSSessionScreenIsLocked` reported the session unlocked, and a probe capture then showed the menu bar and clock. After that the same click pass was repeated on the installed `/Applications/BioHarness.app` (140 MB, built from the verbatim fix), not on the repo's dev bundle.
 
-- Installed app, `ws` Cell 「GUI 验收演示」: 工作台 → `/Users/lili/bh-gui/ws` → 读取项目 (发现 1 个 Project, store=sqlite) → 读取 Cell (1 个 Cell) → 选中 → 科学工作流 → 读取 Core now → `phase DELIVERED / action DONE / must_not_stop false / call.tool 未声明`, with the third layer rendered as 计划 `REVIEWED:CONCERNS` · 步骤 1/1 已评审 · 交付 `REVIEWED:CONCERNS` and the 6 concerns listed.
+- Installed app, `ws` Cell 「GUI 验收演示」: 工作台 → 本机验收工作区 `ws`（家目录下自有路径，不写进仓） → 读取项目 (发现 1 个 Project, store=sqlite) → 读取 Cell (1 个 Cell) → 选中 → 科学工作流 → 读取 Core now → `phase DELIVERED / action DONE / must_not_stop false / call.tool 未声明`, with the third layer rendered as 计划 `REVIEWED:CONCERNS` · 步骤 1/1 已评审 · 交付 `REVIEWED:CONCERNS` and the 6 concerns listed.
 - Installed app, `ws2` Cell 「G18 登记演示」: the G18 panel said 「Core 存档里 1 个请求，1 个还没登记到这个 Cell」, the 登记 click wrote the link (**a write through `request link` from the shipped macOS app**), and `now` then answered `NEEDS_PLAN / SUBMIT_PLAN / must_not_stop true / call.tool science_plan`.
 - 证据与交付 on a Cell with no records still says 「该 Cell 没有登记任何记录：证据面保持空白，不生成占位证据」. No panel invents data to look complete.
 - Evidence files: `a5-macos-review.mov` (95 s, 1920×1080, 16,777,999 bytes, sha256 `1deeffdb05f8433f660ad8d85c38534a66b1c4010511ad7bdf94b7a2e8868eaf`) and four window-only stills — `macos-workbench.png`, `macos-workflow-needsplan.png`, `macos-review-delivered.png`, `macos-evidence-blank.png`. Cropped to the window (`screencapture -R 320,55,1280,860`), so they contain the product and nothing else.
 - Two traps worth keeping: `screencapture -x` photographs whatever is frontmost, so a still taken while the assistant's own window is in front is a picture of the assistant — raise the target window and confirm with `osascript -e 'tell application "System Events" to get name of first process whose frontmost is true'` before trusting the frame. And the control overlay sits over the title bar, so release control (`gcu.handoff()`) before the final capture. `screencapture` also refuses to overwrite: `rm -f` first, or it reports `Failed to save to final location` after recording the whole clip.
 - Still open, unchanged: code signing and notarisation, an Intel Mac build, a clean machine with no WebView2, and the four Python pytest suites (Core / Modules) on Linux. The Rust workspace is green on all three platforms.
+
+## 模型配置三项补齐（issue #20 / PR #21，2026-12-26）
+
+用户口径：功能都做完了，但「配自己的 key、可替换」这句话要经得住问。三处缺口一并补，仍然只改桌面仓。
+
+**做了三件事**
+
+- [x] 协议可选：`MODEL_PROTOCOLS`（`openai` / `openai-responses` / `anthropic` / `google`）+ `normalize_protocol`；routes 文件按所选协议落盘，旧文件无 `protocol` 行时回读为 `openai`，装机配置不被静默改写。
+- [x] 内网明文可填：`validate_base_url` 拆出 `host_of` / `is_private_host`，`http://` 放行 loopback、RFC1918、link-local、CGNAT、IPv6 ULA 与 `.local`/`.lan`/`.internal`/`.home.arpa`；公网明文与含 `@` 的地址仍拒绝。
+- [x] 先测连接再保存：`model_probe` 跑 `bioharness-host doctor --ask-advisor`，壳层 `test_local_model_config` 用一次性路由做一次真实调用，返回引擎原话、耗时与建议，跑完即删，失败不动已保存配置；`runner::run_program_raw` 容许把非零退出的 stdout 当数据读完。
+
+**验证**
+
+- [x] `cargo test --workspace`（macOS，含壳）：161 通过，0 失败（bridge 158，其中本轮新增 13）。
+- [x] `cargo clippy --workspace --all-targets -- -D warnings`：干净；`cargo fmt --all --check`：通过。
+- [x] `pnpm typecheck` / `pnpm lint` / `pnpm test`（107 个前端用例）/ `node scripts/check-boundaries.mjs` / `bash scripts/sanitize-check.sh`（149 文件 0 违规）/ `bash scripts/floor-guard.sh`：全绿。
+- [x] 顺带修好 main 上两处本来就红的门禁：fmt 在裸 stable 下 69 处不一致（本次按当前 stable 全仓重排）、sanitize 因一行本机验收路径报 1 处违规。
+
+**没做（外部条件，需要打包机）**
+
+- [ ] 重打 macOS / Windows 安装包并装机点一遍「切协议 → 填内网地址 → 点测试连接」：打包机是 Mac Mini，本轮多环境切换不可达；代码与门禁已绿，出包后再补点击级证据。
