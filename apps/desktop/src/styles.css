@@ -204,7 +204,7 @@ body {
   margin-top: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   padding: 12px 8px 2px;
   border-top: 1px solid rgba(148, 163, 184, 0.16);
   font-size: 11px;
@@ -385,6 +385,61 @@ body {
 .bh-chip--warn {
   background: #fffbeb;
   color: var(--bh-warn);
+}
+
+/* Nothing read yet: quieter than "pending", which claims the feature is missing. */
+.bh-chip--muted {
+  background: #f8fafc;
+  color: #8494a8;
+  box-shadow: inset 0 0 0 1px #e2e8f0;
+}
+
+.bh-mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.bh-kv {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr);
+  gap: 8px 18px;
+  font-size: 12px;
+}
+
+.bh-kv dt {
+  color: var(--bh-ink-mute);
+  font-weight: 500;
+}
+
+.bh-kv dd {
+  min-width: 0;
+  color: var(--bh-ink-soft);
+}
+
+.bh-kv-muted {
+  color: var(--bh-ink-mute);
+}
+
+.bh-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 12px;
+  color: var(--bh-ink-soft);
+}
+
+.bh-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--bh-ink-mute);
+}
+
+.bh-btn--ghost:hover {
+  background: rgba(148, 163, 184, 0.12);
 }
 
 .bh-label {

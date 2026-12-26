@@ -18,6 +18,7 @@ import {
   toBridgeError,
   type LocalReceptorStatus,
 } from "./ipc.js";
+import { freshId, keepPortText, parsePort } from "./inputs.js";
 
 interface StoredBinding {
   readonly binding_id: string;
@@ -45,7 +46,7 @@ function template(): string {
   return JSON.stringify(
     {
       schema_version: 1,
-      binding_id: crypto.randomUUID(),
+      binding_id: freshId(),
       project_id: "<Project UUID>",
       cell_id: "<Cell UUID>",
       local_cell_workdir: "/absolute/local/Cell/dir",
@@ -62,7 +63,9 @@ function template(): string {
 export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): ReactElement {
   const [draft, setDraft] = useState("");
   const [stored, setStored] = useState<StoredBinding[]>([]);
-  const [hop, setHop] = useState({ target: "", port: 22, identity: "", knownHosts: "" });
+  const [hop, setHop] = useState({ target: "", portText: "22", identity: "", knownHosts: "" });
+  // Destructive rows ask twice: the first click arms, the second click deletes.
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState("");
   const [mixed, setMixed] = useState<LocalReceptorStatus | null>(null);
@@ -70,6 +73,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    setNotice(null);
     try {
       setStored(parseSet(await bindingsList()));
       setError(null);
@@ -103,7 +107,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
           await bindingDirectProfile(
             JSON.stringify(binding),
             hop.target,
-            hop.port,
+            parsePort(hop.portText) ?? 22,
             hop.identity,
             hop.knownHosts,
           ),
@@ -128,7 +132,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
           JSON.stringify(binding),
           JSON.stringify({
             target: hop.target,
-            port: hop.port,
+            port: parsePort(hop.portText) ?? 22,
             identity_file: hop.identity,
             known_hosts: hop.knownHosts,
           }),
@@ -146,6 +150,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
   const remove = useCallback(async (bindingId: string) => {
     setNotice(null);
     setError(null);
+    setConfirming(null);
     try {
       setStored(parseSet(await bindingDelete(bindingId)));
       setNotice(`已删除绑定 ${bindingId.slice(0, 8)}`);
@@ -155,11 +160,25 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
   }, []);
 
   return (
-    <Panel title="混合执行绑定（本机 Cell ⇄ 远端 Linux 根）" state={stored.length > 0 ? "ready" : "pending"}>
-      <p className="bh-label">
-        一个 Cell 只允许一个绑定；远端根必须是规范的 Linux 绝对路径，证据目录必须落在本机 Cell 内，
-        产物未经 SHA-256 核验不会锚定。
-      </p>
+    <Panel
+      title="混合执行绑定（本机 Cell ⇄ 远端 Linux 根）"
+      state={stored.length > 0 ? "ready" : "idle"}
+      {...(stored.length > 0 ? {} : { statusLabel: "暂无绑定" })}
+    >
+      <div className="flex items-start gap-3">
+        <p className="bh-label min-w-0">
+          一个 Cell 只允许一个绑定；远端根必须是规范的 Linux 绝对路径，证据目录必须落在本机 Cell 内，
+          产物未经 SHA-256 核验不会锚定。
+        </p>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          className="ml-auto shrink-0 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+          data-testid="binding-refresh"
+        >
+          刷新
+        </button>
+      </div>
 
       {stored.length > 0 && (
         <ul className="mt-3 space-y-2" data-testid="binding-list">
@@ -194,13 +213,32 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
                 >
                   以混合模式启动
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void remove(binding.binding_id)}
-                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
-                >
-                  删除
-                </button>
+                {confirming === binding.binding_id ? (
+                  <span className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void remove(binding.binding_id)}
+                      className="rounded-md bg-rose-600 px-2 py-1 text-[11px] text-white"
+                    >
+                      确认删除
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirming(null)}
+                      className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
+                    >
+                      取消
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirming(binding.binding_id)}
+                    className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
+                  >
+                    删除
+                  </button>
+                )}
               </div>
             </li>
           ))}
@@ -242,10 +280,11 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
         <label className="bh-label">
           端口
           <input
-            type="number"
+            type="text"
+            inputMode="numeric"
             className="mt-1 w-full bh-input"
-            value={hop.port}
-            onChange={(event) => setHop({ ...hop, port: Number(event.target.value) })}
+            value={hop.portText}
+            onChange={(event) => setHop({ ...hop, portText: keepPortText(event.target.value) })}
           />
         </label>
         <label className="bh-label">

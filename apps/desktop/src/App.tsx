@@ -17,10 +17,13 @@ import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
 import { BindingsPanel } from "./BindingsPanel.js";
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
+import { parsePort, keepPortText } from "./inputs.js";
+import { SettingsArea } from "./SettingsArea.js";
 import { CapabilitiesArea, TraceArea, WorkflowArea } from "./ScienceAreas.js";
 import { SessionResume } from "./SessionResume.js";
 
 import {
+  appInfo,
   bundledEngineDir,
   discoverProjects,
   isTauriRuntime,
@@ -30,6 +33,7 @@ import {
   readRunEvents,
   toBridgeError,
   validateProfile,
+  type AppInfo,
 } from "./ipc.js";
 
 type AreaId = (typeof CAPABILITY_AREAS)[number]["id"];
@@ -39,7 +43,10 @@ interface FormState {
   displayName: string;
   transport: "local" | "ssh";
   host: string;
+  /** Always derived from `sshPortText`; the contract wants a number. */
   sshPort: number;
+  /** What the operator actually typed, so a cleared field is not silently rewritten to `0`. */
+  sshPortText: string;
   user: string;
   identityFile: string;
   localBinDir: string;
@@ -51,15 +58,27 @@ const INITIAL_FORM: FormState = {
   transport: "local",
   host: "",
   sshPort: 22,
+  sshPortText: "22",
   user: "",
   identityFile: "",
   localBinDir: "",
 };
 
+/**
+ * The profile the bridge may see. An unusable port falls back to the default here and is
+ * reported by `checkProfile` when it matters, so a half-typed field never travels as `null`.
+ */
+function profileOf(form: FormState): FormState {
+  return { ...form, sshPort: parsePort(form.sshPortText) ?? 22 };
+}
+
 export function App(): ReactElement {
   const [area, setArea] = useState<AreaId>("console");
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [notice, setNotice] = useState<string | null>(null);
+  const [engineDir, setEngineDir] = useState<string | null>(null);
+  const [engineNoticeHidden, setEngineNoticeHidden] = useState(false);
+  const [info, setInfo] = useState<AppInfo | null>(null);
   const [badge, setBadge] = useState<string | null>(null);
   const [root, setRoot] = useState("");
   const [selection, setSelection] = useState<CellSelection | null>(null);
@@ -67,16 +86,17 @@ export function App(): ReactElement {
   const [localCheckError, setLocalCheckError] = useState<string | null>(null);
 
   const tauri = isTauriRuntime();
+  const profile = profileOf(form);
 
   const checkLocal = useCallback(async () => {
     setLocalCheckError(null);
     setLocalCheck(null);
     try {
-      setLocalCheck(parseLocalProbe(await localProbe(toBridgeJson(form))));
+      setLocalCheck(parseLocalProbe(await localProbe(toBridgeJson(profile))));
     } catch (error) {
       setLocalCheckError(toBridgeError(error).message);
     }
-  }, [form]);
+  }, [profile]);
 
   // A build that ships an engine payload should not make the user hunt for its path: seed the
   // local profile once, and say so, instead of silently running against PATH.
@@ -90,7 +110,17 @@ export function App(): ReactElement {
       setForm((current) =>
         current.localBinDir ? current : { ...current, localBinDir: dir },
       );
-      setNotice(`已使用安装包内置引擎：${dir}`);
+      // Its own state, not the host panel's `notice`: this hint has to be visible on first
+      // paint, whatever area the operator landed on.
+      setEngineDir(dir);
+    })();
+    void (async () => {
+      try {
+        const loaded = await appInfo();
+        if (!cancelled) setInfo(loaded);
+      } catch {
+        // A preview build has no shell to ask; the footer simply omits the version.
+      }
     })();
     return () => {
       cancelled = true;
@@ -100,14 +130,14 @@ export function App(): ReactElement {
   const probe = useCallback(async () => {
     setNotice(null);
     setBadge(null);
-    const check = checkProfile(form);
+    const check = checkProfile(profile);
     if (!check.ok) {
       setNotice(`${check.field}：${check.message}`);
       return;
     }
     try {
       const [validated, label] = await Promise.all([
-        validateProfile(toBridgeJson(form)),
+        validateProfile(toBridgeJson(profile)),
         layerBadge("OK", "SUCCEEDED", "OPEN"),
       ]);
       setNotice(`桥接已接受配置：${validated}`);
@@ -116,7 +146,7 @@ export function App(): ReactElement {
       const bridgeError = toBridgeError(error);
       setNotice(`${bridgeError.code}：${bridgeError.message}`);
     }
-  }, [form]);
+  }, [profile]);
 
   const active = CAPABILITY_AREAS.find((item) => item.id === area);
 
@@ -156,6 +186,9 @@ export function App(): ReactElement {
             {tauri ? "桌面壳已就绪" : "浏览器预览：桥接不可用"}
           </span>
           <span>只读 owner · 不写入不执行</span>
+          <span data-testid="app-version">
+            {info === null ? "版本读取中" : `v${info.version} · ${info.platform}/${info.arch}`}
+          </span>
         </div>
       </nav>
 
@@ -167,12 +200,35 @@ export function App(): ReactElement {
           </div>
           <div className="bh-header-meta">
             <span className="bh-chip">{active?.surface ?? "local"}</span>
-            <span className="bh-chip bh-chip--ready">三层状态分开显示</span>
+            {selection === null ? (
+              <span className="bh-chip">未选 Cell</span>
+            ) : (
+              <span className="bh-chip bh-chip--ready" title={selection.root}>
+                Cell · {selection.name}
+              </span>
+            )}
           </div>
         </header>
 
         <main className="bh-content">
           <div className="bh-stack">
+            {engineDir !== null && !engineNoticeHidden && (
+              <div className="bh-empty" role="status" data-testid="engine-notice">
+                <span className="bh-empty-icon" aria-hidden="true">
+                  i
+                </span>
+                <span className="min-w-0 break-all">
+                  已使用安装包内置引擎：<code className="bh-mono">{engineDir}</code>
+                </span>
+                <button
+                  type="button"
+                  className="bh-btn bh-btn--ghost ml-auto shrink-0"
+                  onClick={() => setEngineNoticeHidden(true)}
+                >
+                  知道了
+                </button>
+              </div>
+            )}
             {badge === null ? (
               <p className="bh-empty">
                 <span className="bh-empty-icon" aria-hidden="true">
@@ -186,7 +242,7 @@ export function App(): ReactElement {
 
         {area === "console" && (
           <ConsoleArea
-            rawProfile={toBridgeJson(form)}
+            rawProfile={toBridgeJson(profile)}
             root={root}
             onRootChange={setRoot}
             selection={selection}
@@ -249,12 +305,14 @@ export function App(): ReactElement {
                   <label className="bh-label">
                     端口
                     <input
-                      type="number"
+                      type="text"
+                      inputMode="numeric"
                       className="mt-1 w-full bh-input"
-                      value={form.sshPort}
-                      onChange={(event) =>
-                        setForm({ ...form, sshPort: Number(event.target.value) })
-                      }
+                      value={form.sshPortText}
+                      onChange={(event) => {
+                        const sshPortText = keepPortText(event.target.value);
+                        setForm({ ...form, sshPortText });
+                      }}
                     />
                   </label>
                   <label className="bh-label">
@@ -332,21 +390,13 @@ export function App(): ReactElement {
           </Panel>
         )}
 
-        {area === "host" && <BindingsPanel rawProfile={toBridgeJson(form)} />}
+        {area === "host" && <BindingsPanel rawProfile={toBridgeJson(profile)} />}
 
-        {area === "settings" && (
-          <Panel title="运行时与安全策略" state="ready">
-            <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
-              <li>WebView 直连外网已由 CSP 阻断，仅允许 IPC。</li>
-              <li>远端命令只走白名单程序与参数校验，不拼接 shell 字符串。</li>
-              <li>不持久化任何密钥或 token，只记录私钥路径。</li>
-            </ul>
-          </Panel>
-        )}
+        {area === "settings" && <SettingsArea info={info} tauri={tauri} />}
 
         {area === "canvas" && (
           <CanvasArea
-            rawProfile={toBridgeJson(form)}
+            rawProfile={toBridgeJson(profile)}
             transport={form.transport}
             selection={selection}
             onSelect={setSelection}
@@ -355,7 +405,7 @@ export function App(): ReactElement {
 
         {area === "workflow" && (
           <WorkflowArea
-            rawProfile={toBridgeJson(form)}
+            rawProfile={toBridgeJson(profile)}
             transport={form.transport}
             selection={selection}
           />
@@ -363,7 +413,7 @@ export function App(): ReactElement {
 
         {area === "trace" && (
           <TraceArea
-            rawProfile={toBridgeJson(form)}
+            rawProfile={toBridgeJson(profile)}
             transport={form.transport}
             selection={selection}
           />
@@ -371,7 +421,7 @@ export function App(): ReactElement {
 
         {area === "capabilities" && (
           <CapabilitiesArea
-            rawProfile={toBridgeJson(form)}
+            rawProfile={toBridgeJson(profile)}
             transport={form.transport}
             selection={selection}
           />
@@ -379,7 +429,7 @@ export function App(): ReactElement {
 
         {area === "evidence" && (
           <EvidenceArea
-            rawProfile={toBridgeJson(form)}
+            rawProfile={toBridgeJson(profile)}
             transport={form.transport}
             selection={selection}
           />
@@ -387,7 +437,7 @@ export function App(): ReactElement {
 
         {area === "dialogue" && (
           <DialogueArea
-            rawProfile={toBridgeJson(form)}
+            rawProfile={toBridgeJson(profile)}
             transport={form.transport}
             selection={selection}
           />
@@ -720,7 +770,7 @@ function DialogueArea({ rawProfile, transport, selection }: DialogueProps): Reac
 
   if (transport !== "ssh") {
     return (
-      <Panel title="对话 · Receptor 事件流" state="pending">
+      <Panel title="对话 · Receptor 事件流" state="idle" statusLabel="需切到 SSH">
         <p className="text-xs text-slate-600">
           事件流走宿主上的 loopback Receptor，需要先在「宿主与通道」切成 SSH。本机模式的会话恢复不受影响：
         </p>

@@ -33,6 +33,7 @@ import {
 } from "@bioharness/shared-ui";
 
 import { NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
+import { followWorkspace } from "./inputs.js";
 import {
   coreNow,
   coreRequests,
@@ -189,7 +190,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
       <ResearchAlertBanners signals={bannersFor(now)} />
       <Panel
         title={`科学工作流 · ${selection.name}`}
-        state={detail === null ? "pending" : "ready"}
+        state={detail === null ? "idle" : "ready"}
       >
         {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
@@ -395,6 +396,13 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
   const [serviceError, setServiceError] = useState<string | null>(null);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [workspace, setWorkspace] = useState(selection?.root ?? "");
+  // Once the operator edits the path it is theirs; until then it must follow the Cell, or the
+  // service gets started against whichever workspace happened to be selected at mount time.
+  const [workspaceDirty, setWorkspaceDirty] = useState(false);
+
+  useEffect(() => {
+    setWorkspace((current) => followWorkspace(workspaceDirty, selection?.root, current));
+  }, [selection?.root, workspaceDirty]);
 
   useEffect(() => {
     if (transport !== "local") {
@@ -576,7 +584,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
   return (
     <Panel
       title={selection === null ? "执行追踪" : `执行追踪 · ${selection.name}`}
-      state={stream === null ? "pending" : "ready"}
+      state={stream === null ? "idle" : "ready"}
     >
       {transport === "local" && (
         <div className="mb-4 max-w-3xl space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3">
@@ -689,7 +697,10 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
                 className="mt-1 w-full bh-input"
                 placeholder="/home/user/research"
                 value={workspace}
-                onChange={(event) => setWorkspace(event.target.value)}
+                onChange={(event) => {
+                  setWorkspaceDirty(true);
+                  setWorkspace(event.target.value);
+                }}
               />
             </label>
             <button
@@ -792,7 +803,7 @@ export function CapabilitiesArea({ rawProfile, selection }: AreaProps): ReactEle
     <div className="space-y-4">
       <Panel
         title={`能力目录 · ${selection.name}`}
-        state={detail === null ? "pending" : "ready"}
+        state={detail === null ? "idle" : "ready"}
       >
         {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
