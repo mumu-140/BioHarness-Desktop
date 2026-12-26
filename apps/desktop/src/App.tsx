@@ -199,7 +199,9 @@ export function App(): ReactElement {
             <p className="bh-header-sub">{AREA_BLURB[area]}</p>
           </div>
           <div className="bh-header-meta">
-            <span className="bh-chip">{active?.surface ?? "local"}</span>
+            <span className="bh-chip" title={active?.surface ?? "local"}>
+              {SURFACE_LABEL[active?.surface ?? "local"] ?? "只读 owner"}
+            </span>
             {selection === null ? (
               <span className="bh-chip">未选 Cell</span>
             ) : (
@@ -513,6 +515,18 @@ function AreaGlyph({ id }: { readonly id: string }): ReactElement {
     </svg>
   );
 }
+
+/**
+ * The contracts' own surface ids are package names, which mean nothing to a customer. The
+ * chip says where the data comes from in the operator's vocabulary instead.
+ */
+const SURFACE_LABEL: Record<string, string> = {
+  "owner-contracts": "只读 owner",
+  "core-now": "Core 请求",
+  receptor: "Receptor",
+  "local-sandbox": "本机通道",
+  local: "本机",
+};
 
 const AREA_BLURB: Record<AreaId, string> = {
   console: "读取 owner 工作区里的 Project 与 Cell，只读、不写、不执行",
