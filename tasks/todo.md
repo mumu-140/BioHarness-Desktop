@@ -496,3 +496,26 @@ The Windows click pass was possible because that machine was never locked. macOS
 
 - [ ] 装机 GUI 点击截图仍缺：Mac Mini 屏幕锁着，只能拿同源构建产物的无头出图当版式证据。
 - [ ] Windows 包仍是旧 UI + 旧引擎 spec，需在 Windows 机重打。
+
+## 2026-12-26 缺陷清扫：诊断信息丢失修好，两端安装包按新引擎重打
+
+**做了什么**
+
+- [x] 修「本机配错」和「provider 报错」在界面上完全同形（全是裸 `ReviewConfigError`）的问题 —— 这正是 #22 排查时被误导的机制。
+  - Modules：`ReviewConfigError` 新增 `owner_hint`（单行、截断 280 字），`_agent()` 包装失败时把底层异常类名与文本拼进去，`_invoke()` 不再用 `docstring` 覆盖已分类异常的原文；provider 侧分类异常仍只留类名（避免回显鉴权材料）。
+  - Core：`science/advisor.py`、`bioharness_host/cli.py`、`application/invoke_capability.py` 三处在类名后拼 `owner_hint`（有才拼）。
+  - issue / PR：Modules #265 / #266（CI 三项全绿后 squash 合入）、Core #146 / #147 合入 `feat/c2-portable-runtime`。
+- [x] 记录未就地修的 pin 冲突：`scientific-review 0.9.2` 钉 `bioharness-model-api==0.3.0`，与 shared 包 0.3.1 同装即冲突；本仓发布契约要求已发布版本清单不可变，必须走一次正式的 0.9.3 发版，故只建 Modules #267 跟踪。
+- [x] 引擎按修复重建（mac 154M / Windows 161.7 MB），macOS 与 Windows 安装包各重打一版。
+
+**验证**
+
+- [x] macOS：坏路由 workspace 跑 `doctor --ask-advisor` 打印 `ReviewConfigError: model route 'no-such-route': RouteConfigError: no chat route named 'no-such-route'`；`accept-advisor.sh` 仍 `ok:true`（plan REVIEWED/SUPPORTED，deliver REVIEWED/SUPPORTED_WITH_LIMITATIONS，DELIVERED）。
+- [x] Windows：装机版载荷同样打印出根因；真实模型调用 `status: OK`（`REVIEWED` / `SUPPORTED`），证明 #22 的 anthropic 缺失不复现；`bioharness-desktop.exe` 拉起后存活 12s 无退出；构建产物 CSS 24.78 KB 内含 41 处 `--bh-` 令牌，即新界面已进包。
+- [x] macOS 包 `141,733,167 B`，sha256 `b6358608dca8a1363a08d5484145b4c7666b65d3ebedd70d2aa8242fd909083e`，已装入 `/Applications`。
+- [x] Windows 包 `133,521,505 B`（127.34 MiB），sha256 `5FD410D129DE9D5020ABA8A989B54335C53EBF2AB265DEE14CD35A2B1D4C6943`，载荷树摘要 `955d2099…`（1295 文件），静默装到 `C:\build\inst26` 复验。
+
+**未做**
+
+- [ ] 装机 GUI 点击级截图仍缺（Mac Mini 屏幕锁）。
+- [ ] 开发依赖审计 62 条（构建链与测试框架老版本，不进安装包）未升级。
