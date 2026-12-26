@@ -106,7 +106,6 @@ fn quote_for_remote_shell(token: &str) -> String {
     quoted
 }
 
-
 /// Build the OpenSSH `argv` for `program` executed on the profile's host.
 ///
 /// Interactive prompts and password auth are disabled so an unreachable or unknown
@@ -287,7 +286,12 @@ mod tests {
 
     #[test]
     fn rejects_a_known_hosts_path_that_is_not_an_absolute_clean_path() {
-        for bad in ["relative/known_hosts", "/etc/../known_hosts", "/etc/known hosts", ""] {
+        for bad in [
+            "relative/known_hosts",
+            "/etc/../known_hosts",
+            "/etc/known hosts",
+            "",
+        ] {
             let json = format!(
                 r#"{{"id":"a","display_name":"A","transport":"ssh","host":"h","known_hosts_file":"{bad}"}}"#
             );
@@ -444,7 +448,10 @@ mod tests {
         // Compared as a path, because the separator is the platform's, not a hard-coded `/`.
         let missing = local_executable(&dir_str, "bh-project");
         let missing_path = std::path::Path::new(&missing);
-        assert_eq!(missing_path.file_name().and_then(|n| n.to_str()), Some("bh-project"));
+        assert_eq!(
+            missing_path.file_name().and_then(|n| n.to_str()),
+            Some("bh-project")
+        );
         assert_eq!(missing_path.parent(), Some(dir.as_path()));
 
         // A Windows-shaped payload: only the .exe exists, and that is what must be spawned.
@@ -457,7 +464,9 @@ mod tests {
         std::fs::write(dir.join("bh-mod"), b"").expect("write bare");
         let resolved = local_executable(&dir_str, "bh-mod");
         assert_eq!(
-            std::path::Path::new(&resolved).file_name().and_then(|n| n.to_str()),
+            std::path::Path::new(&resolved)
+                .file_name()
+                .and_then(|n| n.to_str()),
             Some("bh-mod"),
             "got {resolved}"
         );
@@ -479,12 +488,17 @@ mod tests {
         };
 
         let resolved = local_executable(&verbatim, "bh-project");
-        assert!(!resolved.contains(r"\\?\"), "prefix must be dropped: {resolved}");
+        assert!(
+            !resolved.contains(r"\\?\"),
+            "prefix must be dropped: {resolved}"
+        );
         assert!(resolved.ends_with("bh-project.exe"), "got {resolved}");
         if cfg!(windows) {
-            assert!(!resolved.contains('/'), "no forward slash on Windows: {resolved}");
+            assert!(
+                !resolved.contains('/'),
+                "no forward slash on Windows: {resolved}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
-
 }

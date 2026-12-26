@@ -70,8 +70,14 @@ pub fn parse_doctor(stdout: &str) -> Result<ProbeReport, String> {
     let mut advisor: Option<(String, String, Option<String>)> = None;
     let mut others = Vec::new();
     for check in checks {
-        let name = check.get("check").and_then(Value::as_str).unwrap_or_default();
-        let status = check.get("status").and_then(Value::as_str).unwrap_or_default();
+        let name = check
+            .get("check")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let status = check
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let detail = check
             .get("detail")
             .and_then(Value::as_str)
@@ -81,10 +87,7 @@ pub fn parse_doctor(stdout: &str) -> Result<ProbeReport, String> {
             advisor = Some((
                 status.to_owned(),
                 detail,
-                check
-                    .get("fix")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                check.get("fix").and_then(Value::as_str).map(str::to_owned),
             ));
         } else if status == "PROBLEM" {
             others.push(format!("{name}: {detail}"));
@@ -141,7 +144,7 @@ mod tests {
         assert!(report.ok);
         assert_eq!(report.status, "OK");
         assert!(report.detail.contains("REVIEWED"));
-        assert!(report.others.is_empty());
+        assert_eq!(report.others.len(), 0);
     }
 
     #[test]
@@ -167,7 +170,8 @@ mod tests {
 
     #[test]
     fn a_payload_without_the_review_module_is_not_blamed_on_the_key() {
-        let payload = r#"{"ok": true, "checks": [{"check": "workspace", "status": "OK", "detail": "/"}]}"#;
+        let payload =
+            r#"{"ok": true, "checks": [{"check": "workspace", "status": "OK", "detail": "/"}]}"#;
         let error = parse_doctor(payload).unwrap_err();
         assert!(error.contains("advisor"), "{error}");
     }

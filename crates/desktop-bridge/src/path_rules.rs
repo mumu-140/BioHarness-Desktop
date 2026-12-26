@@ -118,13 +118,25 @@ mod tests {
 
     #[test]
     fn strips_the_windows_verbatim_prefix_and_leaves_everything_else_alone() {
-        assert_eq!(simplify_verbatim(r"\\?\C:\build\bhinst5\engine"), r"C:\build\bhinst5\engine");
+        assert_eq!(
+            simplify_verbatim(r"\\?\C:\build\bhinst5\engine"),
+            r"C:\build\bhinst5\engine"
+        );
         assert_eq!(
             simplify_verbatim(r"\\?\UNC\server\share\engine"),
             r"\\server\share\engine"
         );
-        assert_eq!(simplify_verbatim(r"C:\build\bhinst5\engine"), r"C:\build\bhinst5\engine");
-        assert_eq!(simplify_verbatim("/opt/bioharness/engine"), "/opt/bioharness/engine");
-        assert_eq!(simplify_verbatim(r"\\server\share\engine"), r"\\server\share\engine");
+        assert_eq!(
+            simplify_verbatim(r"C:\build\bhinst5\engine"),
+            r"C:\build\bhinst5\engine"
+        );
+        assert_eq!(
+            simplify_verbatim("/opt/bioharness/engine"),
+            "/opt/bioharness/engine"
+        );
+        assert_eq!(
+            simplify_verbatim(r"\\server\share\engine"),
+            r"\\server\share\engine"
+        );
     }
 }

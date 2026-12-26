@@ -13,13 +13,14 @@ pub mod runner;
 use tauri::Manager;
 
 use desktop_bridge::{
-    authorize_remote_dispatch, build_local_argv, BindingSet, build_ssh_argv, cell_show_argv, cells_argv, core_now_argv, discover_argv,
-    continue_argv, ensure_advisor, events_argv, model_config, parse_doctor, parse_cell_detail, parse_cells, parse_core_now, parse_discovery,
-    parse_record_document, pick_port, plan_sidecar_with_direct, probe_argv, pump_stream, read_model_config,
-    read_core_requests, record_read_argv, request_link_argv, runs_argv, wait_until_listening, write_model_config, ConnectionProfile, CoreNowOutcome,
+    authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv,
+    continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, model_config,
+    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_doctor,
+    parse_record_document, pick_port, plan_sidecar_with_direct, probe_argv, pump_stream,
+    read_core_requests, read_model_config, record_read_argv, request_link_argv, runs_argv,
+    wait_until_listening, write_model_config, BindingSet, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
-    Transport,
-    ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
+    Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
 
 use std::path::{Path, PathBuf};
@@ -78,9 +79,9 @@ fn binding_authorize(
     host_posix: Option<bool>,
 ) -> Result<String, String> {
     let binding = match raw {
-        Some(raw) => Some(
-            RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?,
-        ),
+        Some(raw) => {
+            Some(RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?)
+        }
         None => None,
     };
     let host = match host_posix {
@@ -112,7 +113,9 @@ fn binding_verify_evidence(
     remote_sha256: String,
 ) -> Result<String, String> {
     let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
-    let path = binding.evidence_path(&file_name).map_err(|error| error.to_string())?;
+    let path = binding
+        .evidence_path(&file_name)
+        .map_err(|error| error.to_string())?;
     let landed = std::fs::read(&path)
         .map_err(|error| format!("cannot read evidence file {}: {error}", path.display()))?;
     let digest = binding
@@ -367,8 +370,8 @@ fn link_request(
     cell_id: String,
     request_id: String,
 ) -> Result<String, String> {
-    let args = request_link_argv(&root, &cell_id, &request_id)
-        .map_err(|error| error.to_string())?;
+    let args =
+        request_link_argv(&root, &cell_id, &request_id).map_err(|error| error.to_string())?;
     // The transport is exactly the read path's (same profile, same argv shape); only the
     // subcommand differs and the owner decides whether the write is legal.
     run_owner_read(&raw_profile, args, |stdout| {
@@ -489,7 +492,10 @@ fn continue_turn(
     let budget = std::time::Duration::from_secs(180);
     let output = runner::run_program_with_stdin(&argv, &body, budget)?;
     if output.timed_out {
-        return Err("续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试".to_owned());
+        return Err(
+            "续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试"
+                .to_owned(),
+        );
     }
     let receipt: serde_json::Value = serde_json::from_str(&output.stdout)
         .map_err(|error| format!("owner 回执不是 JSON：{error}"))?;
@@ -528,8 +534,8 @@ fn list_runs(
 
     let budget = std::time::Duration::from_secs(30);
     let output = runner::run_program_bounded(&argv, budget)?;
-    let listing: serde_json::Value =
-        serde_json::from_str(&output.stdout).map_err(|error| format!("运行列表不是 JSON：{error}"))?;
+    let listing: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|error| format!("运行列表不是 JSON：{error}"))?;
     serde_json::to_string(&listing).map_err(|error| error.to_string())
 }
 
@@ -749,8 +755,7 @@ fn model_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .path()
         .app_config_dir()
         .map_err(|error| format!("无法定位配置目录：{error}"))?;
-    model_config(&base.join("model"))
-        .map(|config| config.dir)
+    model_config(&base.join("model")).map(|config| config.dir)
 }
 
 /// Report whether a local model route is configured (never the key itself).
@@ -941,7 +946,8 @@ fn local_receptor_mixed_start(
     raw_binding: String,
     raw_hop: String,
 ) -> Result<String, String> {
-    let binding = RemoteExecutionBinding::from_json(&raw_binding).map_err(|error| error.to_string())?;
+    let binding =
+        RemoteExecutionBinding::from_json(&raw_binding).map_err(|error| error.to_string())?;
     let granted = std::path::Path::new(&binding.local_cell_workdir);
     let served = std::path::Path::new(&workspace);
     let same = match (granted.canonicalize(), served.canonicalize()) {
@@ -962,8 +968,8 @@ fn local_receptor_mixed_start(
     let path = dir.join(format!("direct-{}.json", binding.binding_id));
     write_private_file(&path, profile.as_bytes())?;
     let started = start_receptor(app, &state, &raw_profile, &workspace, Some(path.clone()))?;
-    let mut payload: serde_json::Value =
-        serde_json::from_str(&started).map_err(|error| format!("无法解析 Receptor 启动结果：{error}"))?;
+    let mut payload: serde_json::Value = serde_json::from_str(&started)
+        .map_err(|error| format!("无法解析 Receptor 启动结果：{error}"))?;
     payload["directProfile"] = serde_json::json!(path.to_string_lossy());
     Ok(payload.to_string())
 }

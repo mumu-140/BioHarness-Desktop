@@ -173,7 +173,9 @@ pub fn validate_scope(
                 return Err(ReceptorError::InvalidScope("范围不得为空".to_owned()));
             }
             if !std::path::Path::new(root).is_absolute() {
-                return Err(ReceptorError::InvalidScope("project_root 必须是绝对路径".to_owned()));
+                return Err(ReceptorError::InvalidScope(
+                    "project_root 必须是绝对路径".to_owned(),
+                ));
             }
             if root.chars().any(char::is_control) {
                 return Err(ReceptorError::InvalidScope(
@@ -281,7 +283,9 @@ fn validate_tokenish(value: &str, label: &str) -> Result<String, ReceptorError> 
         return Err(ReceptorError::InvalidRunId(format!("{label} 不能为空")));
     }
     if value.len() > 128 {
-        return Err(ReceptorError::InvalidRunId(format!("{label} 长度不得超过 128")));
+        return Err(ReceptorError::InvalidRunId(format!(
+            "{label} 长度不得超过 128"
+        )));
     }
     if !value
         .chars()
@@ -375,12 +379,18 @@ mod tests {
         .expect("argv");
         assert_eq!(
             &argv[argv.len() - 5..],
-            ["--project-root", project_root.as_str(), "--cell", "cell-a", "runs"]
+            [
+                "--project-root",
+                project_root.as_str(),
+                "--cell",
+                "cell-a",
+                "runs"
+            ]
         );
         assert!(argv.contains(&"--limit".to_owned()));
 
-        let unscoped = runs_argv("http://127.0.0.1:8197", "/srv/owner/token", None, None, 5)
-            .expect("argv");
+        let unscoped =
+            runs_argv("http://127.0.0.1:8197", "/srv/owner/token", None, None, 5).expect("argv");
         assert_eq!(unscoped.last().map(String::as_str), Some("runs"));
         assert!(!unscoped.iter().any(|item| item == "--cell"));
     }
@@ -404,7 +414,13 @@ mod tests {
         }
         for limit in [0_u16, 201] {
             assert!(matches!(
-                runs_argv("http://127.0.0.1:8197", "/srv/owner/token", None, None, limit),
+                runs_argv(
+                    "http://127.0.0.1:8197",
+                    "/srv/owner/token",
+                    None,
+                    None,
+                    limit
+                ),
                 Err(ReceptorError::InvalidScope(_))
             ));
         }
@@ -420,7 +436,10 @@ mod tests {
         )
         .expect("argv");
         assert_eq!(argv.last().map(String::as_str), Some("conv-abc"));
-        assert_eq!(&argv[argv.len() - 3..], ["continue", "--conversation-id", "conv-abc"]);
+        assert_eq!(
+            &argv[argv.len() - 3..],
+            ["continue", "--conversation-id", "conv-abc"]
+        );
         assert!(argv.contains(&"--idempotency-key".to_owned()));
     }
 

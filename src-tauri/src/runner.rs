@@ -233,7 +233,11 @@ pub fn run_program_with_stdin(
     // stderr is drained so the pipe can never block the owner, and kept for the caller's
     // error text only when stdout carried nothing usable.
     let stderr = errors.join().unwrap_or_default();
-    let stdout = if stdout.trim().is_empty() { stderr } else { stdout };
+    let stdout = if stdout.trim().is_empty() {
+        stderr
+    } else {
+        stdout
+    };
     Ok(BoundedOutput { stdout, timed_out })
 }
 
