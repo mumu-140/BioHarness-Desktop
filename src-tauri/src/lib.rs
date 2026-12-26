@@ -7,6 +7,11 @@
 //! Inside this crate the `tauri::command` macro deserialises owned arguments from the
 //! webview payload, so borrowed parameters are not an option at this boundary.
 #![allow(clippy::needless_pass_by_value)]
+//!
+//! Blocking commands carry `#[tauri::command(async)]`: without it Tauri runs a synchronous
+//! command inline on the webview's event thread, so a 20 s Receptor start or a 180 s model
+//! probe froze the whole window (no repaint, no spinner). `async` here means "on the thread
+//! pool", not "awaitable business logic".
 
 pub mod runner;
 
@@ -17,6 +22,7 @@ use desktop_bridge::{
     continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, model_config,
     parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_doctor,
     parse_record_document, pick_port, plan_sidecar_with_direct, probe_argv, pump_stream,
+    serves_same_scope,
     read_core_requests, read_model_config, record_read_argv, request_link_argv, runs_argv,
     wait_until_listening, write_model_config, BindingSet, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
@@ -106,7 +112,7 @@ fn binding_authorize(
 ///
 /// # Errors
 /// `EVIDENCE_CONTENT_DRIFT` naming both digests, a rejected name, or a read failure.
-#[tauri::command]
+#[tauri::command(async)]
 fn binding_verify_evidence(
     raw: String,
     file_name: String,
@@ -199,7 +205,7 @@ fn write_binding_set(path: &Path, set: &BindingSet) -> Result<(), String> {
 ///
 /// # Errors
 /// The store path or stored-document refusal verbatim.
-#[tauri::command]
+#[tauri::command(async)]
 fn bindings_list(app: tauri::AppHandle) -> Result<String, String> {
     let path = binding_store_path(&app)?;
     let set = read_binding_set(&path)?;
@@ -213,7 +219,7 @@ fn bindings_list(app: tauri::AppHandle) -> Result<String, String> {
 ///
 /// # Errors
 /// The binding's own refusal (unknown fields, non-POSIX root, duplicate Cell, …).
-#[tauri::command]
+#[tauri::command(async)]
 fn binding_save(app: tauri::AppHandle, raw: String) -> Result<String, String> {
     let binding = RemoteExecutionBinding::from_json(&raw).map_err(|error| error.to_string())?;
     let path = binding_store_path(&app)?;
@@ -228,7 +234,7 @@ fn binding_save(app: tauri::AppHandle, raw: String) -> Result<String, String> {
 /// # Errors
 /// `UnknownBinding` when the id was never stored, so the UI cannot report a delete that did
 /// not happen; otherwise a write failure.
-#[tauri::command]
+#[tauri::command(async)]
 fn binding_delete(app: tauri::AppHandle, binding_id: String) -> Result<String, String> {
     let path = binding_store_path(&app)?;
     let mut set = read_binding_set(&path)?;
@@ -292,7 +298,7 @@ fn run_owner_read(
 ///
 /// # Errors
 /// Propagates validation, transport and contract errors verbatim.
-#[tauri::command]
+#[tauri::command(async)]
 fn discover_projects(raw_profile: String, root: String) -> Result<String, String> {
     let args = discover_argv(&root).map_err(|error| error.to_string())?;
     run_owner_read(&raw_profile, args, |stdout| {
@@ -305,7 +311,7 @@ fn discover_projects(raw_profile: String, root: String) -> Result<String, String
 ///
 /// # Errors
 /// Propagates validation, transport and contract errors verbatim.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_cells(raw_profile: String, root: String) -> Result<String, String> {
     let args = cells_argv(&root).map_err(|error| error.to_string())?;
     run_owner_read(&raw_profile, args, |stdout| {
@@ -319,7 +325,7 @@ fn list_cells(raw_profile: String, root: String) -> Result<String, String> {
 ///
 /// # Errors
 /// Propagates validation, transport and contract errors verbatim.
-#[tauri::command]
+#[tauri::command(async)]
 fn cell_detail(raw_profile: String, root: String, cell_id: String) -> Result<String, String> {
     let args = cell_show_argv(&root, &cell_id).map_err(|error| error.to_string())?;
     run_owner_read(&raw_profile, args, |stdout| {
@@ -337,7 +343,7 @@ fn cell_detail(raw_profile: String, root: String, cell_id: String) -> Result<Str
 /// # Errors
 /// Propagates validation and transport errors verbatim; a digest mismatch surfaces as the
 /// owner's own non-zero exit message.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_record(
     raw_profile: String,
     root: String,
@@ -363,7 +369,7 @@ fn read_record(
 /// # Errors
 /// Profile/argv rejection, transport failure, or a reply that is not a Cell manifest (for
 /// example the owner's `RequestOwned` refusal, which comes back verbatim).
-#[tauri::command]
+#[tauri::command(async)]
 fn link_request(
     raw_profile: String,
     root: String,
@@ -394,7 +400,7 @@ const CORE_REQUESTS_REMOTE: &str =
 /// Profile rejection, an unusable root, or an SSH profile. A remote host keeps the custody on
 /// its own disk and offers no read-only command surface for a hidden state directory, so the
 /// answer there is the manual field, not a guessed list.
-#[tauri::command]
+#[tauri::command(async)]
 fn core_requests(raw_profile: String, root: String) -> Result<String, String> {
     let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
     if profile.transport == Transport::Ssh {
@@ -412,7 +418,7 @@ fn core_requests(raw_profile: String, root: String) -> Result<String, String> {
 /// # Errors
 /// Profile/argv rejection, transport failure, or a payload that is neither guidance nor a
 /// refusal.
-#[tauri::command]
+#[tauri::command(async)]
 fn core_now(
     raw_profile: String,
     workspace: String,
@@ -464,7 +470,7 @@ fn extract_json(payload: &str) -> String {
 /// # Errors
 /// Returns validation, transport and owner refusals verbatim; a body that is not JSON is
 /// refused rather than passed to the renderer as an accepted turn.
-#[tauri::command]
+#[tauri::command(async)]
 fn continue_turn(
     raw_profile: String,
     url: String,
@@ -512,7 +518,7 @@ fn continue_turn(
 /// # Errors
 /// Returns the scope/transport rejection verbatim; a non-JSON reply is refused instead of
 /// being passed to the renderer as if it were a listing.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_runs(
     raw_profile: String,
     url: String,
@@ -547,7 +553,7 @@ fn list_runs(
 /// # Errors
 /// Profile/argv rejection, transport failure, or a malformed frame. A deadline is not an
 /// error; it comes back as `cleanEnd=false` with whatever arrived.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_run_events(
     raw_profile: String,
     url: String,
@@ -686,7 +692,7 @@ fn pump_live(
 /// # Errors
 /// Returns a rejection only when the profile is not a valid `local` profile; per-program
 /// outcomes are data.
-#[tauri::command]
+#[tauri::command(async)]
 fn local_probe(raw_profile: String) -> Result<String, String> {
     let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
     if profile.transport != Transport::Local {
@@ -718,6 +724,14 @@ fn local_probe(raw_profile: String) -> Result<String, String> {
 /// spawn error).
 #[tauri::command]
 fn bundled_engine(app: tauri::AppHandle) -> Option<String> {
+    let resolved = engine_dir(&app);
+    // One line on stderr so a smoke run can prove the payload was found without a screenshot.
+    eprintln!("bundled_engine -> {resolved:?}");
+    resolved
+}
+
+/// Path of the bundled engine payload, or `None` when this build ships none.
+fn engine_dir(app: &tauri::AppHandle) -> Option<String> {
     let base = app.path().resource_dir().ok()?;
     let dir = base.join("engine").join("bh-engine");
     // `.exe` exists only on Windows, and checking both keeps this honest on every platform.
@@ -725,11 +739,33 @@ fn bundled_engine(app: tauri::AppHandle) -> Option<String> {
     // Windows reports `resource_dir()` as `\\?\C:\…`, and a verbatim path cannot carry the
     // forward slash the local argv builder used to join on: that was `os error 123`, and the
     // installed app could not start a single owner command. Hand out the plain form instead.
-    let resolved = has_bh_project
-        .then(|| desktop_bridge::path_rules::simplify_verbatim(&dir.to_string_lossy()));
-    // One line on stderr so a smoke run can prove the payload was found without a screenshot.
-    eprintln!("bundled_engine -> {resolved:?}");
-    resolved
+    has_bh_project.then(|| desktop_bridge::path_rules::simplify_verbatim(&dir.to_string_lossy()))
+}
+
+/// What this build actually is: version, host platform, engine payload and config directory.
+///
+/// The settings surface needs a way to answer "which build is installed, and where does it
+/// keep its engine and its config" without the operator hunting through the filesystem. It
+/// reads no secret: the route file's path, never the key. Paths that cannot be resolved come
+/// back as `null` rather than failing the whole card.
+#[tauri::command]
+fn app_info(app: tauri::AppHandle) -> String {
+    let engine = engine_dir(&app);
+    let config = app.path().app_config_dir().ok();
+    let local_model = model_config_dir(&app)
+        .ok()
+        .and_then(|dir| model_config(&dir).ok())
+        .map(|config| config.routes.to_string_lossy().to_string());
+    serde_json::json!({
+        "version": app.package_info().version.to_string(),
+        "tauriVersion": tauri::VERSION,
+        "platform": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "engineDir": engine,
+        "configDir": config.map(|path| path.to_string_lossy().to_string()),
+        "modelRoutesFile": local_model,
+    })
+    .to_string()
 }
 
 /// A running local Receptor, owned by the shell so nothing is left behind.
@@ -739,6 +775,8 @@ struct Sidecar {
     token_file: String,
     port: u16,
     workspace: String,
+    /// `Some` only in mixed mode: the derived Direct profile this service dispatches through.
+    direct: Option<PathBuf>,
 }
 
 /// Registry for the single local Receptor this shell may run.
@@ -830,7 +868,7 @@ fn save_local_model_config(
 /// # Errors
 /// Returns only when the profile is not `local`; every probe outcome is data, including a
 /// refusal from the model.
-#[tauri::command]
+#[tauri::command(async)]
 fn test_local_model_config(
     app: tauri::AppHandle,
     raw_profile: String,
@@ -897,7 +935,7 @@ fn test_local_model_config(
 /// # Errors
 /// Refuses without a model route (a service that cannot call a model is not a service), refuses
 /// a non-`local` profile, and surfaces spawn/timeout failures verbatim.
-#[tauri::command]
+#[tauri::command(async)]
 fn local_receptor_start(
     app: tauri::AppHandle,
     state: tauri::State<SidecarState>,
@@ -937,7 +975,7 @@ fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String
 ///
 /// # Errors
 /// Any binding refusal, a workspace that is not the binding's Cell root, or a start failure.
-#[tauri::command]
+#[tauri::command(async)]
 fn local_receptor_mixed_start(
     app: tauri::AppHandle,
     state: tauri::State<SidecarState>,
@@ -994,6 +1032,20 @@ fn start_receptor(
 
     let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
     if let Some(running) = guard.as_ref() {
+        // Reuse is only honest for the same workspace *and* the same dispatch scope: handing
+        // out another workspace's address and token would silently serve the wrong Cell root.
+        let same = serves_same_scope(
+            std::path::Path::new(&running.workspace),
+            running.direct.as_deref(),
+            std::path::Path::new(&workspace),
+            direct.as_deref(),
+        );
+        if !same {
+            return Err(format!(
+                "本机 Receptor 已在服务另一个工作区：{}（{}）。换工作区或换绑定前，先在「执行追踪」里点「停止」，再重新启动。",
+                running.workspace, running.url
+            ));
+        }
         return Ok(serde_json::json!({
             "running": true,
             "url": running.url,
@@ -1066,6 +1118,7 @@ fn start_receptor(
         token_file: plan.token_file.to_string_lossy().to_string(),
         port: plan.port,
         workspace,
+        direct,
     });
     Ok(payload)
 }
@@ -1074,7 +1127,7 @@ fn start_receptor(
 ///
 /// # Errors
 /// Returns the state-lock error; a child that already exited is not an error.
-#[tauri::command]
+#[tauri::command(async)]
 fn local_receptor_stop(state: tauri::State<SidecarState>) -> Result<String, String> {
     let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
     if let Some(mut running) = guard.take() {
@@ -1088,7 +1141,7 @@ fn local_receptor_stop(state: tauri::State<SidecarState>) -> Result<String, Stri
 ///
 /// # Errors
 /// Returns the state-lock error only.
-#[tauri::command]
+#[tauri::command(async)]
 fn local_receptor_status(state: tauri::State<SidecarState>) -> Result<String, String> {
     let guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
     let payload = match guard.as_ref() {
@@ -1135,6 +1188,7 @@ pub fn run() {
             continue_turn,
             local_probe,
             bundled_engine,
+            app_info,
             local_model_config,
             save_local_model_config,
             test_local_model_config,

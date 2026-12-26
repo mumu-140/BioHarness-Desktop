@@ -551,6 +551,28 @@ fn restrict_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether an already-running sidecar can answer this start request as-is.
+///
+/// Reuse is only honest when the workspace and the direct profile are the same. Answering
+/// "reused" for a different workspace hands the UI another workspace's address and token, so
+/// the panel ends up driving a service it never asked for. Comparison canonicalises both
+/// sides when possible (a symlinked workspace is the same workspace); when either side cannot
+/// be canonicalised the literal path decides, which fails closed rather than open.
+#[must_use]
+pub fn serves_same_scope(
+    running_workspace: &Path,
+    running_direct: Option<&Path>,
+    requested_workspace: &Path,
+    requested_direct: Option<&Path>,
+) -> bool {
+    canonical_or_self(running_workspace) == canonical_or_self(requested_workspace)
+        && running_direct == requested_direct
+}
+
+fn canonical_or_self(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// The env var `bioharness_model_api` reads when no path is passed explicitly.
 pub const ROUTES_ENV: &str = "BIOHARNESS_MODEL_ROUTES";
 
@@ -843,6 +865,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(read_model_config(&config).unwrap().protocol, "openai");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn reuse_needs_the_same_workspace_and_the_same_direct_profile() {
+        let a = Path::new("/home/user/ws/a");
+        let b = Path::new("/home/user/ws/b");
+        let direct = Path::new("/home/user/app/model/direct-1.json");
+        assert!(serves_same_scope(a, None, a, None));
+        assert!(
+            !serves_same_scope(a, None, b, None),
+            "另一个工作区不能复用同一个服务"
+        );
+        assert!(
+            !serves_same_scope(a, None, a, Some(direct)),
+            "本机模式与混合模式不是同一个服务"
+        );
+        assert!(serves_same_scope(a, Some(direct), a, Some(direct)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reuse_follows_a_symlinked_workspace_to_the_same_directory() {
+        let root = std::env::temp_dir().join(format!("bh-scope-{}", uuid::Uuid::new_v4()));
+        let real = root.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(serves_same_scope(&real, None, &link, None));
         std::fs::remove_dir_all(&root).ok();
     }
 

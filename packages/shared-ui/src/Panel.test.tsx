@@ -16,6 +16,21 @@ describe("Panel", () => {
     const html = renderToStaticMarkup(createElement(Panel, { title: "设置", state: "ready" }));
     expect(html).toContain("已接入");
   });
+
+  it("separates an unread surface from an unwired one", () => {
+    const html = renderToStaticMarkup(
+      createElement(Panel, { title: "证据与交付", state: "idle" }),
+    );
+    expect(html).toContain("未读取");
+    expect(html).not.toContain("待接入");
+  });
+
+  it("lets a caller explain why a surface is idle", () => {
+    const html = renderToStaticMarkup(
+      createElement(Panel, { title: "对话", state: "idle", statusLabel: "需切到 SSH" }),
+    );
+    expect(html).toContain("需切到 SSH");
+  });
 });
 
 describe("StatusBanner", () => {

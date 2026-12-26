@@ -86,7 +86,7 @@ export function useCellDetail(rawProfile: string, selection: CellSelection | nul
 
 export function NoSelection(): ReactElement {
   return (
-    <Panel title="先选一个 Cell" state="pending">
+    <Panel title="先选一个 Cell" state="idle" statusLabel="未选择">
       <p className="text-xs text-slate-600">
         这一面按 Cell 取数：请到「工作台」读一次 Project，再点某个 Cell 的「选中」。
         没有选中任何 Cell 时，这里不展示任何内容，也不做推断。
@@ -137,7 +137,11 @@ export function CanvasArea({
   }
   return (
     <div className="space-y-4">
-      <Panel title={`Project 画布 · ${selection.root}`} state={cells.length === 0 ? "pending" : "ready"}>
+      <Panel
+        title={`Project 画布 · ${selection.root}`}
+        state={cells.length === 0 ? "idle" : "ready"}
+        {...(cells.length === 0 ? { statusLabel: "无 Cell" } : {})}
+      >
         {cellsError !== null && (
           <p className="mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             {cellsError}
@@ -162,7 +166,7 @@ export function CanvasArea({
         />
       </Panel>
 
-      <Panel title={`研究画布 · ${selection.name}`} state={detail === null ? "pending" : "ready"}>
+      <Panel title={`研究画布 · ${selection.name}`} state={detail === null ? "idle" : "ready"}>
         {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
           <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -227,7 +231,7 @@ export function EvidenceArea({ rawProfile, selection }: AreaProps): ReactElement
     return <NoSelection />;
   }
   return (
-    <Panel title={`证据与交付 · ${selection.name}`} state={detail === null ? "pending" : "ready"}>
+    <Panel title={`证据与交付 · ${selection.name}`} state={detail === null ? "idle" : "ready"}>
       {loading && <p className="bh-label">读取 cell show…</p>}
       {error !== null && (
         <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">

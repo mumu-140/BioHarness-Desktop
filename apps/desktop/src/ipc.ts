@@ -409,6 +409,27 @@ export interface LocalReceptorStatus {
   readonly directProfile?: string;
 }
 
+/** What this installed build is: the version card in the sidebar and the settings page. */
+export interface AppInfo {
+  readonly version: string;
+  readonly tauriVersion: string;
+  readonly platform: string;
+  readonly arch: string;
+  /** `null` when this build ships no engine payload and falls back to `PATH`. */
+  readonly engineDir: string | null;
+  readonly configDir: string | null;
+  /** Path of the private model route file, never its contents. */
+  readonly modelRoutesFile: string | null;
+}
+
+/** Version, platform, engine and config locations of the running build. */
+export async function appInfo(): Promise<AppInfo> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：版本与路径信息由桌面壳提供";
+  }
+  return JSON.parse(await invoke<string>("app_info")) as AppInfo;
+}
+
 /** Read the configured local model route without exposing the key. */
 export async function localModelConfig(): Promise<LocalModelConfig> {
   if (!isTauriRuntime()) {

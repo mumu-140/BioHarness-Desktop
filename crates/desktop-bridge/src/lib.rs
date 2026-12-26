@@ -53,7 +53,7 @@ pub use receptor::{
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
 pub use sidecar::{
     bearer_token, ensure_advisor, exe_name, model_config, normalize_protocol, pick_port,
-    plan_sidecar, plan_sidecar_with_direct, read_model_config, render_advisor_block, render_routes,
+    plan_sidecar, plan_sidecar_with_direct, read_model_config, serves_same_scope, render_advisor_block, render_routes,
     validate_base_url, wait_until_listening, write_model_config, AdvisorConfig, ModelConfig,
     ModelRoute, SidecarPlan, ADVISOR_FACTORY, ADVISOR_ROUTE, DEFAULT_MODEL_PROTOCOL,
     MODEL_PROTOCOLS, ROUTES_ENV, SIDECAR_PROGRAM,
