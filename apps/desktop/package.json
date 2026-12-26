@@ -14,18 +14,18 @@
   "dependencies": {
     "@bioharness/owner-contracts": "workspace:*",
     "@bioharness/shared-ui": "workspace:*",
-    "@tauri-apps/api": "2.1.1",
+    "@tauri-apps/api": "2.13.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.1.13",
+    "@tailwindcss/vite": "4.3.5",
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.5",
-    "@vitejs/plugin-react": "4.3.4",
-    "tailwindcss": "4.1.13",
-    "typescript": "5.6.3",
-    "vite": "6.0.7",
-    "vitest": "2.1.8"
+    "@vitejs/plugin-react": "6.4.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
   }
 }
