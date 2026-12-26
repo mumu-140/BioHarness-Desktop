@@ -14,6 +14,7 @@ pub mod argv;
 pub mod binding;
 pub mod core;
 pub mod core_requests;
+pub mod model_probe;
 pub mod opid;
 pub mod owner;
 pub mod path_rules;
@@ -49,9 +50,11 @@ pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
 pub use sidecar::{
     bearer_token, ensure_advisor, exe_name, model_config, pick_port, plan_sidecar,
     plan_sidecar_with_direct, read_model_config, render_advisor_block,
-    render_routes, validate_base_url, wait_until_listening, write_model_config, AdvisorConfig,
-    ModelConfig, SidecarPlan, ADVISOR_FACTORY, ADVISOR_ROUTE, ROUTES_ENV, SIDECAR_PROGRAM
+    normalize_protocol, render_routes, validate_base_url, wait_until_listening,
+    write_model_config, AdvisorConfig, ModelConfig, ModelRoute, SidecarPlan, ADVISOR_FACTORY,
+    ADVISOR_ROUTE, DEFAULT_MODEL_PROTOCOL, MODEL_PROTOCOLS, ROUTES_ENV, SIDECAR_PROGRAM
 };
+pub use model_probe::{parse_doctor, probe_argv, ProbeReport};
 pub use sse::{Decoder, Frame, SseError, StreamEnd};
 pub use status::{ExecutionStatus, LayerStatus, ScientificStatus, TransportStatus};
 pub use stream::{pump_stream, PumpedStream, StreamError};

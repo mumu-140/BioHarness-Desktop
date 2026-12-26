@@ -53,6 +53,40 @@ pub fn run_program(argv: &[String]) -> Result<RunOutput, String> {
     })
 }
 
+/// Captured output of a run whose exit code is **data**, not failure.
+pub struct RawOutput {
+    /// True when the child exited 0.
+    pub succeeded: bool,
+    /// Everything on stdout, kept even when the exit code was non-zero.
+    pub stdout: String,
+    /// Everything on stderr, used only when stdout carried nothing usable.
+    pub stderr: String,
+}
+
+/// Spawn `argv` directly and keep stdout regardless of the exit code.
+///
+/// `bioharness-host doctor` prints its full JSON report on stdout and *then* exits non-zero
+/// when a check is a `PROBLEM` — the verdict is in the document. Treating that exit code as
+/// the failure would discard the very sentence the user needs to read, so the connectivity
+/// probe reads the report and lets [`crate::runner`]'s strict runner stay strict elsewhere.
+///
+/// # Errors
+/// Returns a readable message only when the process cannot be spawned or reaped.
+pub fn run_program_raw(argv: &[String]) -> Result<RawOutput, String> {
+    let Some((executable, rest)) = argv.split_first() else {
+        return Err("空命令，拒绝执行".to_owned());
+    };
+    let output = Command::new(executable)
+        .args(rest)
+        .output()
+        .map_err(|error| format!("无法启动 {executable}：{error}"))?;
+    Ok(RawOutput {
+        succeeded: output.status.success(),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
 /// Captured output of a bounded run.
 pub struct BoundedOutput {
     /// Everything the child wrote to stdout before it exited or was killed.
