@@ -156,7 +156,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
 
   return (
     <Panel title="混合执行绑定（本机 Cell ⇄ 远端 Linux 根）" state={stored.length > 0 ? "ready" : "pending"}>
-      <p className="text-xs text-slate-500">
+      <p className="bh-label">
         一个 Cell 只允许一个绑定；远端根必须是规范的 Linux 绝对路径，证据目录必须落在本机 Cell 内，
         产物未经 SHA-256 核验不会锚定。
       </p>
@@ -210,7 +210,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
       <label className="mt-4 block text-xs text-slate-500">
         本机 Cell 目录（必须等于绑定授权的本机根，否则桌面壳拒绝启动）
         <input
-          className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+          className="mt-1 w-full bh-input"
           value={workspace}
           onChange={(event) => setWorkspace(event.target.value)}
         />
@@ -231,35 +231,35 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
       )}
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           SSH 目标（user@host）
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={hop.target}
             onChange={(event) => setHop({ ...hop, target: event.target.value })}
           />
         </label>
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           端口
           <input
             type="number"
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={hop.port}
             onChange={(event) => setHop({ ...hop, port: Number(event.target.value) })}
           />
         </label>
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           私钥（绝对路径）
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={hop.identity}
             onChange={(event) => setHop({ ...hop, identity: event.target.value })}
           />
         </label>
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           known_hosts（绝对路径，固定钉住）
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={hop.knownHosts}
             onChange={(event) => setHop({ ...hop, knownHosts: event.target.value })}
           />

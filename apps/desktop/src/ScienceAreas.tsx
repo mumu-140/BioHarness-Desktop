@@ -191,7 +191,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
         title={`科学工作流 · ${selection.name}`}
         state={detail === null ? "pending" : "ready"}
       >
-        {loading && <p className="text-xs text-slate-500">读取 cell show…</p>}
+        {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
           <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             <p>{error}</p>
@@ -585,10 +585,10 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
             （目录 0700 / 文件 0600），不落进研究工作区。
           </p>
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-xs text-slate-500">
+            <label className="bh-label">
               模型地址（https；本机或内网可用 http）
               <input
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                className="mt-1 w-full bh-input"
                 placeholder="https://api.example.com/v1"
                 value={modelForm.baseUrl}
                 onChange={(event) =>
@@ -596,10 +596,10 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
                 }
               />
             </label>
-            <label className="text-xs text-slate-500">
+            <label className="bh-label">
               模型名
               <input
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                className="mt-1 w-full bh-input"
                 placeholder="gpt-4o-mini"
                 value={modelForm.model}
                 onChange={(event) =>
@@ -607,18 +607,18 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
                 }
               />
             </label>
-            <label className="text-xs text-slate-500">
+            <label className="bh-label">
               API key（只写不读）
               <input
                 type="password"
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                className="mt-1 w-full bh-input"
                 value={modelForm.apiKey}
                 onChange={(event) =>
                   setModelForm((prev) => ({ ...prev, apiKey: event.target.value }))
                 }
               />
             </label>
-            <label className="text-xs text-slate-500">
+            <label className="bh-label">
               协议
               <select
                 className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
@@ -642,7 +642,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
               type="button"
               onClick={() => void saveModel()}
               disabled={serviceBusy}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+              className="bh-btn disabled:opacity-50"
             >
               保存模型配置
             </button>
@@ -650,7 +650,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
               type="button"
               onClick={() => void probeModel()}
               disabled={probeBusy}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+              className="bh-btn disabled:opacity-50"
             >
               {probeBusy ? "测试中…（真实调用一次模型）" : "测试连接"}
             </button>
@@ -686,7 +686,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
             <label className="min-w-64 text-xs text-slate-500">
               工作区（owner 根目录，脚本会在此建 .bioharness/）
               <input
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                className="mt-1 w-full bh-input"
                 placeholder="/home/user/research"
                 value={workspace}
                 onChange={(event) => setWorkspace(event.target.value)}
@@ -696,7 +696,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
               type="button"
               onClick={() => void startService()}
               disabled={serviceBusy || workspace.trim() === ""}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+              className="bh-btn bh-btn--primary disabled:opacity-50"
             >
               {serviceBusy ? "处理中…" : "启动本机 Receptor"}
             </button>
@@ -704,7 +704,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
               type="button"
               onClick={() => void stopService()}
               disabled={serviceBusy || service?.running !== true}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+              className="bh-btn disabled:opacity-50"
             >
               停止
             </button>
@@ -721,18 +721,18 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
       )}
 
       <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           Receptor 地址（仅 loopback）
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
           />
         </label>
-        <label className="text-xs text-slate-500">
+        <label className="bh-label">
           token 文件绝对路径（不读取内容）
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={tokenFile}
             onChange={(event) => setTokenFile(event.target.value)}
           />
@@ -740,7 +740,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
         <label className="text-xs text-slate-500 sm:col-span-2">
           run id
           <input
-            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-1 w-full bh-input"
             value={runId}
             onChange={(event) => setRunId(event.target.value)}
           />
@@ -751,7 +751,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
           type="button"
           onClick={() => void load()}
           disabled={busy}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+          className="bh-btn bh-btn--primary disabled:opacity-50"
         >
           {busy ? "读取中…" : "读取执行轨迹"}
         </button>
@@ -759,7 +759,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
           type="button"
           onClick={() => void push()}
           disabled={busy}
-          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-50"
+          className="bh-btn disabled:opacity-50"
         >
           逐帧推流（最长 120s）
         </button>
@@ -794,7 +794,7 @@ export function CapabilitiesArea({ rawProfile, selection }: AreaProps): ReactEle
         title={`能力目录 · ${selection.name}`}
         state={detail === null ? "pending" : "ready"}
       >
-        {loading && <p className="text-xs text-slate-500">读取 cell show…</p>}
+        {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
           <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             <p>{error}</p>

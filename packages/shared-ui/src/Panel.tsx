@@ -12,21 +12,21 @@ export interface PanelProps {
  */
 export function Panel({ title, state, children }: PanelProps): ReactElement {
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <header className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+    <article className="bh-card">
+      <header className="bh-card-head">
+        <h2 className="bh-card-title">{title}</h2>
         <span
           data-testid="panel-state"
-          className={`rounded-full px-2 py-0.5 text-[11px] ${
-            state === "ready"
-              ? "bg-emerald-100 text-emerald-700"
-              : "bg-slate-100 text-slate-500"
-          }`}
+          className={`bh-chip ${state === "ready" ? "bh-chip--ok" : ""}`}
         >
+          <span
+            aria-hidden="true"
+            className={`bh-dot ${state === "ready" ? "" : "bh-dot--idle"}`}
+          />
           {state === "ready" ? "已接入" : "待接入"}
         </span>
       </header>
-      <div className="text-sm text-slate-600">{children}</div>
+      <div className="bh-card-body">{children}</div>
     </article>
   );
 }

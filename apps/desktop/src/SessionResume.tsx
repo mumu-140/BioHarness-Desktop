@@ -188,7 +188,7 @@ export function SessionResume({
             续跑会话 <span className="font-mono">{target}</span>：给一条新的输入，旧轮次不会被重放。
           </p>
           <textarea
-            className="mt-2 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            className="mt-2 w-full bh-input"
             rows={3}
             placeholder="例如：接着上一轮，把 missing 的那张表也统计进去"
             value={draft}
@@ -199,7 +199,7 @@ export function SessionResume({
               type="button"
               onClick={() => void resume()}
               disabled={busy || draft.trim().length === 0}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+              className="bh-btn bh-btn--primary disabled:opacity-50"
             >
               {busy ? "提交中…" : "提交并续跑"}
             </button>
