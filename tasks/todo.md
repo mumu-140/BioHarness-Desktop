@@ -471,3 +471,28 @@ The Windows click pass was possible because that machine was never locked. macOS
 
 - [ ] Windows 包未按新 spec 重打：同一份 spec 的 Windows 包在旧 `EXCLUDES` 下生成的，装到客户机上同样会坏，需在 Windows 机重跑 `package-windows.ps1`。
 - [ ] 装机 GUI 点击证据仍缺：Mac Mini 屏幕锁着（`CGSSessionScreenIsLocked`=1），本轮只能用 CLI 证明链路通。
+
+## 界面整体美化（2026-12-26，issue #24 / PR #25）
+
+甲方 A5 看的是「安装即用」的成品感，而界面一直是 D0 起步时手搓的 Tailwind 拼装：白底、灰边框、一行虚线提示，功能对但像脚手架。本轮只做视觉层，IPC、契约、`data-testid`、文案一行没动。
+
+**做了什么**
+
+- [x] `styles.css` 全量重写：`--bh-*` 设计令牌（墨色 / 线 / surface / 品牌 / 圆角 / 阴影）、body 双层径向渐变画布、细滚动条、`:focus-visible` 紫环。
+- [x] 壳层：深色侧边栏（品牌区内联 SVG 分子图标、导航当前态渐变 + 左侧指示条、底部运行态圆点）；主区 sticky 毛玻璃页头 + 每区副标题（`AREA_BLURB`）；内容区 1080px 居中。
+- [x] 卡片化：`Panel` → `bh-card`（紫色竖条标题 + 带圆点的状态 chip）；`StatusBanner` → `bh-banner`（·/✓/!/× 字形 + 三档配色）。
+- [x] 控件统一：`bh-input` / `bh-btn` / `bh-btn--primary` / `bh-label` / `bh-chip` / `bh-empty`，替换 App、BindingsPanel、CellAreas、ScienceAreas、SessionResume 里 20 多处重复长串。
+- [x] 工作台空态给三步引导，Project / Cell 列表改卡行，选中态用品牌色。
+- [x] 面板入场 240ms 上浮淡入，`prefers-reduced-motion` 下关闭。
+
+**验证**
+
+- [x] `pnpm typecheck` 三包通过；`pnpm lint` 零警告；`pnpm test` 58 + 39 + 10 全过；`check-boundaries.mjs` 通过。
+- [x] `pnpm build`：CSS 24.78 kB（gzip 6.34 kB），JS 218.88 kB（gzip 69.71 kB）。
+- [x] 无头 Chrome 对构建产物出图（工作台 / 设置 / 宿主与通道 / 科学工作流 / 研究画布），导航高亮、卡片、状态 chip、表单控件版式正常。
+- [x] 重打 macOS 包（`--skip-engine`，复用同一份引擎）并装入 `/Applications`：`141,732,048 B`，sha256 `c1ebc09e…`，进程正常拉起。
+
+**未做**
+
+- [ ] 装机 GUI 点击截图仍缺：Mac Mini 屏幕锁着，只能拿同源构建产物的无头出图当版式证据。
+- [ ] Windows 包仍是旧 UI + 旧引擎 spec，需在 Windows 机重打。
