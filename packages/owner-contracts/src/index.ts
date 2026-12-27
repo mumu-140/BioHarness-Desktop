@@ -154,6 +154,8 @@ export type {
   CoreNowRefusal,
   CoreNowView,
   CoreProblemView,
+  CoreReviewView,
+  CoreConcernView,
 } from "./coreNow.js";
 export { parseCoreNow } from "./coreNow.js";
 
