@@ -11,8 +11,9 @@
 # re-package, pass -EngineDist to reuse an already-built dist directory.
 #
 # Usage (PowerShell 7):
-#   ./scripts/package-windows.ps1 -EngineDist C:\build\eng9-dist\bh-engine
-#   ./scripts/package-windows.ps1 -DistOnly          # stage+verify payload only
+#   ./scripts/package-windows.ps1 -SkipEngine            # reuse the staged payload
+#   ./scripts/package-windows.ps1 -OfflineWebView       # also embed WebView2 (~+300 MB)
+#   ./scripts/package-windows.ps1 -DistOnly             # stage+verify payload only
 #
 # Exit codes: 0 packaged, 1 a gate refused, 2 usage/environment error.
 [CmdletBinding()]
@@ -23,7 +24,10 @@ param(
     # Ship the ~300 MB WebView2 standalone installer inside the NSIS so a machine
     # with no runtime and no network can still install. Off by default: it
     # triples the download for everyone who can reach Microsoft.
-    [switch]$OfflineWebView
+    [switch]$OfflineWebView,
+    # Opt back into the tiny online bootstrapper: smallest download, but a machine
+    # with no WebView2 and no route to Microsoft installs to a blank window.
+    [switch]$OnlineBootstrapper
 )
 
 $ErrorActionPreference = "Stop"
@@ -95,10 +99,12 @@ if ($DistOnly) {
 
 Write-Host "== 2/3 shell + NSIS installer"
 $before = Get-TreeDigest $engine
-# Config override instead of editing tauri.conf.json: the repo file stays on the
-# default bootstrapper, and the variant is a property of this one build.
-$override = '{"bundle":{"windows":{"webviewInstallMode":{"type":"' +
-    $(if ($OfflineWebView) { "offlineInstaller" } else { "downloadBootstrapper" }) + '"}}}}'
+# Config override instead of editing tauri.conf.json: the variant is a property of
+# this one build. The default follows tauri.conf.json (embedBootstrapper), because
+# the download bootstrapper leaves an intranet-offline machine at a blank window.
+$webviewMode = if ($OfflineWebView) { "offlineInstaller" } elseif ($OnlineBootstrapper) { "downloadBootstrapper" } else { "embedBootstrapper" }
+Write-Host "   webviewInstallMode $webviewMode"
+$override = '{"bundle":{"windows":{"webviewInstallMode":{"type":"' + $webviewMode + '"}}}}'
 pnpm tauri build --bundles nsis --config $override
 if ($LASTEXITCODE -ne 0) { Fail "tauri build exited $LASTEXITCODE" }
 
