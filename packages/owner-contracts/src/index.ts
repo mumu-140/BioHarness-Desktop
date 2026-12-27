@@ -136,8 +136,15 @@ export type CapabilityAreaId = (typeof CAPABILITY_AREAS)[number]["id"];
 export { parseCellDetail, parseRecordDocument, shortDigest } from "./cellDetail.js";
 export type { CellDetailView, RecordDocumentView, RecordRefView } from "./cellDetail.js";
 
-export { parseCellViews, parseDiscoveryView } from "./ownerView.js";
-export type { CellView, DiscoveryView, ProjectRef } from "./ownerView.js";
+export { locationOf, parseCellViews, parseDiscoveryView, parseLocateAnswer, parseProjectInit } from "./ownerView.js";
+export type {
+  CellView,
+  DiscoveryView,
+  LocateAnswer,
+  ProjectInitView,
+  ProjectRef,
+  RootLocation,
+} from "./ownerView.js";
 
 export { parseRunFrame, parseRunStream, parseRunStreamEnd, summariseRunEnd } from "./runEvents.js";
 export type { RunEndSummary, RunFrame, RunStreamEnd, RunStreamView } from "./runEvents.js";

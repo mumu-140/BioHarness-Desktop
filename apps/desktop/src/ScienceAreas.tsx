@@ -103,9 +103,13 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
   }, [rawProfile, selection]);
 
   useEffect(() => {
-    autopicked.current = false;
+    // A study opened from the workbench carries its own request id; anything else starts from
+    // the Cell's first request, so switching rows never re-reads the previous row's id.
+    const carried = selection?.requestId ?? null;
+    autopicked.current = carried !== null;
+    setRequestId(carried);
     void loadInventory();
-  }, [loadInventory]);
+  }, [loadInventory, selection?.requestId]);
 
   // Choose which explicit id the panel starts on — the Cell's own first, otherwise the newest
   // one the custody holds. Core is never asked without an id (G18); this only decides which

@@ -28,6 +28,8 @@ export interface CellSelection {
   readonly root: string;
   readonly cellId: string;
   readonly name: string;
+  /** Set when the operator picked a registered research line: the panel opens on that id. */
+  readonly requestId?: string;
 }
 
 export interface AreaProps {

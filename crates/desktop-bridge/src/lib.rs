@@ -41,9 +41,11 @@ pub use core_requests::{
 pub use model_probe::{parse_doctor, probe_argv, ProbeReport};
 pub use opid::{operation_id, sha256_hex};
 pub use owner::{
-    cell_show_argv, cells_argv, discover_argv, parse_cell_detail, parse_cells, parse_discovery,
-    parse_record_document, record_read_argv, request_link_argv, validate_root, CellDetail,
-    CellSummary, Discovery, OwnerError, ProjectRef, RecordDocument, RecordRef, BH_PROJECT,
+    cell_show_argv, cells_argv, discover_argv, init_argv, is_project_not_found, locate_argv,
+    parse_cell_detail, parse_cells, parse_discovery, parse_init, parse_locate,
+    parse_record_document, record_read_argv, request_link_argv, validate_label, validate_root,
+    CellDetail, CellSummary, Discovery, OwnerError, ProjectInit, ProjectLocate, ProjectRef,
+    RecordDocument, RecordRef, BH_PROJECT,
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};
 pub use receptor::{
@@ -53,9 +55,9 @@ pub use receptor::{
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
 pub use sidecar::{
     bearer_token, ensure_advisor, exe_name, model_config, normalize_protocol, pick_port,
-    plan_sidecar, plan_sidecar_with_direct, read_model_config, serves_same_scope, render_advisor_block, render_routes,
-    validate_base_url, wait_until_listening, write_model_config, AdvisorConfig, ModelConfig,
-    ModelRoute, SidecarPlan, ADVISOR_FACTORY, ADVISOR_ROUTE, DEFAULT_MODEL_PROTOCOL,
+    plan_sidecar, plan_sidecar_with_direct, read_model_config, render_advisor_block, render_routes,
+    serves_same_scope, validate_base_url, wait_until_listening, write_model_config, AdvisorConfig,
+    ModelConfig, ModelRoute, SidecarPlan, ADVISOR_FACTORY, ADVISOR_ROUTE, DEFAULT_MODEL_PROTOCOL,
     MODEL_PROTOCOLS, ROUTES_ENV, SIDECAR_PROGRAM,
 };
 pub use sse::{Decoder, Frame, SseError, StreamEnd};

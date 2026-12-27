@@ -122,6 +122,53 @@ export async function discoverProjects(rawProfile: string, root: string): Promis
   return invoke<string>("discover_projects", { rawProfile, root });
 }
 
+/**
+ * Ask the user for one directory in the OS picker.
+ *
+ * Returns `null` when the user cancels — a cancel is not an error. The picker is the OS's, so
+ * the path comes back already real; the shell still asks `locate` before treating it as a root.
+ */
+export async function pickFolder(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：选择文件夹需要桌面壳";
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({
+    directory: true,
+    multiple: false,
+    title: "选择研究项目文件夹",
+  });
+  return typeof picked === "string" && picked.length > 0 ? picked : null;
+}
+
+/** Ask the owner whether a directory is a Project, sits inside one, or is plain. */
+export async function locateRoot(rawProfile: string, path: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：识别目录需要桌面壳";
+  }
+  return invoke<string>("locate_root", { rawProfile, root: path });
+}
+
+/**
+ * Create a Project in a plain directory (`bh-project init`).
+ *
+ * The only create the shell offers, and only after the operator confirms on a directory the
+ * owner already reported as plain. The owner's own refusal is surfaced verbatim.
+ */
+export async function initProject(
+  rawProfile: string,
+  root: string,
+  name: string,
+  question: string,
+  purpose: string,
+  scope: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：初始化 Project 需要桌面壳";
+  }
+  return invoke<string>("init_project", { rawProfile, root, name, question, purpose, scope });
+}
+
 /** Read the Cell list of one Project over the profile's SSH channel (read-only). */
 export async function listCells(rawProfile: string, root: string): Promise<string> {
   if (!isTauriRuntime()) {

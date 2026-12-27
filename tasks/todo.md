@@ -607,3 +607,31 @@ The Windows click pass was possible because that machine was never locked. macOS
   - Windows：https://my.feishu.cn/file/EWGsbpVVKowN8Ixuhkuccezi6sK
   - 安装说明：https://my.feishu.cn/file/E4h6bVAhJoD7HexXCeccZcC16Mh
 - 群里尚未发 0.1.3 入口（0.1.2 那张卡片还在），等确认后再发。
+
+## 2026-12-27 0.2.0-a：工作台改为项目优先（issue #39，对齐 PR #38 的 demo）
+
+**为什么**
+
+- 甲方 12-27 在群里问「页面设计有点问题。这是初版只展示一个 project 吗」，并指到 PR #38 的 demo。核对代码：工作台会列出`发现 N 个 Project`、每个 Project 都能`读取 Cell`，功能上不是单项目；但 Cell 列表压在 Project 列表下面、没有项目级切换与项目概览，看起来就像「进去一个项目后只剩它」，打开工作区还只靠手输绝对路径。用户拍板选「按 demo 走」，所以先做导航层，不动归属层。
+
+**这轮做了什么**
+
+- `crates/desktop-bridge/src/owner.rs`：新增 `locate_argv` / `parse_locate` / `is_project_not_found` / `init_argv` / `parse_init` / `validate_label`；`init` 的 argv 必须带齐 `--name/--question/--purpose/--scope`（owner 拒绝半套 ResearchIntent，先在本地拦下来）。
+- `src-tauri`：新增 `locate_root`（`ProjectNotFound` 当答案而不是失败，其余拒答照原样报错）与 `init_project`（唯一新建写入，只在用户点「初始化为 Project」时发一次）；接入 `tauri-plugin-dialog`，capability 增 `dialog:default`，其余 CSP / 远端 URL / 权限底线未动。
+- `packages/owner-contracts`：`parseLocateAnswer / parseProjectInit / locationOf`，`RootLocation` 三态（project / plain）。
+- `apps/desktop`：`projects.ts`（最近项目 localStorage 上限 12、`mergeProjects` 最近在前 + 扫描去重、`researchRows` 把请求按归属分支对齐并按更新时间倒序）；`App.tsx` 的 ConsoleArea 改为项目优先——「打开项目文件夹…」系统选择器 → locate 识别 → 普通目录给初始化卡（名称/问题/目的/范围四项齐全才可提交，可「先不了」）→ 成功后自动选中 owner 返回的入口分支；左栏项目列表常驻可切换，主区第一屏是项目概览 + 已登记研究（状态 + 分支 + 未登记提示），Cell 折叠进「研究分支」；启动时自动打开最近一个项目。`CellSelection` 增可选 `requestId`，`WorkflowArea` 收到后直接按该显式 id 读 Core，不再从第一个请求起。
+- 文档：ADR-002 §3 增「导航以 Project 为入口（2026-12-27 修订，归属不变）」；PRD-DESKTOP 左栏导航补「以 Project 为主体的首页」。
+
+**验证**
+
+- [x] `pnpm gate` 全绿（sanitize / floor-guard / boundaries / typecheck / lint 0 警告 / test 58+41+26，新增 `projects.test.ts` 6 条 + 契约 5 条）。
+- [x] `cargo test --workspace` 168 通过；`cargo clippy --workspace --all-targets -D warnings` 0 告警。
+- [x] 真引擎集成测试（opt-in，默认 ignored）：`BH_ENGINE_DIR=/Applications/BioHarness.app/Contents/Resources/engine/bh-engine cargo test -p desktop-bridge --test locate_local -- --ignored` —— 普通目录 `ProjectNotFound` → `init` 成功 → 再 locate 得到项目根 → 项目内子目录 fold 回同一根。
+- [x] 界面验证（真 dist 产物 + 桩 IPC，无头 Chromium）：初始工作台、打开已有项目、切换项目、初始化卡片、初始化完成后 5 张截图；`v0.2.0-dev · macos/aarch64`。
+- [ ] 装机点击级复验（Mac Mini 屏幕锁着，需要解锁后跑一遍）；0.2.0 安装包等本增量整套做完再统一打。
+
+**未做 / 下一增量**
+
+- [ ] PR #38 提案的 P0 后半：统一研究详情（原问题 → 当前阶段与下一步 → 计划与评审 → 证据与交付）。
+- [ ] P1：把「开始新问题 / 继续研究」交给现有 Agent 通道（只在能确认目标请求与分支时复用）。
+- [ ] 视觉密度对齐 demo（三栏可拖拽、右栏上下文面板）留到详情页那一轮。

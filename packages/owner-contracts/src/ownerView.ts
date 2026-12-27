@@ -101,3 +101,62 @@ export function parseCellViews(raw: string): readonly CellView[] {
     };
   });
 }
+
+// Opening a folder: the two answers the shell needs before it offers to create anything.
+
+/** Where a chosen directory sits relative to Projects. */
+export type RootLocation =
+  | { readonly kind: "project"; readonly root: string }
+  | { readonly kind: "plain" }
+  | { readonly kind: "failed"; readonly message: string };
+
+/** The owner's answer to `locate`, kept as data: "no Project here" is not an error. */
+export interface LocateAnswer {
+  readonly found: boolean;
+  readonly root: string | null;
+}
+
+/** Parse the bridge's `locate_root` payload. */
+export function parseLocateAnswer(raw: string): LocateAnswer {
+  const body = asRecord(parseJson(raw, "locate 输出"), "locate 输出");
+  const found = body["found"];
+  if (typeof found !== "boolean") {
+    throw new Error("locate 输出缺少 found 布尔值");
+  }
+  if (!found) {
+    return { found: false, root: null };
+  }
+  return { found: true, root: asText(body["root"], "locate.root") };
+}
+
+/** One Project the owner created on the operator's behalf. */
+export interface ProjectInitView {
+  readonly projectId: string;
+  readonly name: string;
+  readonly workspaceRoot: string;
+  readonly entryCellId: string;
+}
+
+/** Parse the bridge's `init_project` payload. */
+export function parseProjectInit(raw: string): ProjectInitView {
+  const body = asRecord(parseJson(raw, "init 输出"), "init 输出");
+  return {
+    projectId: asText(body["projectId"], "init.projectId"),
+    name: asText(body["name"], "init.name"),
+    workspaceRoot: asText(body["workspaceRoot"], "init.workspaceRoot"),
+    entryCellId: asText(body["entryCellId"], "init.entryCellId"),
+  };
+}
+
+/**
+ * Turn a chosen directory into a location.
+ *
+ * The user picked a directory; what matters is whether it *is* a Project or sits inside one.
+ * `locate` already folds that: it returns the nearest Project root at or above the choice, so
+ * the shell keeps that root verbatim instead of comparing path prefixes itself.
+ */
+export function locationOf(answer: LocateAnswer): RootLocation {
+  return answer.found && answer.root !== null
+    ? { kind: "project", root: answer.root }
+    : { kind: "plain" };
+}

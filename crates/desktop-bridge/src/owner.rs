@@ -177,6 +177,102 @@ pub fn cells_argv(root: &str) -> Result<Vec<String>, OwnerError> {
     ])
 }
 
+/// Result of `bh-project locate`: the nearest Project root at or above the chosen directory.
+///
+/// The renderer needs this to tell "already a Project", "inside a Project" and "plain folder"
+/// apart before it offers to create anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLocate {
+    pub root: String,
+}
+
+/// Result of `bh-project init`.
+///
+/// `entry_cell_id` is the branch the owner created with the Project; the shell selects it so
+/// the first screen after initialisation is not an empty one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInit {
+    pub project_id: String,
+    pub name: String,
+    pub workspace_root: String,
+    pub entry_cell_id: String,
+}
+
+/// argv for `bh-project --root <root> locate` (read-only).
+///
+/// # Errors
+/// Propagates [`validate_root`].
+pub fn locate_argv(root: &str) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    Ok(vec!["--root".to_owned(), root, "locate".to_owned()])
+}
+
+/// argv for `bh-project --root <root> init --name .. --question .. --purpose .. --scope ..`.
+///
+/// This is the only owner command that creates a Project. It only ever runs because the user
+/// pressed「初始化 Project」on a directory `locate` already reported as plain, so every free-text
+/// field is validated here instead of being handed to the owner verbatim. The owner refuses a
+/// half-filled intent (`ResearchIntent requires --question, --purpose and --scope together`),
+/// so all three travel together or not at all.
+///
+/// # Errors
+/// Propagates [`validate_root`] and [`validate_label`].
+pub fn init_argv(
+    root: &str,
+    name: &str,
+    question: &str,
+    purpose: &str,
+    scope: &str,
+) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    let name = validate_label("Project 名称", name, 120)?;
+    let question = validate_label("研究问题", question, 2000)?;
+    let purpose = validate_label("研究目的", purpose, 1000)?;
+    let scope = validate_label("研究范围", scope, 1000)?;
+    Ok(vec![
+        "--root".to_owned(),
+        root,
+        "init".to_owned(),
+        "--name".to_owned(),
+        name,
+        "--question".to_owned(),
+        question,
+        "--purpose".to_owned(),
+        purpose,
+        "--scope".to_owned(),
+        scope,
+    ])
+}
+
+/// Reject empty or control-character free text that would otherwise reach an argv.
+///
+/// # Errors
+/// [`OwnerError::InvalidIdentifier`] naming the field the user has to fix.
+pub fn validate_label(field: &str, value: &str, max_len: usize) -> Result<String, OwnerError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(OwnerError::InvalidIdentifier {
+            field: field.to_owned(),
+            detail: "不能为空".to_owned(),
+        });
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(OwnerError::InvalidIdentifier {
+            field: field.to_owned(),
+            detail: "不得包含控制字符".to_owned(),
+        });
+    }
+    if trimmed.chars().count() > max_len {
+        return Err(OwnerError::InvalidIdentifier {
+            field: field.to_owned(),
+            detail: format!("不得超过 {max_len} 个字符"),
+        });
+    }
+    Ok(trimmed.to_owned())
+}
+
 /// One record reference carried by a Cell, with the owner's digest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -449,6 +545,94 @@ pub fn parse_discovery(raw: &str) -> Result<Discovery, OwnerError> {
         projects,
         scan_errors: parsed.scan_errors.into_iter().collect(),
     })
+}
+
+/// Parse `bh-project locate` output (`{"root": "/abs/path"}`).
+///
+/// The owner folds symlinked prefixes on macOS (`/tmp` → `/private/tmp`), so the returned root
+/// is the one the shell has to use for every later call; it is never re-derived from the path
+/// the user picked.
+///
+/// # Errors
+/// [`OwnerError::MalformedJson`] for non-JSON, [`OwnerError::Shape`] for an empty or relative
+/// root.
+pub fn parse_locate(raw: &str) -> Result<ProjectLocate, OwnerError> {
+    #[derive(Deserialize)]
+    struct RawLocate {
+        root: String,
+    }
+    let parsed: RawLocate =
+        serde_json::from_str(raw).map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    let root = parsed.root.trim();
+    if root.is_empty() {
+        return Err(OwnerError::Shape("locate.root 为空".to_owned()));
+    }
+    if !path_rules::is_absolute(root) {
+        return Err(OwnerError::Shape("locate.root 不是绝对路径".to_owned()));
+    }
+    Ok(ProjectLocate {
+        root: root.to_owned(),
+    })
+}
+
+/// Whether an owner refusal is the *expected* answer "no Project here".
+///
+/// `bh-project locate` reports a missing Project as `{"error": "ProjectNotFound", ...}` with a
+/// non-zero exit. That is data, not a failure: the UI has to distinguish it from a broken
+/// profile or an unreachable host, which stay errors.
+#[must_use]
+pub fn is_project_not_found(raw: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("error")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .is_some_and(|code| code == "ProjectNotFound")
+}
+
+/// Parse `bh-project init` output.
+///
+/// # Errors
+/// [`OwnerError::MalformedJson`] for non-JSON, [`OwnerError::Shape`] when a field the shell
+/// needs to continue is empty.
+pub fn parse_init(raw: &str) -> Result<ProjectInit, OwnerError> {
+    // The owner speaks snake_case on the wire; the renderer reads camelCase, so the two shapes
+    // are kept apart on purpose instead of bending one alias onto the other.
+    #[derive(Deserialize)]
+    struct RawInit {
+        project_id: String,
+        name: String,
+        workspace_root: String,
+        entry_cell_id: String,
+    }
+    let parsed: RawInit =
+        serde_json::from_str(raw).map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    let parsed = ProjectInit {
+        project_id: parsed.project_id,
+        name: parsed.name,
+        workspace_root: parsed.workspace_root,
+        entry_cell_id: parsed.entry_cell_id,
+    };
+    let required = [
+        ("project_id", parsed.project_id.as_str()),
+        ("name", parsed.name.as_str()),
+        ("workspace_root", parsed.workspace_root.as_str()),
+        ("entry_cell_id", parsed.entry_cell_id.as_str()),
+    ];
+    for (field, value) in required {
+        if value.trim().is_empty() {
+            return Err(OwnerError::Shape(format!("init.{field} 为空")));
+        }
+    }
+    if !path_rules::is_absolute(parsed.workspace_root.trim()) {
+        return Err(OwnerError::Shape(
+            "init.workspace_root 不是绝对路径".to_owned(),
+        ));
+    }
+    Ok(parsed)
 }
 
 /// Parse `bh-project cell list` output.
@@ -837,5 +1021,112 @@ mod record_document_tests {
             parse_record_document(raw),
             Err(OwnerError::Shape(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod project_open_tests {
+    use super::{
+        init_argv, is_project_not_found, locate_argv, parse_init, parse_locate, OwnerError,
+    };
+
+    const LOCATE: &str = r#"{"root": "/private/tmp/p38ws/demo"}"#;
+    const NOT_FOUND: &str =
+        r#"{"error": "ProjectNotFound", "message": "no Project at or above /tmp/x"}"#;
+    const INIT: &str = r#"{"schema_version": 1, "project_id": "6786b7f2", "name": "Demo", "workspace_root": "/private/tmp/p38ws/demo", "entry_cell_id": "d017ed02"}"#;
+
+    #[test]
+    fn locate_argv_is_root_then_locate() {
+        assert_eq!(
+            locate_argv("/srv/owner/workspace/PPGR").expect("valid"),
+            vec!["--root", "/srv/owner/workspace/PPGR", "locate"]
+        );
+    }
+
+    #[test]
+    fn parses_locate_root_verbatim() {
+        let located = parse_locate(LOCATE).expect("valid payload");
+        assert_eq!(located.root, "/private/tmp/p38ws/demo");
+    }
+
+    #[test]
+    fn refuses_a_relative_or_empty_locate_root() {
+        assert!(matches!(
+            parse_locate(r#"{"root": "relative/path"}"#),
+            Err(OwnerError::Shape(_))
+        ));
+        assert!(matches!(
+            parse_locate(r#"{"root": "  "}"#),
+            Err(OwnerError::Shape(_))
+        ));
+    }
+
+    #[test]
+    fn recognises_project_not_found_as_an_answer_not_a_failure() {
+        assert!(is_project_not_found(NOT_FOUND));
+        assert!(!is_project_not_found(r#"{"error": "PermissionDenied"}"#));
+        assert!(!is_project_not_found("not json"));
+    }
+
+    #[test]
+    fn init_argv_carries_the_whole_intent() {
+        assert_eq!(
+            init_argv(
+                "/tmp/plain",
+                "  肽段筛选  ",
+                "找出高亲和力肽段",
+                "优先合成候选",
+                "仅本项目"
+            )
+            .expect("valid"),
+            vec![
+                "--root",
+                "/tmp/plain",
+                "init",
+                "--name",
+                "肽段筛选",
+                "--question",
+                "找出高亲和力肽段",
+                "--purpose",
+                "优先合成候选",
+                "--scope",
+                "仅本项目",
+            ]
+        );
+    }
+
+    #[test]
+    fn init_argv_refuses_a_half_filled_intent() {
+        // The owner refuses this too; refusing it here keeps the failure readable and local.
+        assert!(matches!(
+            init_argv("/tmp/plain", "   ", "问题", "目的", "范围"),
+            Err(OwnerError::InvalidIdentifier { .. })
+        ));
+        assert!(matches!(
+            init_argv("/tmp/plain", "名称", "问题", "  ", "范围"),
+            Err(OwnerError::InvalidIdentifier { .. })
+        ));
+        assert!(matches!(
+            init_argv("/tmp/plain", "名称", "问题\u{0}", "目的", "范围"),
+            Err(OwnerError::InvalidIdentifier { .. })
+        ));
+        assert!(matches!(
+            init_argv("relative", "名称", "问题", "目的", "范围"),
+            Err(OwnerError::InvalidRoot(_))
+        ));
+    }
+
+    #[test]
+    fn parses_init_and_keeps_the_entry_cell() {
+        let created = parse_init(INIT).expect("valid payload");
+        assert_eq!(created.entry_cell_id, "d017ed02");
+        assert_eq!(created.workspace_root, "/private/tmp/p38ws/demo");
+    }
+
+    #[test]
+    fn refuses_an_init_without_entry_cell() {
+        let raw =
+            r#"{"project_id": "p", "name": "n", "workspace_root": "/abs", "entry_cell_id": ""}"#;
+        assert!(matches!(parse_init(raw), Err(OwnerError::Shape(_))));
     }
 }
