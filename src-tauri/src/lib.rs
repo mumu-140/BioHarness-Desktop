@@ -22,12 +22,10 @@ use tauri::Manager;
 use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv,
     continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, init_argv,
-    is_project_not_found, locate_argv, model_config,
-    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_doctor, parse_init,
-    parse_locate,
-    parse_record_document, pick_port, plan_sidecar_with_direct, probe_argv, pump_stream,
-    serves_same_scope,
-    read_core_requests, read_model_config, record_read_argv, request_link_argv, runs_argv,
+    is_project_not_found, locate_argv, model_config, parse_cell_detail, parse_cells,
+    parse_core_now, parse_discovery, parse_doctor, parse_init, parse_locate, parse_record_document,
+    pick_port, plan_sidecar_with_direct, probe_argv, pump_stream, read_core_requests,
+    read_model_config, record_read_argv, request_link_argv, runs_argv, serves_same_scope,
     wait_until_listening, write_model_config, BindingSet, ConnectionProfile, CoreNowOutcome,
     Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
     Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
@@ -348,7 +346,10 @@ fn locate_root(raw_profile: String, root: String) -> Result<String, String> {
     if is_project_not_found(refusal) {
         return Ok(serde_json::json!({ "found": false }).to_string());
     }
-    Err(format!("识别目录失败：{}", refusal.trim().chars().take(600).collect::<String>()))
+    Err(format!(
+        "识别目录失败：{}",
+        refusal.trim().chars().take(600).collect::<String>()
+    ))
 }
 
 /// `bh-project --root <path> init --name .. --question .. --purpose .. --scope ..`.
@@ -368,8 +369,8 @@ fn init_project(
     purpose: String,
     scope: String,
 ) -> Result<String, String> {
-    let args = init_argv(&root, &name, &question, &purpose, &scope)
-        .map_err(|error| error.to_string())?;
+    let args =
+        init_argv(&root, &name, &question, &purpose, &scope).map_err(|error| error.to_string())?;
     run_owner_read(&raw_profile, args, |stdout| {
         let created = parse_init(stdout).map_err(|error| error.to_string())?;
         serde_json::to_string(&created).map_err(|error| error.to_string())

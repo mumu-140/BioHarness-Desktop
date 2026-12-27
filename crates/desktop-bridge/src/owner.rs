@@ -628,7 +628,9 @@ pub fn parse_init(raw: &str) -> Result<ProjectInit, OwnerError> {
         }
     }
     if !path_rules::is_absolute(parsed.workspace_root.trim()) {
-        return Err(OwnerError::Shape("init.workspace_root 不是绝对路径".to_owned()));
+        return Err(OwnerError::Shape(
+            "init.workspace_root 不是绝对路径".to_owned(),
+        ));
     }
     Ok(parsed)
 }
@@ -1069,8 +1071,14 @@ mod project_open_tests {
     #[test]
     fn init_argv_carries_the_whole_intent() {
         assert_eq!(
-            init_argv("/tmp/plain", "  肽段筛选  ", "找出高亲和力肽段", "优先合成候选", "仅本项目")
-                .expect("valid"),
+            init_argv(
+                "/tmp/plain",
+                "  肽段筛选  ",
+                "找出高亲和力肽段",
+                "优先合成候选",
+                "仅本项目"
+            )
+            .expect("valid"),
             vec![
                 "--root",
                 "/tmp/plain",
@@ -1117,7 +1125,8 @@ mod project_open_tests {
 
     #[test]
     fn refuses_an_init_without_entry_cell() {
-        let raw = r#"{"project_id": "p", "name": "n", "workspace_root": "/abs", "entry_cell_id": ""}"#;
+        let raw =
+            r#"{"project_id": "p", "name": "n", "workspace_root": "/abs", "entry_cell_id": ""}"#;
         assert!(matches!(parse_init(raw), Err(OwnerError::Shape(_))));
     }
 }
