@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { parseCellViews, parseDiscoveryView } from "./ownerView.js";
+import {
+  locationOf,
+  parseCellViews,
+  parseDiscoveryView,
+  parseLocateAnswer,
+  parseProjectInit,
+} from "./ownerView.js";
 
 describe("parseDiscoveryView", () => {
   it("keeps projects and scan errors verbatim", () => {
@@ -74,5 +80,48 @@ describe("parseCellViews", () => {
     expect(() => parseCellViews(JSON.stringify([{ ...CELL, name: undefined }]))).toThrow(
       /cells\[0\]\.name/,
     );
+  });
+});
+
+describe("parseLocateAnswer", () => {
+  it("keeps the owner's nearest Project root verbatim", () => {
+    expect(parseLocateAnswer('{"found": true, "root": "/private/tmp/ws/alpha"}')).toEqual({
+      found: true,
+      root: "/private/tmp/ws/alpha",
+    });
+  });
+
+  it("keeps an empty root when the answer says so", () => {
+    expect(parseLocateAnswer('{"found": false}')).toEqual({ found: false, root: null });
+  });
+
+  it("refuses a found answer without a root", () => {
+    expect(() => parseLocateAnswer('{"found": true}')).toThrow(/locate.root/);
+  });
+});
+
+describe("parseProjectInit", () => {
+  it("requires every field the shell continues with", () => {
+    const raw =
+      '{"projectId": "p1", "name": "肽段筛选", "workspaceRoot": "/w/alpha", "entryCellId": "c1"}';
+    expect(parseProjectInit(raw)).toEqual({
+      projectId: "p1",
+      name: "肽段筛选",
+      workspaceRoot: "/w/alpha",
+      entryCellId: "c1",
+    });
+    expect(() => parseProjectInit('{"projectId": "p1", "name": "x", "workspaceRoot": "/w"}')).toThrow(
+      /entryCellId/,
+    );
+  });
+});
+
+describe("locationOf", () => {
+  it("folds 'inside a Project' into the Project", () => {
+    expect(locationOf({ found: true, root: "/w/alpha" })).toEqual({
+      kind: "project",
+      root: "/w/alpha",
+    });
+    expect(locationOf({ found: false, root: null })).toEqual({ kind: "plain" });
   });
 });

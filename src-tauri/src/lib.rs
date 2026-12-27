@@ -21,8 +21,10 @@ use tauri::Manager;
 
 use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv,
-    continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, model_config,
-    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_doctor,
+    continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, init_argv,
+    is_project_not_found, locate_argv, model_config,
+    parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_doctor, parse_init,
+    parse_locate,
     parse_record_document, pick_port, plan_sidecar_with_direct, probe_argv, pump_stream,
     serves_same_scope,
     read_core_requests, read_model_config, record_read_argv, request_link_argv, runs_argv,
@@ -306,6 +308,71 @@ fn discover_projects(raw_profile: String, root: String) -> Result<String, String
     run_owner_read(&raw_profile, args, |stdout| {
         let discovery = parse_discovery(stdout).map_err(|error| error.to_string())?;
         serde_json::to_string(&discovery).map_err(|error| error.to_string())
+    })
+}
+
+/// Run one owner command over the profile and keep stdout even when the exit code is data.
+///
+/// `locate` reports "no Project here" as a JSON refusal with a non-zero exit, so the caller
+/// decides what that means; a broken profile or an unreachable host stays an error.
+///
+/// # Errors
+/// Profile validation, unsafe root and spawn failures.
+fn run_owner_raw(raw_profile: &str, owner_args: Vec<String>) -> Result<runner::RawOutput, String> {
+    let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_PROJECT, &owner_args)?;
+    runner::run_program_raw(&argv)
+}
+
+/// `bh-project --root <path> locate` — is this directory a Project, inside one, or plain?
+///
+/// Returns `{"found": true, "root": "<nearest Project root>"}` or `{"found": false}`. A plain
+/// directory is an answer, not a failure: the renderer offers to initialise it.
+///
+/// # Errors
+/// Only genuine failures: bad profile, unsafe path, or an owner refusal that is not
+/// `ProjectNotFound`.
+#[tauri::command(async)]
+fn locate_root(raw_profile: String, root: String) -> Result<String, String> {
+    let args = locate_argv(&root).map_err(|error| error.to_string())?;
+    let output = run_owner_raw(&raw_profile, args)?;
+    if output.succeeded {
+        let located = parse_locate(&output.stdout).map_err(|error| error.to_string())?;
+        return Ok(serde_json::json!({ "found": true, "root": located.root }).to_string());
+    }
+    let refusal = if output.stdout.trim().is_empty() {
+        output.stderr.as_str()
+    } else {
+        output.stdout.as_str()
+    };
+    if is_project_not_found(refusal) {
+        return Ok(serde_json::json!({ "found": false }).to_string());
+    }
+    Err(format!("识别目录失败：{}", refusal.trim().chars().take(600).collect::<String>()))
+}
+
+/// `bh-project --root <path> init --name .. --question .. --purpose .. --scope ..`.
+///
+/// The only owner write the shell performs outside request registration, and it happens only
+/// after the user confirms on a directory `locate` already reported as plain. A non-zero exit
+/// keeps the owner's own refusal text.
+///
+/// # Errors
+/// Path/label validation, transport failure, or an owner refusal surfaced verbatim.
+#[tauri::command(async)]
+fn init_project(
+    raw_profile: String,
+    root: String,
+    name: String,
+    question: String,
+    purpose: String,
+    scope: String,
+) -> Result<String, String> {
+    let args = init_argv(&root, &name, &question, &purpose, &scope)
+        .map_err(|error| error.to_string())?;
+    run_owner_read(&raw_profile, args, |stdout| {
+        let created = parse_init(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&created).map_err(|error| error.to_string())
     })
 }
 
@@ -1220,6 +1287,7 @@ fn local_receptor_status(state: tauri::State<SidecarState>) -> Result<String, St
 /// Panics only when the webview or IPC handler cannot be constructed at startup.
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(SidecarState::default())
         .invoke_handler(tauri::generate_handler![
             validate_profile,
@@ -1233,6 +1301,8 @@ pub fn run() {
             binding_delete,
             layer_badge,
             discover_projects,
+            locate_root,
+            init_project,
             list_cells,
             cell_detail,
             read_record,

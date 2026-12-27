@@ -1,15 +1,20 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import {
   CAPABILITY_AREAS,
   checkProfile,
+  locationOf,
+  parseCellDetail,
   parseCellViews,
+  parseCoreRequests,
   parseDiscoveryView,
   parseLocalProbe,
+  parseLocateAnswer,
+  parseProjectInit,
   parseRunStream,
   toBridgeJson,
   type CellView,
-  type DiscoveryView,
+  type CoreRequestView,
   type LocalProbeView,
   type RunStreamView,
 } from "@bioharness/owner-contracts";
@@ -19,6 +24,14 @@ import { BindingsPanel } from "./BindingsPanel.js";
 import { busyLabel, useElapsed } from "./elapsed.js";
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
 import { parsePort, keepPortText } from "./inputs.js";
+import {
+  mergeProjects,
+  recentProjectRoots,
+  rememberProject,
+  researchRows,
+  type BranchRef,
+  type KnownProject,
+} from "./projects.js";
 import { SettingsArea } from "./SettingsArea.js";
 import { CapabilitiesArea, TraceArea, WorkflowArea } from "./ScienceAreas.js";
 import { SessionResume } from "./SessionResume.js";
@@ -26,12 +39,17 @@ import { SessionResume } from "./SessionResume.js";
 import {
   appInfo,
   bundledEngineDir,
+  cellDetail,
+  coreRequests,
   discoverProjects,
+  initProject,
   isTauriRuntime,
   layerBadge,
   listCells,
   localProbe,
   localReceptorStatus,
+  locateRoot,
+  pickFolder,
   stopLocalReceptor,
   readRunEvents,
   toBridgeError,
@@ -84,7 +102,8 @@ export function App(): ReactElement {
   const [engineNoticeHidden, setEngineNoticeHidden] = useState(false);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [badge, setBadge] = useState<string | null>(null);
-  const [root, setRoot] = useState("");
+  // Landing on the last Project the operator opened, instead of an empty path box.
+  const [root, setRoot] = useState(() => recentProjectRoots()[0] ?? "");
   const [selection, setSelection] = useState<CellSelection | null>(null);
   const [localCheck, setLocalCheck] = useState<LocalProbeView | null>(null);
   const [localCheckError, setLocalCheckError] = useState<string | null>(null);
@@ -329,6 +348,10 @@ export function App(): ReactElement {
             onRootChange={setRoot}
             selection={selection}
             onSelect={setSelection}
+            onOpenResearch={(value) => {
+              setSelection(value);
+              setArea("workflow");
+            }}
           />
         )}
 
@@ -611,7 +634,7 @@ const SURFACE_LABEL: Record<string, string> = {
 };
 
 const AREA_BLURB: Record<AreaId, string> = {
-  console: "读取 owner 工作区里的 Project 与 Cell，只读、不写、不执行",
+  console: "以 Project 为主体：打开文件夹即识别，项目下直接看研究与分支，只读、不写、不执行",
   canvas: "一个 Cell 的意图、记录与本地产物，未声明的字段如实留白",
   workflow: "Core 的科学请求与阶段：计划、提交、交付各自独立评审",
   dialogue: "Receptor 的轮次与事件流，配三层状态显示",
@@ -628,192 +651,598 @@ interface ConsoleProps {
   readonly onRootChange: (value: string) => void;
   readonly selection: CellSelection | null;
   readonly onSelect: (value: CellSelection) => void;
+  /** Open one registered research line: select its branch *and* switch to the science panel. */
+  readonly onOpenResearch: (value: CellSelection) => void;
 }
 
-type Phase = "idle" | "discovering" | "cells" | "failed";
+/** Everything the workbench reads for one Project, kept together so a switch cannot mix rows. */
+interface ProjectData {
+  readonly root: string;
+  readonly cells: readonly CellView[];
+  readonly branches: readonly BranchRef[];
+  readonly requests: readonly CoreRequestView[] | null;
+  readonly requestsError: string | null;
+  readonly branchErrors: readonly string[];
+}
 
+/** Where the「打开文件夹」flow currently stands. */
+type OpenState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "checking"; readonly label: string }
+  | { readonly kind: "plain"; readonly path: string }
+  | { readonly kind: "initBusy"; readonly path: string };
+
+/** How many branches the workbench reads in full to attribute requests. */
+const BRANCH_DETAIL_LIMIT = 12;
+
+function basename(path: string): string {
+  const parts = path.split(/[\\/]/).filter((part) => part.length > 0);
+  return parts[parts.length - 1] ?? path;
+}
+
+/**
+ * Project-first workbench.
+ *
+ * The operator opens a folder; the owner decides whether it is a Project, sits inside one, or
+ * is plain (then the panel offers `init`). A Project is the subject: its registered research
+ * comes first and its Cells are「研究分支」inside it — picking a Cell is no longer the price of
+ * seeing a study. Reading stays read-only; the only write is the init the operator asked for.
+ */
 function ConsoleArea({
   rawProfile,
   root,
   onRootChange,
   selection,
   onSelect,
+  onOpenResearch,
 }: ConsoleProps): ReactElement {
-  const [phase, setPhase] = useState<Phase>("idle");
-  const discoverSeconds = useElapsed(phase === "discovering");
-  const [discovery, setDiscovery] = useState<DiscoveryView | null>(null);
-  const [cells, setCells] = useState<readonly CellView[] | null>(null);
-  const [activeRoot, setActiveRoot] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<readonly KnownProject[]>(() =>
+    mergeProjects(recentProjectRoots(), []),
+  );
+  const [currentRoot, setCurrentRoot] = useState<string | null>(null);
+  const [data, setData] = useState<ProjectData | null>(null);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [open, setOpen] = useState<OpenState>({ kind: "idle" });
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [initName, setInitName] = useState("");
+  const [initQuestion, setInitQuestion] = useState("");
+  const [initPurpose, setInitPurpose] = useState("");
+  const [initScope, setInitScope] = useState("");
+  const [initError, setInitError] = useState<string | null>(null);
+  const [scanErrors, setScanErrors] = useState<readonly (readonly [string, string])[]>([]);
+  const [pendingEntry, setPendingEntry] = useState<string | null>(null);
+  const token = useRef(0);
 
-  const loadProjects = useCallback(async () => {
-    setPhase("discovering");
-    setError(null);
-    setCells(null);
-    setActiveRoot(null);
-    try {
-      const view = parseDiscoveryView(await discoverProjects(rawProfile, root));
-      setDiscovery(view);
-      setPhase("idle");
-      if (view.projects.length === 0) {
-        setError("owner 没有发现任何 Project：检查 --root 是否指向工作区");
-      }
-    } catch (caught) {
-      setDiscovery(null);
-      setPhase("failed");
-      setError(toBridgeError(caught).message);
-    }
-  }, [rawProfile, root]);
+  const openSeconds = useElapsed(open.kind === "checking" || open.kind === "initBusy");
+  const loadSeconds = useElapsed(dataLoading);
 
-  const loadCells = useCallback(
+  const remember = useCallback((projectRoot: string, store: string, origin: "recent" | "scan") => {
+    const recent = rememberProject(projectRoot);
+    setProjects((previous) => {
+      const rest = previous.filter((item) => item.root !== projectRoot);
+      const carried = mergeProjects(recent, []).slice(1);
+      return [{ root: projectRoot, store, origin }, ...rest, ...carried]
+        .filter(
+          (item, index, all) =>
+            all.findIndex((candidate) => candidate.root === item.root) === index,
+        )
+        .slice(0, 20);
+    });
+  }, []);
+
+  const loadProject = useCallback(
     async (projectRoot: string) => {
-      setPhase("cells");
-      setError(null);
-      setCells(null);
-      setActiveRoot(projectRoot);
+      const mine = ++token.current;
+      setCurrentRoot(projectRoot);
+      setData(null);
+      setDataError(null);
+      setDataLoading(true);
       try {
-        const views = parseCellViews(await listCells(rawProfile, projectRoot));
-        setCells(views);
-        setPhase("idle");
+        const [cellsRaw, requestsRaw] = await Promise.all([
+          listCells(rawProfile, projectRoot),
+          coreRequests(rawProfile, projectRoot).catch((caught: unknown) => {
+            throw new Error(toBridgeError(caught).message);
+          }),
+        ]);
+        const cells = parseCellViews(cellsRaw);
+        let requests: readonly CoreRequestView[] | null = null;
+        let requestsError: string | null = null;
+        try {
+          requests = parseCoreRequests(requestsRaw);
+        } catch (caught) {
+          requestsError = toBridgeError(caught).message;
+        }
+        const branchErrors: string[] = [];
+        const branches: BranchRef[] = [];
+        const limited = cells.slice(0, BRANCH_DETAIL_LIMIT);
+        const details = await Promise.all(
+          limited.map(async (cell) => {
+            try {
+              return parseCellDetail(await cellDetail(rawProfile, projectRoot, cell.cellId));
+            } catch (caught) {
+              branchErrors.push(`${cell.name}：${toBridgeError(caught).message}`);
+              return null;
+            }
+          }),
+        );
+        details.forEach((detail, index) => {
+          const cell = limited[index];
+          if (detail === null || cell === undefined) return;
+          branches.push({
+            cellId: cell.cellId,
+            name: cell.name,
+            requestIds: detail.requestIds,
+          });
+        });
+        if (mine !== token.current) return;
+        setData({ root: projectRoot, cells, branches, requests, requestsError, branchErrors });
+        setDataLoading(false);
       } catch (caught) {
-        setPhase("failed");
-        setError(toBridgeError(caught).message);
+        if (mine !== token.current) return;
+        setDataError(toBridgeError(caught).message);
+        setDataLoading(false);
       }
     },
     [rawProfile],
   );
 
+  const scan = useCallback(async () => {
+    if (root.trim().length === 0) {
+      setOpenError("先填一个扫描根目录，或用「打开项目文件夹」直接选一个");
+      return;
+    }
+    setOpenError(null);
+    setScanErrors([]);
+    try {
+      const view = parseDiscoveryView(await discoverProjects(rawProfile, root));
+      setProjects((previous) => {
+        const recent = recentProjectRoots();
+        const merged = [...mergeProjects(recent, view.projects)];
+        // Keep roots this session already opened even when the scan does not reach them.
+        for (const item of previous) {
+          if (!merged.some((candidate) => candidate.root === item.root)) merged.push(item);
+        }
+        return merged;
+      });
+      setScanErrors(view.scanErrors);
+      if (view.projects.length === 0) {
+        setOpenError("这个目录下没有发现 Project：可以打开一个具体项目文件夹，或把这里初始化成 Project");
+      }
+    } catch (caught) {
+      setOpenError(toBridgeError(caught).message);
+    }
+  }, [rawProfile, root]);
+
+  // Read the most recent Project once, so a restart lands on the work the operator had open.
+  useEffect(() => {
+    const first = recentProjectRoots()[0];
+    if (first !== undefined) {
+      void loadProject(first);
+    }
+    // Intentionally once: the recent list is read at mount, not on every render.
+  }, []);
+
+  // After `init`, the entry branch the owner created is selected as soon as its Cell shows up.
+  useEffect(() => {
+    if (pendingEntry === null || data === null) return;
+    const cell = data.cells.find((candidate) => candidate.cellId === pendingEntry);
+    setPendingEntry(null);
+    if (cell !== undefined) {
+      onSelect({ root: data.root, cellId: cell.cellId, name: cell.name });
+    }
+  }, [data, onSelect, pendingEntry]);
+
+  const openFolder = useCallback(async () => {
+    setOpenError(null);
+    setInitError(null);
+    let path: string | null = null;
+    try {
+      path = await pickFolder();
+    } catch (caught) {
+      setOpenError(toBridgeError(caught).message);
+      return;
+    }
+    if (path === null) return;
+    setOpen({ kind: "checking", label: path });
+    try {
+      const located = locationOf(parseLocateAnswer(await locateRoot(rawProfile, path)));
+      if (located.kind === "project") {
+        setOpen({ kind: "idle" });
+        onRootChange(located.root);
+        remember(located.root, "unknown", "recent");
+        await loadProject(located.root);
+        return;
+      }
+      setOpen({ kind: "plain", path });
+      setInitName(basename(path));
+      setInitQuestion("");
+      setInitPurpose("");
+      setInitScope("");
+    } catch (caught) {
+      setOpen({ kind: "idle" });
+      setOpenError(toBridgeError(caught).message);
+    }
+  }, [loadProject, onRootChange, rawProfile, remember]);
+
+  const createProject = useCallback(async () => {
+    if (open.kind !== "plain") return;
+    const path = open.path;
+    setOpen({ kind: "initBusy", path });
+    setInitError(null);
+    try {
+      const created = parseProjectInit(
+        await initProject(rawProfile, path, initName, initQuestion, initPurpose, initScope),
+      );
+      setOpen({ kind: "idle" });
+      remember(created.workspaceRoot, "unknown", "recent");
+      onRootChange(created.workspaceRoot);
+      setPendingEntry(created.entryCellId);
+      await loadProject(created.workspaceRoot);
+    } catch (caught) {
+      setOpen({ kind: "plain", path });
+      setInitError(toBridgeError(caught).message);
+    }
+  }, [
+    initName,
+    initPurpose,
+    initQuestion,
+    initScope,
+    loadProject,
+    onRootChange,
+    open,
+    rawProfile,
+    remember,
+  ]);
+
+  const rows =
+    data !== null && data.requests !== null
+      ? researchRows(data.requests, data.branches)
+      : null;
+  const showOnboarding = currentRoot === null && projects.length === 0;
+  const initPath = open.kind === "plain" || open.kind === "initBusy" ? open.path : null;
+
   return (
-    <Panel title="工作台 · 只读读取 owner" state="ready">
+    <Panel title="工作台 · 项目优先（只读）" state="ready">
       <div className="flex flex-wrap items-end gap-3">
+        <button
+          type="button"
+          data-testid="console-open-folder"
+          onClick={() => void openFolder()}
+          disabled={open.kind === "checking" || open.kind === "initBusy"}
+          className="bh-btn bh-btn--primary disabled:opacity-50"
+        >
+          {open.kind === "checking" ? busyLabel("识别中…", openSeconds) : "打开项目文件夹…"}
+        </button>
         <label className="bh-label">
-          owner 工作区根目录（绝对路径）
+          扫描根目录（找它下面的 Project）
           <input
-            className="mt-1 w-96 bh-input"
+            className="mt-1 w-80 bh-input"
             placeholder="/srv/owner/workspace"
             value={root}
             onChange={(event) => onRootChange(event.target.value)}
           />
         </label>
-        <button
-          type="button"
-          onClick={() => void loadProjects()}
-          disabled={phase === "discovering"}
-          className="bh-btn bh-btn--primary disabled:opacity-50"
-        >
-          {phase === "discovering" ? busyLabel("读取中…", discoverSeconds) : "读取项目"}
+        <button type="button" onClick={() => void scan()} className="bh-btn">
+          扫描项目
         </button>
+        <span className="text-[11px] text-slate-400">
+          打开文件夹会先问 owner 这里是不是 Project；不是则可以选择初始化
+        </span>
       </div>
 
-      {error !== null && (
-        <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          {error}
+      {open.kind === "checking" && (
+        <p className="mt-3 text-[11px] text-slate-500">
+          {busyLabel(`正在识别 ${open.label}…`, openSeconds)}
         </p>
       )}
 
-      {discovery === null && cells === null && phase !== "failed" && (
-        <ol className="mt-5 grid gap-3 sm:grid-cols-3">
-          {CONSOLE_STEPS.map((step, index) => (
-            <li
-              key={step.title}
-              className="rounded-xl border border-slate-200 bg-gradient-to-b from-white to-slate-50/70 px-3.5 py-3"
-            >
-              <span className="text-[11px] font-semibold text-indigo-500">
-                0{index + 1}
-              </span>
-              <p className="mt-1 text-[13px] font-medium text-slate-800">{step.title}</p>
-              <p className="mt-1 text-[11px] leading-5 text-slate-500">{step.body}</p>
-            </li>
-          ))}
-        </ol>
+      {openError !== null && (
+        <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {openError}
+        </p>
       )}
 
-      {discovery !== null && (
-        <div className="mt-5">
-          <p className="text-xs font-medium text-slate-500">
-            发现 {discovery.projects.length} 个 Project
-            {discovery.scanErrors.length > 0
-              ? `，另有 ${discovery.scanErrors.length} 处扫描告警`
-              : ""}
+      {initPath !== null && (
+        <div
+          data-testid="console-init-card"
+          className="mt-4 max-w-2xl rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 px-3.5 py-3"
+        >
+          <p className="text-[13px] font-medium text-slate-800">
+            {initPath} 还不是 Project
           </p>
-          <ul className="mt-2 space-y-2">
-            {discovery.projects.map((project) => (
-              <li
-                key={project.root}
-                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm text-slate-800">{project.root}</p>
-                  <p className="text-[11px] text-slate-400">store={project.store}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void loadCells(project.root)}
-                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600"
-                >
-                  {activeRoot === project.root && phase === "cells" ? "读取中…" : "读取 Cell"}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {discovery.scanErrors.map(([where, reason]) => (
-            <p key={where} className="mt-1 text-[11px] text-amber-700">
-              扫描告警 {where}：{reason}
-            </p>
-          ))}
+          <p className="mt-1 text-[11px] leading-5 text-slate-500">
+            可以在这里建一个 Project（写入该目录的 .bioharness/），也可以取消、按普通目录继续用。
+          </p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <label className="bh-label">
+              项目名称
+              <input
+                className="mt-1 w-full bh-input"
+                data-testid="console-init-name"
+                value={initName}
+                onChange={(event) => setInitName(event.target.value)}
+              />
+            </label>
+            <label className="bh-label">
+              研究问题
+              <input
+                className="mt-1 w-full bh-input"
+                data-testid="console-init-question"
+                placeholder="这个项目要回答什么"
+                value={initQuestion}
+                onChange={(event) => setInitQuestion(event.target.value)}
+              />
+            </label>
+            <label className="bh-label">
+              研究目的
+              <input
+                className="mt-1 w-full bh-input"
+                data-testid="console-init-purpose"
+                placeholder="为什么做这项研究"
+                value={initPurpose}
+                onChange={(event) => setInitPurpose(event.target.value)}
+              />
+            </label>
+            <label className="bh-label">
+              研究范围
+              <input
+                className="mt-1 w-full bh-input"
+                data-testid="console-init-scope"
+                placeholder="边界在哪里（数据 / 样本 / 时间）"
+                value={initScope}
+                onChange={(event) => setInitScope(event.target.value)}
+              />
+            </label>
+          </div>
+          {initError !== null && (
+            <p className="mt-2 text-[11px] leading-5 text-rose-700">{initError}</p>
+          )}
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="console-init-submit"
+              onClick={() => void createProject()}
+              disabled={
+                open.kind === "initBusy" ||
+                initName.trim() === "" ||
+                initQuestion.trim() === "" ||
+                initPurpose.trim() === "" ||
+                initScope.trim() === ""
+              }
+              className="bh-btn bh-btn--primary disabled:opacity-50"
+            >
+              {open.kind === "initBusy" ? busyLabel("初始化中…", openSeconds) : "初始化为 Project"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen({ kind: "idle" });
+                setInitError(null);
+              }}
+              className="bh-btn bh-btn--ghost"
+            >
+              先不了
+            </button>
+          </div>
         </div>
       )}
 
-      {cells !== null && (
-        <div className="mt-5">
-          <p className="text-xs font-medium text-slate-500">
-            {activeRoot} 下 {cells.length} 个 Cell
-            {cells.length === 0 ? "（空的 Project，需要甲方先建入口分支）" : ""}
+      <div className="mt-5 grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+          <p className="text-[11px] font-semibold text-slate-500">
+            项目（{projects.length}）· 最近打开在前
           </p>
+          {projects.length === 0 && (
+            <p className="mt-2 text-[11px] leading-5 text-slate-400">
+              还没有项目。点上面的「打开项目文件夹…」选一个目录。
+            </p>
+          )}
           <ul className="mt-2 space-y-1">
-            {cells.map((cell) => {
-              const active = selection?.cellId === cell.cellId;
+            {projects.map((project) => {
+              const active = project.root === currentRoot;
               return (
-                <li
-                  key={cell.cellId}
-                  className={`rounded-xl border px-3 py-2 transition ${
-                    active
-                      ? "border-indigo-300 bg-indigo-50/70 ring-1 ring-indigo-200"
-                      : "border-slate-200 bg-white hover:border-slate-300"
-                  }`}
-                >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="text-sm text-slate-800">{cell.name}</p>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="text-[11px] text-slate-400">记录 {cell.recordCount} 条</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSelect({
-                            root: activeRoot ?? root,
-                            cellId: cell.cellId,
-                            name: cell.name,
-                          })
-                        }
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                          active
-                            ? "border-indigo-500 bg-indigo-500 text-white"
-                            : "border-slate-300 text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
-                        }`}
-                      >
-                        {active ? "已选中" : "选中"}
-                      </button>
-                    </div>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    {cell.question ?? "尚未填写科学问题"}
-                  </p>
+                <li key={project.root}>
+                  <button
+                    type="button"
+                    data-testid="console-project-row"
+                    data-active={active ? "true" : "false"}
+                    onClick={() => {
+                      onRootChange(project.root);
+                      remember(project.root, project.store, project.origin);
+                      void loadProject(project.root);
+                    }}
+                    className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
+                      active
+                        ? "border-indigo-300 bg-white ring-1 ring-indigo-200"
+                        : "border-transparent bg-white/70 hover:border-slate-300"
+                    }`}
+                  >
+                    <span className="block truncate text-[12px] font-medium text-slate-800">
+                      {basename(project.root)}
+                    </span>
+                    <span className="block truncate text-[10px] text-slate-400">
+                      {project.origin === "recent" ? "最近打开 · " : "扫描发现 · "}
+                      {project.root}
+                    </span>
+                  </button>
                 </li>
               );
             })}
           </ul>
-        </div>
-      )}
+          {scanErrors.map(([where, reason]) => (
+            <p key={where} className="mt-2 text-[10px] leading-4 text-amber-700">
+              扫描告警 {where}：{reason}
+            </p>
+          ))}
+        </aside>
+
+        <section className="min-w-0">
+          {showOnboarding && (
+            <ol className="grid gap-3 sm:grid-cols-3">
+              {CONSOLE_STEPS.map((step, index) => (
+                <li
+                  key={step.title}
+                  className="rounded-xl border border-slate-200 bg-gradient-to-b from-white to-slate-50/70 px-3.5 py-3"
+                >
+                  <span className="text-[11px] font-semibold text-indigo-500">0{index + 1}</span>
+                  <p className="mt-1 text-[13px] font-medium text-slate-800">{step.title}</p>
+                  <p className="mt-1 text-[11px] leading-5 text-slate-500">{step.body}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          {currentRoot !== null && dataLoading && (
+            <p className="text-xs text-slate-500">{busyLabel("读取项目…", loadSeconds)}</p>
+          )}
+          {dataError !== null && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {dataError}
+            </p>
+          )}
+
+          {data !== null && (
+            <div className="space-y-4">
+              <header className="rounded-xl border border-slate-200 bg-white px-3.5 py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-[15px] font-semibold text-slate-800">{basename(data.root)}</p>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                      {data.cells.length} 个研究分支
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                      {rows === null ? "研究未读取" : `${rows.length} 条研究`}
+                    </span>
+                  </div>
+                </div>
+                <p className="mt-1 break-all text-[11px] text-slate-400">{data.root}</p>
+              </header>
+
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500">研究</p>
+                {data.requestsError !== null && (
+                  <p className="mt-1 text-[11px] leading-5 text-amber-700">
+                    研究列表读取失败：{data.requestsError}
+                  </p>
+                )}
+                {rows !== null && rows.length === 0 && (
+                  <p className="mt-1 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-[11px] leading-5 text-slate-500">
+                    这个项目还没有已登记研究。研究问题在对话里提出来之后（Core 记录请求），会出现在这里。
+                  </p>
+                )}
+                {rows !== null && rows.length > 0 && (
+                  <ul className="mt-1 space-y-1">
+                    {rows.map((row) => {
+                      const attributed = row.cellId !== null;
+                      return (
+                        <li key={row.requestId}>
+                          <button
+                            type="button"
+                            data-testid="console-research-row"
+                            data-attributed={attributed ? "true" : "false"}
+                            disabled={!attributed}
+                            onClick={() => {
+                              if (row.cellId === null) return;
+                              onOpenResearch({
+                                root: data.root,
+                                cellId: row.cellId,
+                                name: row.cellName ?? "研究分支",
+                                requestId: row.requestId,
+                              });
+                            }}
+                            className={`w-full rounded-xl border px-3 py-2 text-left transition ${
+                              attributed
+                                ? "border-slate-200 bg-white hover:border-indigo-300"
+                                : "border-dashed border-slate-200 bg-slate-50/60"
+                            }`}
+                          >
+                            <span className="block text-[13px] text-slate-800">
+                              {row.question ?? row.requestId}
+                            </span>
+                            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                              <code className="font-mono text-slate-500">{row.requestId}</code>
+                              {row.status !== null && (
+                                <span className="rounded-full bg-slate-100 px-1.5 py-0.5">
+                                  {row.status}
+                                </span>
+                              )}
+                              <span
+                                className={
+                                  attributed ? "text-indigo-600" : "text-amber-700"
+                                }
+                              >
+                                {attributed
+                                  ? `分支：${row.cellName ?? row.cellId}`
+                                  : "未登记到分支（先在分支里登记才能继续）"}
+                              </span>
+                              {row.updatedAt !== null && (
+                                <span className="text-slate-400">{row.updatedAt}</span>
+                              )}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <details className="rounded-xl border border-slate-200 bg-white px-3.5 py-2">
+                <summary className="cursor-pointer text-[11px] font-semibold text-slate-500">
+                  研究分支（{data.cells.length}）· Cell 是项目内部的小单元
+                </summary>
+                {data.cells.length === 0 && (
+                  <p className="mt-2 text-[11px] text-slate-500">这个项目还没有分支。</p>
+                )}
+                <ul className="mt-2 space-y-1">
+                  {data.cells.map((cell) => {
+                    const active = selection?.cellId === cell.cellId;
+                    return (
+                      <li
+                        key={cell.cellId}
+                        className={`rounded-lg border px-2.5 py-2 ${
+                          active ? "border-indigo-300 bg-indigo-50/60" : "border-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="text-[12px] text-slate-800">{cell.name}</p>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="text-[10px] text-slate-400">
+                              记录 {cell.recordCount} 条
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSelect({ root: data.root, cellId: cell.cellId, name: cell.name })
+                              }
+                              className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${
+                                active
+                                  ? "border-indigo-500 bg-indigo-500 text-white"
+                                  : "border-slate-300 text-slate-600"
+                              }`}
+                            >
+                              {active ? "已选中" : "选中"}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-slate-500">
+                          {cell.question ?? "尚未填写科学问题"}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {data.branchErrors.length > 0 && (
+                  <p className="mt-2 text-[10px] leading-4 text-amber-700">
+                    有 {data.branchErrors.length} 个分支的登记读取不全：{data.branchErrors[0]}
+                  </p>
+                )}
+              </details>
+            </div>
+          )}
+        </section>
+      </div>
     </Panel>
   );
 }
@@ -988,7 +1417,7 @@ const DEFAULT_READING: LayerReading = {
 
 /** 空工作台时的三步引导，纯展示、不触发任何调用。 */
 const CONSOLE_STEPS: ReadonlyArray<{ title: string; body: string }> = [
-  { title: "填根目录", body: "指向 owner 工作区根目录，只读扫描其中的 Project。" },
-  { title: "选 Project", body: "读到 Project 后挑一个，继续读它下面的 Cell。" },
-  { title: "选中 Cell", body: "选中后上方状态条会带上该 Cell，其余面板跟着联动。" },
+  { title: "打开一个项目文件夹", body: "选目录即可；owner 会判断它是不是 Project、还是在某个 Project 里面。" },
+  { title: "不是 Project 就初始化", body: "给个名称和研究问题，一次 init 建成项目，之后打开就认得。" },
+  { title: "从研究进，不从 Cell 进", body: "项目下直接列已登记研究；Cell 只是项目内部的研究分支。" },
 ];

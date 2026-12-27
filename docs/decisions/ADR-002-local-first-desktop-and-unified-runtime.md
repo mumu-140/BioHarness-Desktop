@@ -45,7 +45,8 @@ BioHarness 只死守六项核心护城河：**Core 科学主线与状态、Proje
   * 仅在 Python 侧收口合并 `research.py` 与 `delegation.py` 重复的模型循环（约 150 行共用实现），**保留现行 `BH Ledger`（7 张 SQLite WAL 表）** 与单一 Receptor HTTP/SSE + Core/Projects CLI 公开契约；
   * **外部 Pi / Coding Agent 独立消费通道**：通过已验证的 `unified_http` Streamable HTTP MCP 对外开放 Core + Modules 能力，供外部 Pi、Claude Code、Codex 等客户端按需直连消费，不与 Desktop 内核互相绑架。
 * **Project 适配以 Cell 为第一公民（Cell-First）**：
-  * 导航与科学身份主轴锁定为 `Project → Cell → Core Request`；`Conversation / Run` 退居为选中 Cell 下的技术执行通道（可随时新建对话、换模型、换设备，不决定科学身份）。
+  * 科学身份与写归属的主轴锁定为 `Project → Cell → Core Request`；`Conversation / Run` 退居为选中 Cell 下的技术执行通道（可随时新建对话、换模型、换设备，不决定科学身份）。
+  * **导航以 Project 为入口（2026-12-27 修订，归属不变）**：工作台首页的主体是 Project。打开一个目录先由 `bh-project locate` 判断它是 Project、位于某 Project 内、还是普通目录；普通目录只在用户确认后因 `bh-project init` 成为 Project。项目列表常驻并可切换，项目内直接列出已登记的 Core Request，Cell 呈现为项目内的「研究分支」—— 选 Cell 不再是查看研究的前置条件。请求的归属、登记与读取仍按上一行的 `Project → Cell → Request` 严格校验，导航放宽不改变任何归属规则。
   * 进入 Cell 时由 `bh-project cell enter`（`ResearchIntent`、祖先意图、完整 `handoff_text`）与 `bioharness-host now` 重建权威上下文，不依赖整段聊天记录搬运。
 * **Core Prompt 注入与流程执行强约束**：
   * **宿主钉死 `request_id`**：模型不直接调用 `science_begin` 或伪造外部 `request_id`，由宿主在 Cell 入口原子完成 `science_begin` → `link.intent` → `request.link`。
