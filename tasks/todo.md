@@ -660,3 +660,47 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] `pnpm gate` 全绿（desktop 34→44 条，其中 `researchRun.test.ts` 10 条）。
 - [x] `cargo test --workspace` 170 通过（桥 168→170）；clippy 0 告警；fmt clean。
 - [x] 通道实测（真模型 `doubao-seed-2-0-lite-260428`）：`client start` 起一轮 → 事件流出现 `science_begin` / `operation.finished` / `request.bound`（新请求 `sci-20261227-cb051e`）→ `model.response` 走 `science_now`。
+
+## 2026-12-28 0.2.0-d：装机阶段暴露的两处缺陷（issue #45 / #47，PR #46 / #48）
+
+**#45 / PR #46：忙轮次被当成 JSON 语法错**（squash `b7cb5d4`）
+
+- 现象：装机版点「继续研究」报「owner 回执不是 JSON：expected value at line 1 column 1」。owner 对一个分支只允许一个活跃轮次，409 本身就是正确拒绝；壳层 `runner::run_program_with_stdin` 在 stdout 为空时把 stderr 顶成 stdout，`continue_turn` / `start_turn` 直接按 JSON 解析它。
+- 修法：`src-tauri/src/lib.rs` 加 `owner_refusal(raw)` / `owner_http_status(raw)`，按 409 / 400 / 401–403 / 404 给中文原因与建议，无状态码时取 stderr 最后一行；前端 `researchRun.ts` 加 `RUN_ENDED_STATES` / `isRunActive` / `busyConversationMessage`，`ResearchRunPanel.tsx` 取 latest 后先判活跃再发请求。
+- 测试：shell 单测 3 条、前端 3 条；`pnpm gate` 47、`cargo test` 170+3、clippy / fmt / sanitize 全绿，CI 四 job pass。
+
+**#47 / PR #48：新装首屏误报 program not found**（squash `f816a89`）
+
+- 现象：全新安装首次打开，首屏红字「无法启动 bh-project：program not found」，但点「扫描项目」正常。
+- 定位（Windows 侧取证）：WebView2 远程调试端口 + CDP 直调 `invoke("discover_projects")`，带 `local_bin_dir` 的 profile 正常、不带则失败；对比输入框值（已显示引擎路径）与重载后行为（重载后不再报错），确认是启动竞态：首次绘制后才用 `bundled_engine` 回填目录，而工作台挂载即自动重载最近项目，此时 GUI 进程不继承 shell PATH。
+- 修法：`BUNDLED_ENGINE: OnceLock<Option<String>>` 在 `.setup()` 里落定；`fill_local_bin_dir(profile, bundled)` 只为本机通道且未填目录的 profile 补目录；14 处 `ConnectionProfile::from_json(...).map_err(...)` 统一换成 `profile_from(...)`；新增 `engine_fallback_tests` 4 条。
+- 门禁：`cargo test` 170+10、clippy 0、fmt clean、`pnpm gate` 47、sanitize 164 文件 0 违规；CI 四 job pass；分支 `fix/engine-fallback-47` 已删。
+
+## 2026-12-28 0.2.0 双端重打、装机复验与投递
+
+**Windows**（`f816a89`，`scripts\package-windows.ps1 -SkipEngine`）
+
+- 产物 `BioHarness_0.2.0_x64-setup.exe`，135,599,550 B，sha256 `F09608E459CFD72F4CD9C575CA3E8E1A2D5C19B033296827039690FDCA2933B7`；静默装到 `C:\build\bhinst32`。
+- 点击级复验（`C:\build\shots32`）：`01-first-paint.png` 首屏无 program not found、最近项目自动展开；`02-busy-refusal.png` 点「继续研究」得到琥珀卡「owner 拒绝（HTTP 409 Conflict）：这一支已有正在执行的轮次…」，同页 Core 原话 DELIVERED / 下一步 DONE + plan / step / delivery 三条。
+- 过程中「Receptor 未在 20s 内监听 7334」是上一轮遗留的 orphan `bh-receptor`（bhinst30 的，持 `C:\build\bhws30\.bioharness\ledger.sqlite`）未退，停掉后正常，不是包的缺陷。
+
+**macOS**（`f816a89`，`pnpm tauri build --bundles app`）
+
+- app 164.35 MiB、binary 12,250,592 B（08:48）、Plist 0.2.0；dmg 手搓（tauri 内置 bundle_dmg 会 Finder 超时 -1712），140,889,558 B，sha256 `2d23ef6eb5a70159cdf5b8b39a10a9334417c9dca4f4cb4842c0e3141be0065f`。
+- 已 ditto 覆盖 `/Applications/BioHarness.app`，引擎 5 个 CLI 齐全；`open -a` 后终端直启，stderr 首行 `bundled_engine -> Some("/Applications/…/engine/bh-engine")`，说明 setup 已解析出载荷。
+- [ ] Mac Mini 锁屏（gcu `SCREEN_LOCKED`），点击级复验未做，解锁后补。
+
+**投递**
+
+- 云盘新文件夹「BioHarness 0.2.0 安装包」folder token `ZIF2ff5xjltHE1dYGDrcDmKn6zb`，已对客户群 `oc_81244d1a610d4263dd2a3be10c0af10c` 授 view。
+  - macOS：https://my.feishu.cn/file/YX0AbxWs7o7sK0xWXDlc7VRs6Ac
+  - Windows：https://my.feishu.cn/file/M4TLbKnnfoWaOIxSglOcha4H66c
+  - 安装说明：https://my.feishu.cn/file/LWrZbdsnqo8ROKxBRQYc3rMF6Pb
+- 对接群已发 0.2.0 卡片（`om_x100b7c200f2daca4b30a6122b8b5c90`，position 199），李梨名义，无「由豆包工作发送」。
+- 交付记录文档已追加「0.2.0」章节（revision 57）。
+
+**还开着**
+
+- [ ] Mac Mini 解锁后补 0.2.0 装机点击级截图。
+- [ ] PR #38（文档提案 + 原型）仍 OPEN，是否关闭未定；四条意见已由 #40 / #42 / #44 落地。
+- [ ] 甲方机器是否 Apple 芯片未确认；确认后决定是否补 Intel mac 包。
