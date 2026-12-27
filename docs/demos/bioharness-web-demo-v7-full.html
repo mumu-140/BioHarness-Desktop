@@ -1,0 +1,1264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BioHarness 科研工作台 · 全量 UI 定稿 (v7)</title>
+  <style>
+    :root {
+      --bg-app: #f7f6f3;
+      --bg-panel: #ffffff;
+      --bg-elevated: #fbfbfa;
+      --bg-hover: #efedea;
+      --bg-active: #e3e1db;
+      --border: #e6e5e0;
+      --border-strong: #d4d2cb;
+      --text-primary: #37352f;
+      --text-secondary: #6b6860;
+      --text-muted: #8a867e;
+      --accent: #0f7b6c;
+      --accent-soft: rgba(15, 123, 108, 0.10);
+      --blue: #2383e2;
+      --blue-soft: rgba(35, 131, 226, 0.10);
+      --amber: #b45309;
+      --amber-soft: rgba(180, 83, 9, 0.11);
+      --red: #d44c47;
+      --red-soft: rgba(212, 76, 71, 0.10);
+      --purple: #6940a5;
+      --purple-soft: rgba(105, 64, 165, 0.10);
+      --teal: #0e7490;
+      --teal-soft: rgba(14, 116, 144, 0.10);
+      --canvas-grid: rgba(55, 53, 47, 0.09);
+      --menu-shadow: 0 4px 16px rgba(15, 15, 15, 0.08);
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    html.dark {
+      --bg-app: #0a0a0b;
+      --bg-panel: #111113;
+      --bg-elevated: #16161a;
+      --bg-hover: rgba(255, 255, 255, 0.05);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #5e6ad2;
+      --accent-soft: rgba(94, 106, 210, 0.18);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.16);
+      --amber: #f2c94c;
+      --amber-soft: rgba(242, 201, 76, 0.16);
+      --red: #eb5757;
+      --red-soft: rgba(235, 87, 87, 0.16);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.16);
+      --teal: #2dd4bf;
+      --teal-soft: rgba(45, 212, 191, 0.16);
+      --canvas-grid: rgba(255, 255, 255, 0.06);
+      --menu-shadow: none;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%; font-family: var(--font-sans); font-size: 14px; line-height: 1.55;
+      color: var(--text-primary); background: var(--bg-app); overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+    button {
+      font-family: inherit; font-size: 13px; color: inherit; background: transparent;
+      border: none; cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+    }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 288px 1fr 352px;
+      grid-template-rows: 52px 1fr;
+      height: 100vh; width: 100vw;
+    }
+    .app.settings-open { grid-template-columns: 1fr; }
+
+    /* Topbar */
+    .topbar {
+      grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      gap: 12px; z-index: 30;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14.5px; }
+    .brand-mark {
+      width: 24px; height: 24px; border-radius: var(--radius-sm);
+      background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px;
+    }
+    .view-switch {
+      display: inline-flex; background: var(--bg-app); border: 1px solid var(--border);
+      padding: 2px; border-radius: var(--radius-md); gap: 2px;
+    }
+    .view-btn { padding: 5px 13px; border-radius: var(--radius-sm); font-weight: 500; color: var(--text-secondary); }
+    .view-btn:hover { color: var(--text-primary); }
+    .view-btn.active { background: var(--bg-panel); color: var(--text-primary); border: 1px solid var(--border); }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .btn-primary {
+      background: var(--accent); color: #fff; padding: 6px 13px; border-radius: var(--radius-sm);
+      font-weight: 500; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-ghost {
+      padding: 6px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+      color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .btn-ghost.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+    .btn-danger { color: var(--red); border-color: var(--red-soft); }
+    .btn-danger:hover { background: var(--red-soft); color: var(--red); }
+
+    .badge { padding: 2px 7px; border-radius: 5px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+    .badge.active { background: var(--accent-soft); color: var(--accent); }
+    .badge.done { background: var(--blue-soft); color: var(--blue); }
+    .badge.pending { background: var(--amber-soft); color: var(--amber); }
+    .badge.error { background: var(--red-soft); color: var(--red); }
+    .badge.muted { background: var(--bg-hover); color: var(--text-secondary); }
+    .badge.purple { background: var(--purple-soft); color: var(--purple); }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--bg-app); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .ws-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px 8px; border-bottom: 1px solid var(--border);
+    }
+    .ws-title { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+    .icon-btn { width: 26px; height: 26px; border-radius: var(--radius-sm); display: inline-grid; place-items: center; color: var(--text-secondary); }
+    .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .sidebar-scroll { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 14px; }
+    .sec-label { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 5px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+    .item-row {
+      display: flex; align-items: center; gap: 7px; padding: 6px 8px;
+      border-radius: var(--radius-sm); font-size: 13.5px; cursor: pointer;
+    }
+    .item-row:hover { background: var(--bg-hover); }
+    .item-row.selected { background: var(--bg-active); font-weight: 600; }
+    .row-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-meta { font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
+    .proj-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .indent-1 { padding-left: 18px; }
+    .indent-2 { padding-left: 32px; }
+    .color-bar { width: 3.5px; height: 26px; border-radius: 2px; flex-shrink: 0; }
+
+    /* Center Workspace */
+    .main { position: relative; background: var(--bg-panel); display: flex; overflow: hidden; }
+    .pane-canvas { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+    .pane-chat { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; border-left: 1px solid var(--border); }
+    .pane-chat.full { border-left: none; }
+
+    .chat-header { padding: 11px 20px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .chat-messages { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; max-width: 840px; width: 100%; margin: 0 auto; }
+    .msg { display: flex; flex-direction: column; gap: 6px; }
+    .msg.user { align-items: flex-end; }
+    .msg-bubble { padding: 12px 15px; border-radius: var(--radius-md); font-size: 14px; line-height: 1.65; max-width: 90%; }
+    .msg.user .msg-bubble { background: var(--accent); color: #fff; }
+    .msg.assistant .msg-bubble { background: var(--bg-elevated); border: 1px solid var(--border); max-width: 100%; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .file-chip {
+      padding: 4px 9px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+      background: var(--bg-app); font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .file-chip:hover { border-color: var(--accent); color: var(--accent); }
+
+    .composer-wrap { border-top: 1px solid var(--border); padding: 12px 24px 16px; }
+    .composer-box {
+      max-width: 840px; margin: 0 auto; border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md); background: var(--bg-elevated); padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .composer-input-row { display: flex; gap: 10px; align-items: flex-end; }
+    .composer-input-row textarea {
+      flex: 1; min-height: 40px; border: none; background: transparent;
+      color: var(--text-primary); font-family: inherit; font-size: 14px; outline: none; resize: none;
+    }
+    .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; padding-top: 7px; border-top: 1px solid var(--border); }
+    .ctrl-btn {
+      padding: 4px 9px; border-radius: var(--radius-sm); font-size: 12.5px;
+      border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-secondary);
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .ctrl-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .ctrl-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+
+    /* Canvas */
+    .canvas-viewport {
+      flex: 1; position: relative; overflow: auto;
+      background-color: var(--bg-app);
+      background-image: radial-gradient(var(--canvas-grid) 1.2px, transparent 1.2px);
+      background-size: 22px 22px; padding: 20px;
+    }
+    .canvas-cols { display: flex; gap: 22px; align-items: flex-start; min-width: 780px; }
+    .cat-box {
+      width: 245px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-md);
+      background: rgba(128,128,128,0.03); padding: 10px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .node-card {
+      background: var(--bg-panel); border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-md); padding: 11px 12px; cursor: pointer;
+    }
+    .node-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+    /* Right Panel */
+    .right-panel {
+      background: var(--bg-app); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .right-tabs { display: grid; grid-template-columns: repeat(4, 1fr); padding: 9px 10px; gap: 4px; border-bottom: 1px solid var(--border); background: var(--bg-panel); }
+    .rtab { padding: 6px 4px; border-radius: var(--radius-sm); font-size: 12.5px; color: var(--text-secondary); text-align: center; }
+    .rtab.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
+    .right-body { flex: 1; overflow-y: auto; padding: 13px; display: flex; flex-direction: column; gap: 11px; }
+    .muse-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 13px; }
+    .muse-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 7px; }
+    .tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .tool-tile {
+      position: relative; background: var(--bg-elevated); border: 1px solid var(--border);
+      border-radius: var(--radius-md); padding: 11px 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+    }
+    .tool-tile.disabled { opacity: 0.42; }
+    .tool-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; }
+
+    /* Full-width 8-Tab Settings Center */
+    .settings-shell {
+      grid-column: 1 / -1; display: grid; grid-template-columns: 248px 1fr;
+      overflow: hidden; background: var(--bg-app);
+    }
+    .settings-nav {
+      background: var(--bg-app); border-right: 1px solid var(--border);
+      padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
+    }
+    .snav-group { padding: 8px 10px 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+    .snav-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: var(--radius-sm); font-size: 13.5px; color: var(--text-secondary); text-align: left;
+    }
+    .snav-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .snav-btn.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
+
+    .settings-main {
+      background: var(--bg-panel); overflow-y: auto; padding: 20px 28px 36px;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .settings-inner { max-width: 980px; width: 100%; display: flex; flex-direction: column; gap: 16px; }
+    .op-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--border-strong);
+      background: var(--bg-elevated); font-size: 13px;
+    }
+    .op-banner.operator { border-color: var(--accent); background: var(--accent-soft); }
+    .card {
+      border: 1px solid var(--border); border-radius: var(--radius-md);
+      background: var(--bg-panel); padding: 15px 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .card-title { font-size: 14.5px; font-weight: 600; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+    .sub-card {
+      border: 1px solid var(--border); border-radius: var(--radius-md);
+      background: var(--bg-elevated); padding: 12px 13px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .fallback-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 9px; border-radius: var(--radius-sm); background: var(--bg-panel); border: 1px solid var(--border); font-size: 13px;
+    }
+    .model-tag {
+      padding: 4px 9px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+      background: var(--bg-panel); font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .model-tag.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+    .edge-banner {
+      padding: 10px 13px; border-radius: var(--radius-sm); border: 1px solid var(--red);
+      background: var(--red-soft); color: var(--red); font-size: 13px;
+    }
+    .edge-banner.warn { border-color: var(--amber); background: var(--amber-soft); color: var(--amber); }
+
+    /* Evidence Drawer (Right slide-over) */
+    .drawer-mask {
+      position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,0.34);
+      display: flex; justify-content: flex-end;
+    }
+    .drawer {
+      height: 100vh; width: 680px; max-width: 96vw; background: var(--bg-panel);
+      border-left: 1px solid var(--border-strong); display: flex; flex-direction: column; overflow: hidden;
+    }
+    .drawer.wide { width: 960px; }
+    .drawer-head {
+      padding: 13px 18px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+    table.ev-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.ev-table th, table.ev-table td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
+    table.ev-table th { background: var(--bg-elevated); font-weight: 600; }
+    pre.code-block {
+      background: var(--bg-app); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 12px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; overflow-x: auto;
+    }
+
+    /* Modal & Toast */
+    .modal-mask { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.4); display: grid; place-items: center; padding: 16px; }
+    .modal-card {
+      width: 100%; max-width: 460px; background: var(--bg-panel); border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md); padding: 18px 20px; display: flex; flex-direction: column; gap: 11px;
+    }
+    .modal-card label { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 4px; }
+    .modal-card input, .modal-card select {
+      width: 100%; padding: 8px 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong); background: var(--bg-elevated); color: var(--text-primary); font-size: 13.5px;
+    }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 120;
+      background: var(--text-primary); color: var(--bg-panel); padding: 9px 14px; border-radius: var(--radius-sm); font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app settings-open" id="appRoot">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">B</span>
+        <span>BioHarness 科研工作台</span>
+      </div>
+      <div class="view-switch">
+        <button class="view-btn" id="btnNavChat">对话工作台</button>
+        <button class="view-btn" id="btnNavSplit">分屏联动</button>
+        <button class="view-btn" id="btnNavCanvas">研究画布</button>
+        <button class="view-btn active" id="btnNavSettings">⚙️ 设置中心</button>
+      </div>
+      <div class="top-actions">
+        <button class="btn-ghost" id="btnOpenSampleEvidence">👁 证据抽屉</button>
+        <button class="btn-ghost" id="btnTheme">深色模式</button>
+      </div>
+    </header>
+    <div id="bodyMount" style="display:contents"></div>
+  </div>
+
+  <div id="drawerHost"></div>
+  <div id="modalHost"></div>
+  <div id="toastHost"></div>
+
+  <script>
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function showToast(msg) {
+      const h = document.getElementById("toastHost");
+      h.innerHTML = `<div class="toast">${esc(msg)}</div>`;
+      clearTimeout(window.__t);
+      window.__t = setTimeout(() => { h.innerHTML = ""; }, 2400);
+    }
+
+    /* ---------------- Shared State (Settings <-> Homepage Live Sync) ---------------- */
+    const APIS = [
+      {
+        id: "api_anthropic", name: "实验室主路由 · Anthropic", protocol: "anthropic",
+        baseUrl: "https://gateway.lab.example/anthropic", keyRef: "keys/chat-primary.key", keyConfigured: true,
+        maxRetries: 10, timeout: 600,
+        models: [
+          { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", enabled: true, thinking: true },
+          { id: "claude-opus-4-1", label: "Claude Opus 4.1", enabled: false, thinking: true }
+        ]
+      },
+      {
+        id: "api_openai", name: "OpenAI 兼容聚合网关", protocol: "openai",
+        baseUrl: "https://api.compat.example/v1", keyRef: "keys/openai-backup.key", keyConfigured: true,
+        maxRetries: 10, timeout: 300,
+        models: [
+          { id: "codex-5-2", label: "Codex 5.2", enabled: true, thinking: true },
+          { id: "deepseek-r1", label: "DeepSeek R1", enabled: true, thinking: true },
+          { id: "gpt-4.1-mini", label: "GPT-4.1 Mini（快速）", enabled: true, thinking: false }
+        ]
+      },
+      {
+        id: "api_google", name: "Google GenAI 节点", protocol: "google",
+        baseUrl: "https://generativelanguage.googleapis.com", keyRef: "keys/google.key", keyConfigured: true,
+        maxRetries: 10, timeout: 300,
+        models: [
+          { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", enabled: true, thinking: true },
+          { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash（快速）", enabled: false, thinking: false }
+        ]
+      },
+      {
+        id: "api_embed", name: "本地向量服务", protocol: "openai",
+        baseUrl: "https://model-gateway.example.invalid/v1", keyRef: "keys/embed.key", keyConfigured: true,
+        maxRetries: 3, timeout: 60,
+        models: [
+          { id: "Qwen3-Embedding-8B-Q8_0", label: "Qwen3-Embedding-8B", enabled: true, thinking: false }
+        ]
+      }
+    ];
+
+    const ROUTE_SLOTS = [
+      { id: "research-chat", title: "科研主对话（research-chat）", kind: "chat", primary: "api_anthropic::claude-sonnet-4-5", fallbacks: ["api_google::gemini-2.5-pro", "api_openai::codex-5-2"], status: "未测试" },
+      { id: "review", title: "科学评审顾问（review）", kind: "chat", primary: "api_google::gemini-2.5-pro", fallbacks: ["api_anthropic::claude-sonnet-4-5"], status: "已通过" },
+      { id: "memory-embed", title: "记忆向量化（memory-embed）", kind: "embedding", primary: "api_embed::Qwen3-Embedding-8B-Q8_0", fallbacks: [], status: "已通过" },
+      { id: "provider-catalog", title: "原生 SDK 目录与多模态（provider）", kind: "provider", primary: "api_openai::codex-5-2", fallbacks: [], status: "未测试" }
+    ];
+
+    const MODULES = [
+      { id: "memory-006", name: "Memory 科研记忆", scope: "public", version: "0.0.6", enabled: true, configMode: "inherit", note: "公共共享记忆底座（SQLite + FTS5）" },
+      { id: "literature-022", name: "Literature 文献检索", scope: "public", version: "0.2.2", enabled: true, configMode: "inherit", offline: true, note: "当前沙箱上游不可达（UPSTREAM_UNAVAILABLE）" },
+      { id: "statistics-011", name: "Statistics 统计绑定", scope: "public", version: "0.1.1", enabled: true, configMode: "inherit", note: "确定性统计报告渲染与数值核验" },
+      { id: "review-091", name: "Scientific Review 评审", scope: "public", version: "0.9.1", enabled: true, configMode: "personal", note: "绑定 review 路由，返回非阻塞评审建议" },
+      { id: "domfunc-local", name: "DomFunc 基序预测（私人）", scope: "private", version: "0.4.0-local", enabled: true, configMode: "personal", note: "实验室自研蛋白基序与结构功能预测模块" },
+      { id: "oilgene-private", name: "OilGene 脂质调控网络（私人）", scope: "private", version: "0.2.1-dev", enabled: false, configMode: "personal", note: "木本油料共表达与候选基因排序私有包" }
+    ];
+
+    const SKILLS = [
+      { id: "sk_audit", name: "evidence-chain-audit", source: "公共", enabled: true, desc: "科研证据链溯源与反证核查规范" },
+      { id: "sk_bio", name: "biopython-workflow", source: "公共", enabled: true, desc: "序列解析、多序列比对与系统发育处理" },
+      { id: "sk_grf", name: "salicaceae-grf-curation", source: "私人", enabled: true, desc: "杨柳科 GRF 家族基序命名与编号约定" }
+    ];
+
+    const WORKFLOWS = [
+      { id: "wf_evo", name: "TF 基序演化分析标准流程", engine: "Nextflow", params: "26 物种 + PAML 分支位点检验", enabled: true },
+      { id: "wf_ddg", name: "蛋白单点突变 ΔΔG 批量评估", engine: "Python + FoldX/ESM", params: "5 次构象重复 + K75 SASA", enabled: true }
+    ];
+
+    const TOOLS = [
+      { id: "t_ddg", name: "能量计算", icon: "⚛️", kind: "CLI", enabled: true, status: "ready" },
+      { id: "t_md", name: "分子模拟", icon: "🧬", kind: "CLI", enabled: true, status: "ready" },
+      { id: "t_stat", name: "统计检验", icon: "📊", kind: "CLI", enabled: true, status: "ready" },
+      { id: "t_mem", name: "研究记忆", icon: "🧠", kind: "MCP", enabled: true, status: "ready" },
+      { id: "t_lit", name: "文献检索", icon: "📚", kind: "MCP", enabled: true, status: "offline" },
+      { id: "t_fig", name: "图表核验", icon: "📈", kind: "CLI", enabled: true, status: "ready" }
+    ];
+
+    const KNOWLEDGE_CFG = {
+      autoRecall: true,
+      infoDepth: "T2",
+      retrievalDepth: "STANDARD",
+      sources: [
+        { name: "实验室公共知识库（plant-tf-kb）", scope: "公共", enabled: true },
+        { name: "GRF S69 课题 T3 笔记集", scope: "私人", enabled: true }
+      ]
+    };
+
+    const EVIDENCE_SAMPLES = {
+      tsv: {
+        title: "03result/wt_baseline_ddg.tsv", kind: "table",
+        recordedSha: "b30ce67e1b6db4d64bbd27d5310d912ce1baa27c",
+        liveShaDrifted: "9a71ff0298c44e1a88de309b2217a104ce819f11",
+        rows: [
+          ["Variant", "dG_WT", "ddG_kcal", "K75_SASA", "Replicates"],
+          ["WT", "-41.20", "0.00", "118.4 Å²", "5"],
+          ["S69D (phospho)", "-42.82", "-1.62", "73.4 Å² (-38%)", "5"],
+          ["S69A (null)", "-40.76", "+0.44", "121.0 Å² (+2%)", "5"]
+        ]
+      },
+      code: {
+        title: "02script/stability/calc_ddg.py", kind: "code",
+        recordedSha: "436f35b422e46dd0c09189806caa257f4f08e896",
+        liveShaDrifted: "e12b88c0f09123a44a77281d990fa124903cc8aa",
+        code: `import pandas as pd\nfrom scipy import stats\n\ndef compare_sasa(df):\n    wt = df[df["variant"] == "WT"]["k75_sasa"]\n    s69d = df[df["variant"] == "S69D"]["k75_sasa"]\n    t_stat, p_val = stats.ttest_ind(s69d, wt, equal_var=False)\n    return {"delta_pct": (s69d.mean() - wt.mean()) / wt.mean(), "p": p_val}`
+      },
+      pdf: {
+        title: "03result/figure2_evidence_brief.pdf", kind: "pdf",
+        recordedSha: "796d6548ebfdd528c72444ab0e887afa6fd7a6ac",
+        liveShaDrifted: "5510ab99f1c20911bc98120e331fa87612ab009e",
+        pages: ["第 1 页 · Figure 2 演化树与杨柳科 S69 祖先节点后验概率（PP = 0.98）", "第 2 页 · 野生型与 S69D 折叠自由能分布与局限披露（合成模型预测，待湿实验半衰期验证）"]
+      }
+    };
+
+    const state = {
+      route: "settings",
+      theme: "light",
+      operatorMode: true,
+      settingsTab: "models",
+      moduleFilter: "all",
+      moduleSearch: "",
+      moduleEdgeAlert: null,
+      generation: 4,
+      scanRoots: ["/workspace/projects/example-study-a", "/workspace/projects/example-study-b"],
+      selectedBranch: "蛋白稳定性",
+      selectedModelKey: "api_anthropic::claude-sonnet-4-5",
+      drawer: null,
+      modal: null
+    };
+
+    function allEnabledModels() {
+      const list = [];
+      for (const api of APIS) {
+        for (const m of api.models) {
+          if (m.enabled) list.push({ key: `${api.id}::${m.id}`, label: `${m.label} (${api.name.split("·")[0].trim()})`, thinking: m.thinking });
+        }
+      }
+      return list;
+    }
+
+    function modelLabelByKey(key) {
+      const [aid, mid] = key.split("::");
+      const api = APIS.find(a => a.id === aid);
+      const m = api && api.models.find(x => x.id === mid);
+      return m ? `${m.label} · ${api.protocol}` : key;
+    }
+
+    /* ---------------- Render Settings Center (8 Tabs) ---------------- */
+    function renderSettings() {
+      const navItems = [
+        { group: "核心运行底座（已对齐后端合同）", items: [
+          ["models", "模型与 API 路由"],
+          ["modules", "科研模块（公/私）"],
+          ["projects", "项目与扫描根"],
+          ["core", "Core 与系统诊断"]
+        ]},
+        { group: "扩展能力配置（前端预置 · 待后端接通）", items: [
+          ["skills", "Skills 技能"],
+          ["workflows", "Workflow 工作流"],
+          ["tools", "工具（MCP / CLI）"],
+          ["knowledge", "知识库与记忆"]
+        ]}
+      ];
+
+      let content = "";
+      const ro = !state.operatorMode;
+
+      if (state.settingsTab === "models") {
+        const enabledModels = allEnabledModels();
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">场景路由槽位（主模型 + 候选 Fallback 链）</div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">对齐 <code>bioharness-model-api 0.3.0</code>：主路由耗尽重试后按顺序切换候选路由，绝不隐式回退他人付费账户。</div>
+              </div>
+              <span class="badge done">Generation #${state.generation}</span>
+            </div>
+            <div class="grid-2">
+              ${ROUTE_SLOTS.map(slot => `
+                <div class="sub-card">
+                  <div class="card-head">
+                    <span style="font-weight:600;font-size:13.5px">${esc(slot.title)}</span>
+                    <span class="badge ${slot.status === "已通过" ? "active" : "muted"}">${esc(slot.status)}</span>
+                  </div>
+                  <div>
+                    <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">主模型路由</div>
+                    <select data-slot-primary="${slot.id}" ${ro ? "disabled" : ""} style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-panel);color:var(--text-primary);font-size:13px">
+                      ${enabledModels.map(m => `<option value="${esc(m.key)}" ${m.key === slot.primary ? "selected" : ""}>${esc(m.label)}</option>`).join("")}
+                    </select>
+                  </div>
+                  ${slot.kind === "chat" ? `
+                    <div>
+                      <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text-muted);margin-bottom:5px">
+                        <span>候选 Fallback 顺序（${slot.fallbacks.length}）</span>
+                        ${!ro ? `<button class="ctrl-btn" data-add-fallback="${slot.id}" style="padding:2px 7px">＋ 添加候选</button>` : ""}
+                      </div>
+                      <div style="display:flex;flex-direction:column;gap:5px">
+                        ${slot.fallbacks.length ? slot.fallbacks.map((fk, idx) => `
+                          <div class="fallback-row">
+                            <span>${idx + 1}. ${esc(modelLabelByKey(fk))}</span>
+                            ${!ro ? `
+                              <span style="display:inline-flex;gap:3px">
+                                <button class="ctrl-btn" data-move-fb="${slot.id}:${idx}:-1" ${idx === 0 ? "disabled" : ""} style="padding:1px 6px">↑</button>
+                                <button class="ctrl-btn" data-move-fb="${slot.id}:${idx}:1" ${idx === slot.fallbacks.length - 1 ? "disabled" : ""} style="padding:1px 6px">↓</button>
+                                <button class="ctrl-btn" data-del-fb="${slot.id}:${idx}" style="padding:1px 6px;color:var(--red)">×</button>
+                              </span>
+                            ` : ""}
+                          </div>
+                        `).join("") : `<div style="font-size:12.5px;color:var(--text-muted)">未设置候选路由</div>`}
+                      </div>
+                    </div>
+                  ` : ""}
+                  <div style="display:flex;justify-content:flex-end;margin-top:2px">
+                    <button class="btn-ghost" data-check-slot="${slot.id}" style="padding:4px 10px">测试连通（model-route-check）</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">多 API 接口与模型拉取</div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">点击「拉取模型列表」调用原生 SDK <code>models.list()</code>，勾选启用后自动同步至主页对话输入框与上方槽位。</div>
+              </div>
+              <button class="btn-primary" id="btnAddApi" ${ro ? "disabled" : ""}>＋ 新增 API 接口</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px">
+              ${APIS.map(api => `
+                <div class="sub-card">
+                  <div class="card-head">
+                    <div>
+                      <span style="font-weight:600">${esc(api.name)}</span>
+                      <span class="badge muted" style="margin-left:6px">${esc(api.protocol)}</span>
+                      <span class="badge ${api.keyConfigured ? "active" : "error"}" style="margin-left:4px">${api.keyConfigured ? "密钥已配置（0600）" : "未配置密钥"}</span>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap">
+                      <button class="btn-ghost" data-fetch-models="${api.id}" ${ro ? "disabled" : ""} style="padding:4px 9px">🔄 拉取模型</button>
+                      <button class="btn-ghost" data-set-key="${api.id}" ${ro ? "disabled" : ""} style="padding:4px 9px">🔑 录入密钥（stdin）</button>
+                    </div>
+                  </div>
+                  <div style="font-size:12.5px;color:var(--text-secondary)">
+                    Endpoint：${ro ? "<span style='color:var(--text-muted)'>已按 D-9 策略向普通会话隐藏</span>" : `<code>${esc(api.baseUrl)}</code>`}
+                    · 重试：<code>${api.maxRetries}</code> 次 · 单次超时：<code>${api.timeout}s</code>
+                  </div>
+                  <div class="chip-row">
+                    ${api.models.map(m => `
+                      <button class="model-tag ${m.enabled ? "on" : ""}" data-toggle-model="${api.id}::${m.id}" ${ro ? "disabled" : ""}>
+                        <span>${m.enabled ? "✓" : "○"} ${esc(m.label)}</span>
+                      </button>
+                    `).join("")}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      } else if (state.settingsTab === "modules") {
+        const list = MODULES.filter(m =>
+          (state.moduleFilter === "all" || m.scope === state.moduleFilter) &&
+          (!state.moduleSearch.trim() || m.name.toLowerCase().includes(state.moduleSearch.trim().toLowerCase()))
+        );
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">科研模块管理（公共 / 私人）</div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">所有写操作经 <code>bh-mod</code> 单次直通执行，Web 不保留操作队列或第二套状态账本（D-7）。</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button class="btn-primary" id="btnInstallMod" ${ro ? "disabled" : ""}>＋ 安装模块</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;gap:5px">
+                ${[["all","全部"],["public","公共模块"],["private","私人模块"]].map(([k,l]) =>
+                  `<button class="ctrl-btn ${state.moduleFilter === k ? "on" : ""}" data-mfilter="${k}">${l}</button>`
+                ).join("")}
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button class="ctrl-btn" data-sim-edge="hub">模拟：Hub 运行中拒绝</button>
+                <button class="ctrl-btn" data-sim-edge="drift">模拟：config_drift</button>
+                <button class="ctrl-btn" data-sim-edge="unknown">模拟：OUTCOME_UNKNOWN</button>
+              </div>
+            </div>
+            ${state.moduleEdgeAlert ? `<div class="edge-banner ${state.moduleEdgeAlert.warn ? "warn" : ""}">${esc(state.moduleEdgeAlert.text)}</div>` : ""}
+            <div class="grid-2">
+              ${list.map(m => `
+                <div class="sub-card">
+                  <div class="card-head">
+                    <div>
+                      <span style="font-weight:600">${esc(m.name)}</span>
+                      <span class="badge ${m.scope === "public" ? "done" : "purple"}" style="margin-left:5px">${m.scope === "public" ? "公共" : "私人"}</span>
+                      <span class="badge muted" style="margin-left:4px">v${esc(m.version)}</span>
+                    </div>
+                    <span class="badge ${m.offline ? "error" : m.enabled ? "active" : "muted"}">${m.offline ? "上游离线" : m.enabled ? "已启用" : "已停用"}</span>
+                  </div>
+                  <div style="font-size:13px;color:var(--text-secondary)">${esc(m.note)}</div>
+                  <div style="font-size:12.5px;color:var(--text-muted)">配置模式：${m.configMode === "inherit" ? "继承公共默认（env={}）" : "个人覆盖路由组"}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                    <button class="btn-ghost" data-toggle-mod="${m.id}" ${ro ? "disabled" : ""} style="padding:4px 9px">${m.enabled ? "停用" : "启用"}</button>
+                    <button class="btn-ghost" data-cfg-mod="${m.id}" ${ro ? "disabled" : ""} style="padding:4px 9px">⚙️ 配置</button>
+                    <button class="btn-ghost btn-danger" data-del-mod="${m.id}" ${ro ? "disabled" : ""} style="padding:4px 9px">${m.scope === "public" ? "解绑" : "卸载"}</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      } else if (state.settingsTab === "skills") {
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Skills 技能配置 <span class="badge pending" style="margin-left:6px">前端预置 · 待后端接通</span></div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">管理科研专用 Skill 的启用与作用域；待后续后端暴露 Skill 注册读写接口后直接接线。</div>
+              </div>
+              <button class="btn-primary" id="btnAddSkill" ${ro ? "disabled" : ""}>＋ 注册本地 Skill</button>
+            </div>
+            ${SKILLS.map(sk => `
+              <div class="fallback-row">
+                <div>
+                  <div style="font-weight:600">${esc(sk.name)} <span class="badge ${sk.source === "公共" ? "done" : "purple"}" style="margin-left:5px">${esc(sk.source)}</span></div>
+                  <div style="font-size:12.5px;color:var(--text-secondary)">${esc(sk.desc)}</div>
+                </div>
+                <button class="ctrl-btn ${sk.enabled ? "on" : ""}" data-toggle-skill="${sk.id}" ${ro ? "disabled" : ""}>${sk.enabled ? "已启用" : "已停用"}</button>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (state.settingsTab === "workflows") {
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Workflow 固定工作流 <span class="badge pending" style="margin-left:6px">前端预置 · 待后端接通</span></div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">复用既有专业流程模板并保留真实参数与执行身份，不替代 Core 科研主线。</div>
+              </div>
+            </div>
+            ${WORKFLOWS.map(w => `
+              <div class="fallback-row">
+                <div>
+                  <div style="font-weight:600">${esc(w.name)} <span class="badge muted" style="margin-left:5px">${esc(w.engine)}</span></div>
+                  <div style="font-size:12.5px;color:var(--text-secondary)">默认参数：${esc(w.params)}</div>
+                </div>
+                <button class="ctrl-btn ${w.enabled ? "on" : ""}" data-toggle-wf="${w.id}" ${ro ? "disabled" : ""}>${w.enabled ? "可调用" : "已禁用"}</button>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (state.settingsTab === "tools") {
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">工具开关（MCP / CLI） <span class="badge active" style="margin-left:6px">实时同步主页右栏</span></div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">启停状态直接联动主页右侧「调用工具」图标栏；真实工具发现仍由 Hub <code>tools/list</code> 权威返回。</div>
+              </div>
+            </div>
+            <div class="grid-2">
+              ${TOOLS.map(t => `
+                <div class="fallback-row">
+                  <div style="display:flex;align-items:center;gap:9px">
+                    <span style="font-size:17px">${t.icon}</span>
+                    <div>
+                      <div style="font-weight:600">${esc(t.name)} <span class="badge muted">${esc(t.kind)}</span></div>
+                      <div style="font-size:12px;color:var(--text-muted)">${t.status === "offline" ? "当前离线" : "就绪"}</div>
+                    </div>
+                  </div>
+                  <button class="ctrl-btn ${t.enabled ? "on" : ""}" data-toggle-tool="${t.id}" ${ro ? "disabled" : ""}>${t.enabled ? "启用" : "停用"}</button>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      } else if (state.settingsTab === "knowledge") {
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">知识库与研究记忆 <span class="badge active" style="margin-left:6px">自动检索开关同步主页</span></div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">严格保持信息深度（T1/T2/T3）与检索深度（FAST/STANDARD/DEEP）正交，DEEP 未公开前诚实灰显。</div>
+              </div>
+            </div>
+            <div class="fallback-row">
+              <div>
+                <div style="font-weight:600">对话默认启用项目研究记忆检索</div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">检索结果标记为候选参考，不等同于已验证科学结论。</div>
+              </div>
+              <button class="ctrl-btn ${KNOWLEDGE_CFG.autoRecall ? "on" : ""}" id="btnToggleAutoRecall" ${ro ? "disabled" : ""}>${KNOWLEDGE_CFG.autoRecall ? "已开启" : "已关闭"}</button>
+            </div>
+            <div class="grid-2">
+              <div class="sub-card">
+                <div style="font-weight:600;font-size:13px">默认信息深度</div>
+                <div class="chip-row">
+                  ${["T1","T2","T3"].map(d => `<button class="ctrl-btn ${KNOWLEDGE_CFG.infoDepth === d ? "on" : ""}" data-info-depth="${d}" ${ro ? "disabled" : ""}>${d}</button>`).join("")}
+                </div>
+              </div>
+              <div class="sub-card">
+                <div style="font-weight:600;font-size:13px">默认检索深度</div>
+                <div class="chip-row">
+                  ${["FAST","STANDARD"].map(d => `<button class="ctrl-btn ${KNOWLEDGE_CFG.retrievalDepth === d ? "on" : ""}" data-ret-depth="${d}" ${ro ? "disabled" : ""}>${d}</button>`).join("")}
+                  <button class="ctrl-btn" disabled title="当前模块未公开 DEEP 检索接口">DEEP（未开放）</button>
+                </div>
+              </div>
+            </div>
+            ${KNOWLEDGE_CFG.sources.map((src, i) => `
+              <div class="fallback-row">
+                <span>${esc(src.name)} <span class="badge ${src.scope === "公共" ? "done" : "purple"}" style="margin-left:5px">${esc(src.scope)}</span></span>
+                <button class="ctrl-btn ${src.enabled ? "on" : ""}" data-toggle-ksrc="${i}" ${ro ? "disabled" : ""}>${src.enabled ? "已挂载" : "已停用"}</button>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else if (state.settingsTab === "projects") {
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">项目扫描根（Web 偏好）与 Projects 状态</div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">Web 仅保存扫描根目录偏好；Project / Cell 组织权威归属 <code>bioharness-projects</code>。</div>
+              </div>
+              <button class="btn-primary" id="btnAddScanRoot" ${ro ? "disabled" : ""}>＋ 添加扫描目录</button>
+            </div>
+            ${state.scanRoots.map((r, i) => `
+              <div class="fallback-row">
+                <code>${ro ? "已按 D-9 隐藏宿主机绝对路径 · 扫描根 #" + (i + 1) : esc(r)}</code>
+                ${!ro ? `<button class="ctrl-btn" data-del-root="${i}" style="color:var(--red)">移除</button>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else {
+        content = `
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Core 与托管配置（只读）</div>
+                <div style="font-size:12.5px;color:var(--text-secondary)">在 Manager / Core 开放正式配置写接口（G31 / G33）前，此处严格保持只读，不读写 <code>user-overrides.toml</code>。</div>
+              </div>
+              <span class="badge muted">只读投影（D-9）</span>
+            </div>
+            <div class="sub-card">
+              <div><strong>Core 权威版本：</strong>0.2.1 · <strong>配置哈希：</strong><code>837bcc53…</code></div>
+              <div><strong>Advisor 绑定：</strong><code>scientific-review@0.9.1</code>（进程内，非阻塞建议）</div>
+              <div><strong>宿主机配置路径：</strong>${ro ? "普通会话已隐藏（D-9）" : "<code>~/.bioharness/config.toml</code>（请经 bh-mod apply 变更）"}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="settings-shell">
+          <nav class="settings-nav">
+            ${navItems.map(g => `
+              <div class="snav-group">${esc(g.group)}</div>
+              ${g.items.map(([id, label]) => `
+                <button class="snav-btn ${state.settingsTab === id ? "active" : ""}" data-stab="${id}">${esc(label)}</button>
+              `).join("")}
+            `).join("")}
+          </nav>
+          <section class="settings-main">
+            <div class="settings-inner">
+              <div class="op-banner ${state.operatorMode ? "operator" : ""}">
+                <div>
+                  <strong>${state.operatorMode ? "本地管理员通道（Loopback Operator）" : "普通科研会话（只读 · D-9 脱敏）"}</strong>
+                  <span style="margin-left:8px;color:var(--text-secondary)">
+                    ${state.operatorMode ? "允许经 owner 公开 CLI 执行配置写入；密钥仅走 stdin。" : "所有管理写操作已禁用，宿主机绝对路径与凭据已按 D-9 隐藏。"}
+                  </span>
+                </div>
+                <button class="btn-ghost" id="btnToggleOperator">${state.operatorMode ? "切换为普通科研会话" : "切换为本地管理员通道"}</button>
+              </div>
+              ${content}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    /* ---------------- Render Homepage Workspace (Synced with Settings) ---------------- */
+    function renderWorkspace() {
+      const enabledModels = allEnabledModels();
+      if (!enabledModels.some(m => m.key === state.selectedModelKey) && enabledModels.length) {
+        state.selectedModelKey = enabledModels[0].key;
+      }
+      const curModel = enabledModels.find(m => m.key === state.selectedModelKey) || { label: "未启用模型", thinking: false };
+      const activeTools = TOOLS.filter(t => t.enabled);
+
+      const canvasHTML = `
+        <section class="pane-canvas">
+          <div style="padding:10px 16px;border-bottom:1px solid var(--border);font-weight:600;display:flex;justify-content:space-between">
+            <span>GRF S69 磷酸化与演化 · 研究画布（虚线框为纯展示分类）</span>
+            <span class="badge active">已同步设置中心</span>
+          </div>
+          <div class="canvas-viewport">
+            <div class="canvas-cols">
+              <div class="node-card" style="width:210px">
+                <div style="font-weight:600">◎ 课题总览（入口）</div>
+                <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px">固定锚点 · 不可归入分类</div>
+              </div>
+              <div class="cat-box">
+                <div style="font-size:13px;font-weight:600;color:var(--text-secondary)">📁 进化线索（纯展示分类）</div>
+                <div class="node-card" data-pick-branch="同源序列"><div style="font-weight:600">同源序列</div><div style="font-size:12.5px;color:var(--text-secondary)">26 物种检索 · 已完成</div></div>
+                <div class="node-card" data-pick-branch="祖先状态"><div style="font-weight:600">祖先状态</div><div style="font-size:12.5px;color:var(--text-secondary)">PP = 0.98 · 已完成</div></div>
+              </div>
+              <div class="cat-box">
+                <div style="font-size:13px;font-weight:600;color:var(--text-secondary)">📁 分子验证（纯展示分类）</div>
+                <div class="node-card ${state.selectedBranch === "蛋白稳定性" ? "selected" : ""}" data-pick-branch="蛋白稳定性">
+                  <div style="font-weight:600">蛋白稳定性</div>
+                  <div style="font-size:12.5px;color:var(--text-secondary)">WT / S69A / S69D ΔΔG 对比</div>
+                </div>
+                <div class="node-card" data-pick-branch="蛋白互作"><div style="font-weight:600">蛋白互作</div><div style="font-size:12.5px;color:var(--text-secondary)">界面阴性反证 · 已完成</div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+
+      const chatHTML = `
+        <section class="pane-chat ${state.route === "chat" ? "full" : ""}">
+          <div class="chat-header">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <div style="display:flex;align-items:center;gap:9px">
+                <span class="color-bar" style="background:var(--accent)"></span>
+                <div>
+                  <div style="font-weight:600;font-size:15px">${esc(state.selectedBranch)}</div>
+                  <div style="font-size:12.5px;color:var(--text-secondary)">GRF S69 磷酸化与演化 · 点击下方任意证据芯片可打开右侧证据预览抽屉</div>
+                </div>
+              </div>
+              <span class="badge active">研究记忆自动检索：${KNOWLEDGE_CFG.autoRecall ? "开" : "关"}</span>
+            </div>
+          </div>
+          <div class="chat-messages">
+            <div class="msg user">
+              <div class="msg-bubble">结合祖先状态与蛋白互作阴性反证，核对野生型与 S69D 突变体 ΔΔG 及 K75 暴露度结果。</div>
+            </div>
+            <div class="msg assistant">
+              <div class="chip-row">
+                <button class="file-chip" data-open-ev="tsv">📊 预览表格：wt_baseline_ddg.tsv</button>
+                <button class="file-chip" data-open-ev="code">🐍 预览脚本：calc_ddg.py</button>
+                <button class="file-chip" data-open-ev="pdf">📄 预览 PDF：figure2_evidence_brief.pdf</button>
+              </div>
+              <div class="msg-bubble">
+                已完成 S69D 与 S69A 折叠自由能对比：S69D ΔΔG = <strong>-1.62 kcal/mol</strong>，K75 溶剂可及面积下降 <strong>38%</strong>。<br/>
+                当前生效模型：<strong>${esc(curModel.label)}</strong>（与设置中心实时同步；修改模型、工具或研究记忆开关后切回即刻生效）。
+              </div>
+            </div>
+          </div>
+          <div class="composer-wrap">
+            <div class="composer-box">
+              <div class="composer-input-row">
+                <textarea placeholder="输入科研指令，输入 @ 引用其他分支，或点击上方证据芯片预览..."></textarea>
+                <button class="btn-primary" id="btnChatQuickSend">发送</button>
+              </div>
+              <div class="composer-toolbar">
+                <div class="chip-row">
+                  <select id="chatModelSelect" style="padding:4px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-panel);color:var(--text-primary);font-size:12.5px">
+                    ${enabledModels.map(m => `<option value="${esc(m.key)}" ${m.key === state.selectedModelKey ? "selected" : ""}>模型：${esc(m.label)}</option>`).join("")}
+                  </select>
+                  <span class="ctrl-btn ${curModel.thinking ? "on" : ""}">${curModel.thinking ? "思考：高" : "思考：快速模型不支持"}</span>
+                  <span class="ctrl-btn ${KNOWLEDGE_CFG.autoRecall ? "on" : ""}">记忆：${KNOWLEDGE_CFG.autoRecall ? KNOWLEDGE_CFG.infoDepth + " · " + KNOWLEDGE_CFG.retrievalDepth : "关"}</span>
+                  <span class="ctrl-btn on">子助手：自动</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+
+      return `
+        <aside class="sidebar">
+          <div class="ws-head"><span class="ws-title">工作区</span></div>
+          <div class="sidebar-scroll">
+            <div>
+              <div class="sec-label"><span>科研项目</span></div>
+              <div class="item-row selected"><span class="proj-dot" style="background:var(--accent)"></span><span class="row-label">GRF S69 磷酸化与演化</span></div>
+              <div class="item-row indent-1"><span>📁</span><span class="row-label">进化线索</span></div>
+              <div class="item-row indent-2" data-pick-branch="祖先状态"><span class="status-dot" style="background:var(--blue)"></span><span class="row-label">祖先状态</span></div>
+              <div class="item-row indent-1"><span>📁</span><span class="row-label">分子验证</span></div>
+              <div class="item-row indent-2 ${state.selectedBranch === "蛋白稳定性" ? "selected" : ""}" data-pick-branch="蛋白稳定性"><span class="status-dot" style="background:var(--accent)"></span><span class="row-label">蛋白稳定性</span></div>
+            </div>
+            <div>
+              <div class="sec-label"><span>研究会话</span></div>
+              <div class="item-row selected"><span class="color-bar" style="background:var(--accent)"></span><span class="row-label">S69A / S69D 稳定性对比</span></div>
+              <div class="item-row"><span class="color-bar" style="background:var(--border-strong)"></span><span class="row-label">普通会话 · ΔΔG 阈值咨询</span></div>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          ${state.route === "chat" ? chatHTML : state.route === "canvas" ? canvasHTML : canvasHTML + chatHTML}
+        </main>
+        <aside class="right-panel">
+          <div class="right-tabs">
+            <button class="rtab active">研究实况 & 工具</button>
+          </div>
+          <div class="right-body">
+            <div class="muse-card">
+              <div class="muse-head"><span>核心证据（点击预览）</span></div>
+              <div style="display:flex;flex-direction:column;gap:6px">
+                <button class="file-chip" data-open-ev="tsv">📊 wt_baseline_ddg.tsv</button>
+                <button class="file-chip" data-open-ev="code">🐍 calc_ddg.py</button>
+                <button class="file-chip" data-open-ev="pdf">📄 figure2_evidence_brief.pdf</button>
+              </div>
+            </div>
+            <div class="muse-card">
+              <div class="muse-head"><span>已启用工具（${activeTools.length}/${TOOLS.length}）</span></div>
+              <div class="tool-grid">
+                ${TOOLS.map(t => `
+                  <div class="tool-tile ${t.enabled ? "" : "disabled"}">
+                    <span class="tool-dot" style="background:${!t.enabled ? "var(--text-muted)" : t.status === "offline" ? "var(--red)" : "var(--accent)"}"></span>
+                    <div style="font-size:17px">${t.icon}</div>
+                    <div style="font-size:12px">${esc(t.name)}</div>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        </aside>
+      `;
+    }
+
+    /* ---------------- Evidence Preview Drawer ---------------- */
+    function renderDrawer() {
+      const host = document.getElementById("drawerHost");
+      if (!state.drawer) { host.innerHTML = ""; return; }
+      const ev = EVIDENCE_SAMPLES[state.drawer.key] || EVIDENCE_SAMPLES.tsv;
+      const mode = state.drawer.mode; // verified | drifted | sampled | binary
+
+      let banner = `<div style="padding:9px 12px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:13px">✓ SHA-256 核验一致：当前实时文件与提交锚点完全匹配（<code>${ev.recordedSha.slice(0,16)}…</code>）。</div>`;
+      if (mode === "drifted") {
+        banner = `<div class="edge-banner"><strong>⚠ 内容已漂移（DRIFTED）：</strong>实时文件内容已变更，绝不将其标注为原记录版本。<br/>记录 SHA-256：<code>${ev.recordedSha}</code><br/>当前 SHA-256：<code>${ev.liveShaDrifted}</code></div>`;
+      } else if (mode === "sampled") {
+        banner = `<div class="edge-banner warn"><strong>ℹ 抽样截断披露：</strong>当前仅展示前 3 行边界样本，排序仅作用于已拉取行，不代表全表统计。</div>`;
+      } else if (mode === "binary") {
+        banner = `<div class="edge-banner warn"><strong>BINARY_PREVIEW_NOT_SUPPORTED：</strong>二进制产物不支持文本预览，请核对 SHA-256 后经授权通道下载。</div>`;
+      }
+
+      let bodyHTML = "";
+      if (mode === "binary") {
+        bodyHTML = `<div class="sub-card">无法以纯文本渲染二进制文件。已保留完整锚点与校验摘要：<code>${ev.recordedSha}</code></div>`;
+      } else if (ev.kind === "table") {
+        bodyHTML = `
+          <table class="ev-table">
+            <thead><tr>${ev.rows[0].map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+            <tbody>${ev.rows.slice(1).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+          </table>
+        `;
+      } else if (ev.kind === "code") {
+        bodyHTML = `<pre class="code-block">${esc(ev.code)}</pre>`;
+      } else {
+        bodyHTML = ev.pages.map(pg => `<div class="sub-card" style="min-height:110px;justify-content:center">${esc(pg)}</div>`).join("");
+      }
+
+      host.innerHTML = `
+        <div class="drawer-mask" id="drawerMask">
+          <div class="drawer ${state.drawer.wide ? "wide" : ""}">
+            <div class="drawer-head">
+              <div>
+                <div style="font-weight:600;font-size:14.5px">证据预览 · ${esc(ev.title)}</div>
+                <div style="font-size:12px;color:var(--text-muted)">只读受限渲染器 · 锚点：GRF_S69 / sci-20261210-9d99f7</div>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button class="btn-ghost" id="btnDrawerWidth">${state.drawer.wide ? "标准宽 (680px)" : "宽屏 (960px)"}</button>
+                <button class="btn-ghost" id="btnCloseDrawer">关闭 (Esc)</button>
+              </div>
+            </div>
+            <div class="drawer-body">
+              <div class="chip-row">
+                ${[["verified","版本一致"],["drifted","模拟文件漂移"],["sampled","模拟抽样截断"],["binary","模拟二进制不可预览"]].map(([k,l]) =>
+                  `<button class="ctrl-btn ${mode === k ? "on" : ""}" data-drawer-mode="${k}">${l}</button>`
+                ).join("")}
+              </div>
+              ${banner}
+              ${bodyHTML}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderModal() {
+      const host = document.getElementById("modalHost");
+      if (!state.modal) { host.innerHTML = ""; return; }
+      const m = state.modal;
+      host.innerHTML = `
+        <div class="modal-mask" id="modalMask">
+          <div class="modal-card">
+            <div style="font-size:15px;font-weight:600">${esc(m.title)}</div>
+            ${m.html}
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+              <button class="btn-ghost" id="btnModalCancel">取消</button>
+              <button class="btn-primary" id="btnModalOk">${esc(m.okText || "确认")}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const root = document.getElementById("appRoot");
+      root.classList.toggle("settings-open", state.route === "settings");
+      document.getElementById("btnNavChat").classList.toggle("active", state.route === "chat");
+      document.getElementById("btnNavSplit").classList.toggle("active", state.route === "split");
+      document.getElementById("btnNavCanvas").classList.toggle("active", state.route === "canvas");
+      document.getElementById("btnNavSettings").classList.toggle("active", state.route === "settings");
+
+      document.getElementById("bodyMount").innerHTML = state.route === "settings" ? renderSettings() : renderWorkspace();
+      renderDrawer();
+      renderModal();
+    }
+
+    /* ---------------- Events ---------------- */
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { state.drawer = null; state.modal = null; renderDrawer(); renderModal(); }
+    });
+
+    document.addEventListener("change", (e) => {
+      const t = e.target;
+      if (t.matches("[data-slot-primary]")) {
+        const slot = ROUTE_SLOTS.find(s => s.id === t.dataset.slotPrimary);
+        if (slot) { slot.primary = t.value; state.generation += 1; showToast(`已更新 ${slot.id} 主模型路由`); render(); }
+      }
+      if (t.id === "chatModelSelect") {
+        state.selectedModelKey = t.value;
+        render();
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+      if (t.id === "drawerMask" || t.closest("#btnCloseDrawer")) { state.drawer = null; renderDrawer(); return; }
+      if (t.id === "modalMask" || t.closest("#btnModalCancel")) { state.modal = null; renderModal(); return; }
+      if (t.closest("#btnModalOk") && state.modal) { state.modal.onOk(); state.modal = null; render(); return; }
+
+      if (t.closest("#btnNavChat")) { state.route = "chat"; render(); return; }
+      if (t.closest("#btnNavSplit")) { state.route = "split"; render(); return; }
+      if (t.closest("#btnNavCanvas")) { state.route = "canvas"; render(); return; }
+      if (t.closest("#btnNavSettings")) { state.route = "settings"; render(); return; }
+      if (t.closest("#btnOpenSampleEvidence")) { state.drawer = { key: "tsv", mode: "verified", wide: false }; renderDrawer(); return; }
+      if (t.closest("#btnTheme")) {
+        state.theme = state.theme === "light" ? "dark" : "light";
+        document.documentElement.classList.toggle("dark", state.theme === "dark");
+        t.closest("#btnTheme").textContent = state.theme === "dark" ? "浅色模式" : "深色模式";
+        return;
+      }
+
+      if (t.closest("#btnToggleOperator")) { state.operatorMode = !state.operatorMode; render(); return; }
+      if (t.closest("[data-stab]")) { state.settingsTab = t.closest("[data-stab]").dataset.stab; render(); return; }
+      if (t.closest("[data-open-ev]")) { state.drawer = { key: t.closest("[data-open-ev]").dataset.openEv, mode: "verified", wide: false }; renderDrawer(); return; }
+      if (t.closest("#btnDrawerWidth") && state.drawer) { state.drawer.wide = !state.drawer.wide; renderDrawer(); return; }
+      if (t.closest("[data-drawer-mode]") && state.drawer) { state.drawer.mode = t.closest("[data-drawer-mode]").dataset.drawerMode; renderDrawer(); return; }
+      if (t.closest("[data-pick-branch]")) { state.selectedBranch = t.closest("[data-pick-branch]").dataset.pickBranch; render(); return; }
+
+      // Model & API actions
+      if (t.closest("[data-toggle-model]")) {
+        const [aid, mid] = t.closest("[data-toggle-model]").dataset.toggleModel.split("::");
+        const api = APIS.find(a => a.id === aid);
+        const m = api && api.models.find(x => x.id === mid);
+        if (m) { m.enabled = !m.enabled; showToast(`${m.enabled ? "已启用" : "已停用"} ${m.label}（已同步对话区）`); render(); }
+        return;
+      }
+      if (t.closest("[data-fetch-models]")) {
+        const api = APIS.find(a => a.id === t.closest("[data-fetch-models]").dataset.fetchModels);
+        if (api) {
+          const newId = `${api.protocol}-fetched-${api.models.length + 1}`;
+          api.models.push({ id: newId, label: `拉取模型 ${api.models.length + 1}`, enabled: false, thinking: true });
+          showToast(`已通过 open_sdk().models.list() 从「${api.name}」拉取新模型`);
+          render();
+        }
+        return;
+      }
+      if (t.closest("[data-set-key]")) {
+        const api = APIS.find(a => a.id === t.closest("[data-set-key]").dataset.setKey);
+        state.modal = {
+          title: `经 stdin 录入密钥 · ${api.name}`,
+          html: `<div style="font-size:13px;color:var(--text-secondary)">密钥直接写入后端 owner-private 0600 文件，前端不保存、不回显明文。</div><div><label>API Key（仅提交一次）</label><input id="mKey" type="password" placeholder="sk-..." /></div>`,
+          onOk: () => { api.keyConfigured = true; showToast("已通过 bh-mod secret-stdin 写入密钥（不回显）"); }
+        };
+        renderModal(); return;
+      }
+      if (t.closest("#btnAddApi")) {
+        state.modal = {
+          title: "新增自定义 API 接口",
+          html: `<div><label>接口名称</label><input id="mApiName" placeholder="例如：实验室 vLLM 节点" /></div><div><label>协议</label><select id="mApiProto"><option value="openai">openai</option><option value="openai-responses">openai-responses</option><option value="anthropic">anthropic</option><option value="google">google</option></select></div><div><label>Base URL</label><input id="mApiUrl" placeholder="https://gateway.example/v1" /></div>`,
+          onOk: () => {
+            const name = document.getElementById("mApiName").value.trim();
+            const protocol = document.getElementById("mApiProto").value;
+            const baseUrl = document.getElementById("mApiUrl").value.trim() || "https://custom.example/v1";
+            if (!name) return;
+            APIS.push({ id: "api_" + Date.now(), name, protocol, baseUrl, keyRef: "keys/custom.key", keyConfigured: false, maxRetries: 10, timeout: 300, models: [{ id: "custom-model", label: name + " 默认模型", enabled: true, thinking: true }] });
+            state.generation += 1; showToast(`已新增 API 接口「${name}」`);
+          }
+        };
+        renderModal(); return;
+      }
+      if (t.closest("[data-add-fallback]")) {
+        const slot = ROUTE_SLOTS.find(s => s.id === t.closest("[data-add-fallback]").dataset.addFallback);
+        const candidates = allEnabledModels().filter(m => m.key !== slot.primary && !slot.fallbacks.includes(m.key));
+        if (!candidates.length) { showToast("所有已启用模型均已在该路由链中"); return; }
+        state.modal = {
+          title: `为「${slot.id}」添加候选 Fallback`,
+          html: `<select id="mFbSel">${candidates.map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("")}</select>`,
+          onOk: () => { slot.fallbacks.push(document.getElementById("mFbSel").value); state.generation += 1; showToast("已加入候选 Fallback 链"); }
+        };
+        renderModal(); return;
+      }
+      if (t.closest("[data-move-fb]")) {
+        const [sid, iStr, deltaStr] = t.closest("[data-move-fb]").dataset.moveFb.split(":");
+        const slot = ROUTE_SLOTS.find(s => s.id === sid);
+        const i = Number(iStr), j = i + Number(deltaStr);
+        if (slot && j >= 0 && j < slot.fallbacks.length) {
+          const tmp = slot.fallbacks[i]; slot.fallbacks[i] = slot.fallbacks[j]; slot.fallbacks[j] = tmp;
+          render();
+        }
+        return;
+      }
+      if (t.closest("[data-del-fb]")) {
+        const [sid, iStr] = t.closest("[data-del-fb]").dataset.delFb.split(":");
+        const slot = ROUTE_SLOTS.find(s => s.id === sid);
+        if (slot) { slot.fallbacks.splice(Number(iStr), 1); render(); }
+        return;
+      }
+      if (t.closest("[data-check-slot]")) {
+        const slot = ROUTE_SLOTS.find(s => s.id === t.closest("[data-check-slot]").dataset.checkSlot);
+        if (slot) { slot.status = "已通过"; showToast(`model-route-check (${slot.id}) 返回 PASS`); render(); }
+        return;
+      }
+
+      // Module actions & W5 edge simulators
+      if (t.closest("[data-mfilter]")) { state.moduleFilter = t.closest("[data-mfilter]").dataset.mfilter; render(); return; }
+      if (t.closest("[data-sim-edge]")) {
+        const k = t.closest("[data-sim-edge]").dataset.simEdge;
+        if (k === "hub") state.moduleEdgeAlert = { warn: false, text: "bh-mod 拒绝（原文）：workspace Hub is running; drain and stop it at a session boundary（未自动重试，状态未变）。" };
+        if (k === "drift") state.moduleEdgeAlert = { warn: false, text: "config_drift = true：检测到托管 config.toml 被手动改动，apply 已阻断，请先对账恢复。" };
+        if (k === "unknown") state.moduleEdgeAlert = { warn: true, text: "MANAGER_OUTCOME_UNKNOWN：bh-mod 进程异常退出，已标记为未知并自动重新读取 Manager 状态，未自动重放写操作。" };
+        render(); return;
+      }
+      if (t.closest("[data-toggle-mod]")) {
+        const m = MODULES.find(x => x.id === t.closest("[data-toggle-mod]").dataset.toggleMod);
+        if (m) { m.enabled = !m.enabled; state.generation += 1; state.moduleEdgeAlert = null; showToast(`bh-mod set-enabled → ${m.name}（Generation #${state.generation}）`); render(); }
+        return;
+      }
+      if (t.closest("[data-cfg-mod]")) {
+        const m = MODULES.find(x => x.id === t.closest("[data-cfg-mod]").dataset.cfgMod);
+        state.modal = {
+          title: `配置模块 · ${m.name}`,
+          html: `<div><label>配置继承策略</label><select id="mModCfg"><option value="inherit" ${m.configMode === "inherit" ? "selected" : ""}>继承公共默认（env={}）</option><option value="personal" ${m.configMode === "personal" ? "selected" : ""}>个人覆盖路由组（BIOHARNESS_MODEL_ROUTES）</option></select></div>`,
+          onOk: () => { m.configMode = document.getElementById("mModCfg").value; showToast("已提交模块配置（env 经 0600 临时参数文件传入）"); }
+        };
+        renderModal(); return;
+      }
+      if (t.closest("[data-del-mod]")) {
+        const id = t.closest("[data-del-mod]").dataset.delMod;
+        const idx = MODULES.findIndex(x => x.id === id);
+        if (idx >= 0) { const [rm] = MODULES.splice(idx, 1); showToast(`已${rm.scope === "public" ? "解绑" : "卸载"} ${rm.name}`); render(); }
+        return;
+      }
+      if (t.closest("#btnInstallMod")) {
+        state.modal = {
+          title: "安装科研模块（bh-mod install）",
+          html: `<div><label>模块名称</label><input id="mNewModName" placeholder="例如：protein-folding-local" /></div><div><label>作用域</label><select id="mNewModScope"><option value="private">私人模块（本地仓 / 自研）</option><option value="public">公共模块（官方清单）</option></select></div>`,
+          onOk: () => {
+            const name = document.getElementById("mNewModName").value.trim();
+            const scope = document.getElementById("mNewModScope").value;
+            if (!name) return;
+            MODULES.push({ id: "mod_" + Date.now(), name, scope, version: "0.1.0", enabled: true, configMode: "personal", note: "新安装模块" });
+            state.generation += 1; showToast(`已安装 ${name}`);
+          }
+        };
+        renderModal(); return;
+      }
+
+      // Extension pre-wired tabs
+      if (t.closest("[data-toggle-skill]")) { const sk = SKILLS.find(x => x.id === t.closest("[data-toggle-skill]").dataset.toggleSkill); if (sk) { sk.enabled = !sk.enabled; render(); } return; }
+      if (t.closest("#btnAddSkill")) {
+        state.modal = { title: "注册本地 Skill（前端预置）", html: `<input id="mSkName" placeholder="Skill 名称" />`, onOk: () => { const n = document.getElementById("mSkName").value.trim(); if (n) SKILLS.push({ id: "sk_" + Date.now(), name: n, source: "私人", enabled: true, desc: "本地自定义 Skill（待后端注册）" }); } };
+        renderModal(); return;
+      }
+      if (t.closest("[data-toggle-wf]")) { const w = WORKFLOWS.find(x => x.id === t.closest("[data-toggle-wf]").dataset.toggleWf); if (w) { w.enabled = !w.enabled; render(); } return; }
+      if (t.closest("[data-toggle-tool]")) { const tl = TOOLS.find(x => x.id === t.closest("[data-toggle-tool]").dataset.toggleTool); if (tl) { tl.enabled = !tl.enabled; showToast(`工具「${tl.name}」已${tl.enabled ? "启用" : "停用"}（已同步主页）`); render(); } return; }
+      if (t.closest("#btnToggleAutoRecall")) { KNOWLEDGE_CFG.autoRecall = !KNOWLEDGE_CFG.autoRecall; showToast("已同步主页对话研究记忆开关"); render(); return; }
+      if (t.closest("[data-info-depth]")) { KNOWLEDGE_CFG.infoDepth = t.closest("[data-info-depth]").dataset.infoDepth; render(); return; }
+      if (t.closest("[data-ret-depth]")) { KNOWLEDGE_CFG.retrievalDepth = t.closest("[data-ret-depth]").dataset.retDepth; render(); return; }
+      if (t.closest("[data-toggle-ksrc]")) { const i = Number(t.closest("[data-toggle-ksrc]").dataset.toggleKsrc); KNOWLEDGE_CFG.sources[i].enabled = !KNOWLEDGE_CFG.sources[i].enabled; render(); return; }
+      if (t.closest("#btnAddScanRoot")) {
+        state.modal = { title: "添加项目扫描根目录", html: `<input id="mRoot" placeholder="/workspace/projects/new-study" />`, onOk: () => { const v = document.getElementById("mRoot").value.trim(); if (v) state.scanRoots.push(v); } };
+        renderModal(); return;
+      }
+      if (t.closest("[data-del-root]")) { state.scanRoots.splice(Number(t.closest("[data-del-root]").dataset.delRoot), 1); render(); return; }
+      if (t.closest("#btnChatQuickSend")) { showToast("原型演示：发送逻辑将在 W6 接入 Receptor 事件流"); return; }
+    });
+
+    render();
+  </script>
+</body>
+</html>

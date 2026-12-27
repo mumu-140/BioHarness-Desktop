@@ -1,0 +1,2556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BioHarness 科研工作台 · 主页定稿 (v5)</title>
+  <style>
+    /* StyleKit: Notion Light (default) + Linear Dark (.dark) */
+    :root {
+      --bg-app: #f7f6f3;
+      --bg-panel: #ffffff;
+      --bg-elevated: #fbfbfa;
+      --bg-hover: #efedea;
+      --bg-active: #e3e1db;
+      --border: #e6e5e0;
+      --border-strong: #d4d2cb;
+      --text-primary: #37352f;
+      --text-secondary: #6b6860;
+      --text-muted: #8a867e;
+      --accent: #0f7b6c;
+      --accent-soft: rgba(15, 123, 108, 0.10);
+      --blue: #2383e2;
+      --blue-soft: rgba(35, 131, 226, 0.10);
+      --amber: #b45309;
+      --amber-soft: rgba(180, 83, 9, 0.11);
+      --red: #d44c47;
+      --red-soft: rgba(212, 76, 71, 0.10);
+      --purple: #6940a5;
+      --purple-soft: rgba(105, 64, 165, 0.10);
+      --teal: #0e7490;
+      --teal-soft: rgba(14, 116, 144, 0.10);
+      --canvas-grid: rgba(55, 53, 47, 0.09);
+      --menu-shadow: 0 4px 16px rgba(15, 15, 15, 0.08);
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif;
+    }
+
+    html.dark {
+      --bg-app: #0a0a0b;
+      --bg-panel: #111113;
+      --bg-elevated: #16161a;
+      --bg-hover: rgba(255, 255, 255, 0.05);
+      --bg-active: rgba(255, 255, 255, 0.09);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f4f4f5;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #5e6ad2;
+      --accent-soft: rgba(94, 106, 210, 0.18);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.16);
+      --amber: #f2c94c;
+      --amber-soft: rgba(242, 201, 76, 0.16);
+      --red: #eb5757;
+      --red-soft: rgba(235, 87, 87, 0.16);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.16);
+      --teal: #2dd4bf;
+      --teal-soft: rgba(45, 212, 191, 0.16);
+      --canvas-grid: rgba(255, 255, 255, 0.06);
+      --menu-shadow: none;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--text-primary);
+      background: var(--bg-app);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      color: inherit;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+    }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 292px 1fr 356px;
+      grid-template-rows: 52px 1fr;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Top bar */
+    .topbar {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      z-index: 25;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14.5px; letter-spacing: -0.01em; }
+    .brand-mark {
+      width: 24px; height: 24px; border-radius: var(--radius-sm);
+      background: var(--accent); color: #fff;
+      display: grid; place-items: center; font-weight: 700; font-size: 13px;
+    }
+    .view-switch {
+      display: inline-flex;
+      background: var(--bg-app);
+      border: 1px solid var(--border);
+      padding: 2px;
+      border-radius: var(--radius-md);
+      gap: 2px;
+    }
+    .view-btn {
+      padding: 5px 14px;
+      border-radius: var(--radius-sm);
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+    .view-btn:hover { color: var(--text-primary); }
+    .view-btn.active { background: var(--bg-panel); color: var(--text-primary); border: 1px solid var(--border); }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .btn-primary {
+      background: var(--accent); color: #fff;
+      padding: 6px 13px; border-radius: var(--radius-sm); font-weight: 500;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-ghost {
+      padding: 6px 11px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); color: var(--text-secondary);
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .icon-btn {
+      width: 26px; height: 26px; border-radius: var(--radius-sm);
+      display: inline-grid; place-items: center; color: var(--text-secondary);
+    }
+    .icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .icon-btn.active { background: var(--bg-active); color: var(--text-primary); }
+
+    /* Left Sidebar */
+    .sidebar {
+      background: var(--bg-app);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .ws-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px 8px; border-bottom: 1px solid var(--border);
+    }
+    .ws-title { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+    .ws-icons { display: flex; align-items: center; gap: 2px; }
+    .search-bar {
+      padding: 8px 12px; border-bottom: 1px solid var(--border);
+      display: none;
+    }
+    .search-bar.open { display: block; }
+    .search-bar input {
+      width: 100%; padding: 6px 9px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong); background: var(--bg-panel);
+      color: var(--text-primary); font-size: 13px;
+    }
+    .sidebar-scroll { flex: 1; overflow-y: auto; padding: 10px 10px 12px; display: flex; flex-direction: column; gap: 14px; }
+    .sec-label {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 6px 6px; font-size: 13px; font-weight: 600; color: var(--text-secondary);
+    }
+
+    /* Unified hover row with right quick actions */
+    .item-row {
+      position: relative;
+      display: flex; align-items: center; gap: 7px;
+      width: 100%; text-align: left;
+      padding: 6px 8px; border-radius: var(--radius-sm);
+      font-size: 13.5px; color: var(--text-primary);
+      cursor: pointer; user-select: none;
+    }
+    .item-row:hover { background: var(--bg-hover); }
+    .item-row.selected { background: var(--bg-active); font-weight: 600; }
+    .item-row .row-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item-row .row-meta { font-size: 12.5px; color: var(--text-muted); flex-shrink: 0; }
+    .item-row .row-actions {
+      display: none; align-items: center; gap: 2px; flex-shrink: 0;
+    }
+    .item-row:hover .row-actions,
+    .item-row:focus-within .row-actions { display: inline-flex; }
+    .item-row:hover .row-meta { display: none; }
+
+    .mini-act {
+      width: 22px; height: 22px; border-radius: 5px;
+      display: inline-grid; place-items: center; font-size: 12.5px; color: var(--text-secondary);
+    }
+    .mini-act:hover { background: var(--bg-active); color: var(--text-primary); }
+
+    .proj-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .chevron { width: 15px; height: 15px; display: inline-grid; place-items: center; color: var(--text-muted); font-size: 11px; flex-shrink: 0; }
+    .indent-1 { padding-left: 16px; }
+    .indent-2 { padding-left: 30px; }
+    .indent-3 { padding-left: 44px; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .count-tag {
+      padding: 0 5px; border-radius: 4px; background: var(--bg-hover);
+      color: var(--text-muted); font-size: 12px; font-weight: 500;
+    }
+
+    /* Sessions list */
+    .filter-row { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 4px 8px; }
+    .filter-tab {
+      padding: 3px 9px; border-radius: var(--radius-sm); font-size: 12.5px;
+      color: var(--text-secondary); border: 1px solid transparent;
+    }
+    .filter-tab:hover { background: var(--bg-hover); }
+    .filter-tab.active { background: var(--bg-panel); color: var(--text-primary); border-color: var(--border-strong); font-weight: 500; }
+
+    .sess-item {
+      display: flex; align-items: center; gap: 9px;
+      padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer;
+    }
+    .sess-item:hover { background: var(--bg-hover); }
+    .sess-item.active { background: var(--bg-active); }
+    .color-bar { width: 3.5px; height: 28px; border-radius: 2px; flex-shrink: 0; }
+    .sess-body { flex: 1; min-width: 0; }
+    .sess-title { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sess-sub { font-size: 12.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sess-item .row-actions { display: none; gap: 2px; flex-shrink: 0; }
+    .sess-item:hover .row-actions { display: inline-flex; }
+    .sess-item:hover .row-meta { display: none; }
+
+    .archive-foot {
+      border-top: 1px solid var(--border); padding: 8px 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12.5px; color: var(--text-secondary);
+    }
+
+    /* Main Workspace */
+    .main {
+      position: relative;
+      background: var(--bg-panel);
+      display: flex;
+      overflow: hidden;
+    }
+    .pane-canvas { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+    .pane-chat { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; border-left: 1px solid var(--border); }
+    .pane-chat.full { border-left: none; }
+
+    /* Chat View */
+    .chat-header {
+      padding: 11px 20px; border-bottom: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 9px; background: var(--bg-panel);
+    }
+    .chat-head-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .cont-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .cont-tab {
+      padding: 4px 10px; border-radius: var(--radius-sm); font-size: 12.5px;
+      border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-secondary);
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .cont-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .cont-tab.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .cont-tab.dashed { border-style: dashed; color: var(--text-primary); }
+
+    .promote-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; border-radius: var(--radius-sm);
+      background: var(--teal-soft); border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .chat-messages {
+      flex: 1; overflow-y: auto; padding: 20px 24px;
+      display: flex; flex-direction: column; gap: 18px;
+      max-width: 840px; width: 100%; margin: 0 auto;
+    }
+    .launch-card {
+      margin: auto; max-width: 520px; width: 100%;
+      border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+      background: var(--bg-elevated); padding: 20px 22px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .msg { display: flex; flex-direction: column; gap: 6px; }
+    .msg.user { align-items: flex-end; }
+    .msg-meta-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); }
+    .msg-bubble {
+      padding: 12px 15px; border-radius: var(--radius-md);
+      font-size: 14px; line-height: 1.65; max-width: 90%;
+    }
+    .msg.user .msg-bubble { background: var(--accent); color: #fff; }
+    .msg.assistant .msg-bubble {
+      background: var(--bg-elevated); border: 1px solid var(--border); max-width: 100%;
+    }
+
+    /* Thinking, Search & Subagent blocks inside assistant message */
+    .trace-stack { display: flex; flex-direction: column; gap: 7px; max-width: 100%; }
+    .think-box {
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      background: var(--bg-app); overflow: hidden;
+    }
+    .think-head {
+      display: flex; align-items: center; justify-content: space-between;
+      width: 100%; padding: 7px 11px; font-size: 13px; color: var(--text-secondary);
+      text-align: left;
+    }
+    .think-head:hover { background: var(--bg-hover); }
+    .think-body {
+      padding: 8px 12px 10px; border-top: 1px solid var(--border);
+      font-size: 13px; color: var(--text-secondary); line-height: 1.55;
+    }
+    .source-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .source-chip {
+      padding: 3px 9px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-app);
+      font-size: 12.5px; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px;
+    }
+    .source-chip.offline { border-color: var(--red-soft); color: var(--red); background: var(--red-soft); }
+
+    .subagent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+    .subagent-card {
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      background: var(--bg-panel); padding: 9px 11px;
+    }
+    .subagent-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+    .subagent-note { font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; }
+
+    /* Integrated Composer (5 capabilities) */
+    .composer-wrap {
+      border-top: 1px solid var(--border);
+      padding: 12px 24px 16px;
+      background: var(--bg-panel);
+    }
+    .composer-box {
+      max-width: 840px; margin: 0 auto; position: relative;
+      border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+      background: var(--bg-elevated); padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .composer-box.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+    .context-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .ctx-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 8px; border-radius: var(--radius-sm);
+      font-size: 12.5px; border: 1px solid var(--border); background: var(--bg-panel);
+    }
+    .ctx-chip.mention { border-color: var(--teal); color: var(--teal); background: var(--teal-soft); }
+    .ctx-chip.file { color: var(--text-primary); }
+    .ctx-chip button { font-size: 12px; color: inherit; opacity: 0.75; }
+    .ctx-chip button:hover { opacity: 1; }
+
+    .composer-input-row { display: flex; align-items: flex-end; gap: 10px; }
+    .composer-input-row textarea {
+      flex: 1; min-height: 42px; max-height: 130px; resize: none;
+      border: none; background: transparent; color: var(--text-primary);
+      font-family: inherit; font-size: 14px; line-height: 1.5; outline: none;
+    }
+    .composer-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px solid var(--border);
+    }
+    .tool-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ctrl-btn {
+      padding: 4px 9px; border-radius: var(--radius-sm); font-size: 12.5px;
+      border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-secondary);
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .ctrl-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .ctrl-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+    .ctrl-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+
+    /* Canvas View */
+    .canvas-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 16px; border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap;
+    }
+    .canvas-legend {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 16px; background: var(--bg-elevated); border-bottom: 1px solid var(--border);
+      font-size: 12.5px; color: var(--text-secondary); gap: 10px; flex-wrap: wrap;
+    }
+    .legend-group { display: flex; align-items: center; gap: 13px; flex-wrap: wrap; }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .l-solid { width: 16px; height: 2px; background: var(--text-muted); display: inline-block; }
+    .l-ref { width: 16px; border-top: 2px dashed var(--purple); display: inline-block; }
+    .l-contra { width: 16px; border-top: 2px dashed var(--red); display: inline-block; }
+    .l-mention { width: 16px; border-top: 2px dashed var(--teal); display: inline-block; }
+    .l-cat { width: 14px; height: 10px; border: 1.5px dashed var(--border-strong); border-radius: 3px; display: inline-block; }
+
+    .canvas-viewport {
+      flex: 1; position: relative; overflow: hidden;
+      background-color: var(--bg-app);
+      background-image: radial-gradient(var(--canvas-grid) 1.2px, transparent 1.2px);
+      background-size: 22px 22px;
+      cursor: grab;
+    }
+    .canvas-viewport:active { cursor: grabbing; }
+    .canvas-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 150ms ease; }
+    .canvas-stage.dragging { transition: none; }
+    .edges-svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+
+    .cat-frame {
+      position: absolute; border-radius: var(--radius-md);
+      border: 1.5px dashed var(--border-strong);
+      background: rgba(128, 128, 128, 0.03);
+    }
+    .cat-frame.selected { border-color: var(--accent); background: var(--accent-soft); }
+    .cat-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; font-size: 13px; font-weight: 600; color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .node-card {
+      position: absolute; width: 228px; padding: 11px 13px;
+      border-radius: var(--radius-md); background: var(--bg-panel);
+      border: 1.5px solid var(--border-strong); cursor: pointer;
+    }
+    .node-card:hover { border-color: var(--accent); }
+    .node-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .node-card.mentioned { border-color: var(--teal); box-shadow: 0 0 0 2px var(--teal-soft); }
+    .node-card.file-hit { border-color: var(--amber); box-shadow: 0 0 0 2px var(--amber-soft); }
+    .node-card.dimmed { opacity: 0.35; }
+    .node-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+    .node-title { font-size: 14px; font-weight: 600; }
+    .node-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.45; }
+    .node-foot { margin-top: 7px; display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--text-muted); }
+    .canvas-stage.compact .node-desc, .canvas-stage.compact .node-foot { display: none; }
+
+    .badge { padding: 2px 7px; border-radius: 5px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+    .badge.active { background: var(--accent-soft); color: var(--accent); }
+    .badge.done { background: var(--blue-soft); color: var(--blue); }
+    .badge.pending { background: var(--amber-soft); color: var(--amber); }
+
+    /* Right Panel */
+    .right-panel {
+      background: var(--bg-app);
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .right-tabs {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      padding: 9px 10px; gap: 4px; border-bottom: 1px solid var(--border);
+      background: var(--bg-panel);
+    }
+    .rtab { padding: 6px 4px; border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 500; color: var(--text-secondary); text-align: center; }
+    .rtab:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .rtab.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
+    .right-body { flex: 1; overflow-y: auto; padding: 13px; display: flex; flex-direction: column; gap: 11px; }
+    .muse-card {
+      background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: var(--radius-md); padding: 12px 13px;
+    }
+    .muse-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 7px;
+    }
+    .muse-text { font-size: 13.5px; color: var(--text-primary); line-height: 1.55; }
+    .plan-list { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+    .plan-item { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+    .plan-mark {
+      width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center;
+      font-size: 11px; flex-shrink: 0; margin-top: 2px;
+    }
+    .plan-mark.done { background: var(--accent-soft); color: var(--accent); }
+    .plan-mark.running { background: var(--blue-soft); color: var(--blue); }
+    .plan-mark.todo { border: 1.5px solid var(--border-strong); color: transparent; }
+
+    .dir-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--radius-sm);
+      font-size: 13px; margin-bottom: 2px;
+    }
+    .dir-row:hover { background: var(--bg-hover); }
+    .dir-row.primary { background: var(--accent-soft); font-weight: 600; }
+    .dir-row.ref { background: var(--amber-soft); }
+    .dir-row.hit { outline: 1.5px solid var(--amber); }
+
+    .tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+    .tool-tile {
+      position: relative; background: var(--bg-elevated); border: 1px solid var(--border);
+      border-radius: var(--radius-md); padding: 12px 6px;
+      display: flex; flex-direction: column; align-items: center; gap: 7px; text-align: center;
+    }
+    .tool-tile.running { border-color: var(--accent); background: var(--accent-soft); }
+    .tool-icon { width: 34px; height: 34px; border-radius: var(--radius-sm); display: grid; place-items: center; font-size: 17px; background: var(--bg-panel); }
+    .tool-dot { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; }
+    .tool-tile.running .tool-dot { animation: pulse 1.2s infinite ease-in-out; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .bar-row { margin-bottom: 8px; }
+    .bar-row:last-child { margin-bottom: 0; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
+    .bar-track { height: 6px; border-radius: 4px; background: var(--bg-active); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 4px; background: var(--accent); }
+
+    /* Single Active Popover & Modal */
+    .popover {
+      position: fixed; z-index: 90; min-width: 215px; max-width: 300px;
+      background: var(--bg-panel); border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md); padding: 5px; box-shadow: var(--menu-shadow);
+    }
+    .pop-title { padding: 5px 9px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); }
+    .pop-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      width: 100%; text-align: left; padding: 7px 9px; border-radius: var(--radius-sm);
+      font-size: 13px; color: var(--text-primary);
+    }
+    .pop-item:hover { background: var(--bg-hover); }
+    .pop-item.danger { color: var(--red); }
+    .pop-item:disabled { opacity: 0.45; cursor: not-allowed; }
+    .pop-sep { height: 1px; background: var(--border); margin: 4px 0; }
+    .kbd { font-size: 12px; color: var(--text-muted); }
+
+    .modal-mask {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(0, 0, 0, 0.38); display: grid; place-items: center; padding: 16px;
+    }
+    .modal-card {
+      width: 100%; max-width: 440px; background: var(--bg-panel);
+      border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+      padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-card input, .modal-card select {
+      width: 100%; padding: 8px 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong); background: var(--bg-elevated);
+      color: var(--text-primary); font-size: 13.5px;
+    }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 120;
+      background: var(--text-primary); color: var(--bg-panel);
+      padding: 9px 14px; border-radius: var(--radius-sm); font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">B</span>
+        <span>BioHarness 科研工作台</span>
+      </div>
+      <div class="view-switch" role="tablist">
+        <button class="view-btn active" id="btnViewChat">对话工作台</button>
+        <button class="view-btn" id="btnViewSplit">分屏联动</button>
+        <button class="view-btn" id="btnViewCanvas">研究画布</button>
+      </div>
+      <div class="top-actions">
+        <button class="btn-primary" id="btnSimulate">▶ 演示推演</button>
+        <button class="btn-ghost" id="btnTheme">深色模式</button>
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <div class="ws-head">
+        <span class="ws-title">工作区</span>
+        <div class="ws-icons">
+          <button class="icon-btn" id="btnToggleSearch" title="搜索课题、分支与会话">🔍</button>
+          <button class="icon-btn" id="btnFilterPop" title="筛选视图">🎚️</button>
+          <button class="icon-btn" id="btnQuickCreate" title="新建会话或课题">＋</button>
+        </div>
+      </div>
+      <div class="search-bar" id="searchBar">
+        <input id="searchInput" type="text" placeholder="搜索课题、分类、研究分支或会话..." />
+      </div>
+      <div class="sidebar-scroll" id="sidebarScroll"></div>
+      <div class="archive-foot">
+        <span id="archiveSummary">归档箱：0 项</span>
+        <button class="btn-ghost" id="btnToggleArchive" style="padding:3px 8px;font-size:12.5px">查看归档</button>
+      </div>
+    </aside>
+
+    <main class="main" id="mainArea"></main>
+
+    <aside class="right-panel">
+      <div class="right-tabs">
+        <button class="rtab active" data-rtab="live">研究实况</button>
+        <button class="rtab" data-rtab="files">项目文件</button>
+        <button class="rtab" data-rtab="tools">调用工具</button>
+        <button class="rtab" data-rtab="devices">算力设备</button>
+      </div>
+      <div class="right-body" id="rightBody"></div>
+    </aside>
+  </div>
+
+  <input type="file" id="hiddenFileInput" multiple style="display:none" />
+  <div id="popoverHost"></div>
+  <div id="modalHost"></div>
+  <div id="toastHost"></div>
+
+  <script>
+    const MODELS = [
+      { id: "claude", name: "Claude Sonnet 4.5", supportsThinking: true, note: "均衡推理与代码分析" },
+      { id: "gemini", name: "Gemini 2.5 Pro", supportsThinking: true, note: "长上下文与文献综合" },
+      { id: "codex", name: "Codex 5.2", supportsThinking: true, note: "脚本执行与工程校验" },
+      { id: "flash", name: "Flash 快速版", supportsThinking: false, note: "低延迟检索（不支持深度思考）" }
+    ];
+
+    const THINK_LEVELS = [
+      { id: "off", label: "关闭" },
+      { id: "low", label: "低" },
+      { id: "medium", label: "中" },
+      { id: "high", label: "高" }
+    ];
+
+    const SUBAGENT_ROLES = [
+      { id: "lit", name: "文献核查", desc: "交叉核对背景证据与反例" },
+      { id: "stat", name: "统计复核", desc: "独立检验效应量、置信区间与假设" },
+      { id: "struct", name: "结构与能量", desc: "对比突变体 ΔΔG 与表面暴露度" }
+    ];
+
+    const PROJECTS = [
+      {
+        id: "grf",
+        name: "GRF S69 磷酸化与演化",
+        color: "#0f7b6c",
+        rootName: "GRF_S69/",
+        pinned: true,
+        archived: false,
+        entryId: "b_entry",
+        activeBranchId: "b_stab",
+        categories: [
+          { id: "cat_core", name: "演化与机制分析", parentId: null },
+          { id: "cat_evo", name: "进化线索", parentId: "cat_core" },
+          { id: "cat_mech", name: "分子验证", parentId: "cat_core" },
+          { id: "cat_pub", name: "投稿与汇报", parentId: null }
+        ],
+        assignments: {
+          b_hom: "cat_evo",
+          b_anc: "cat_evo",
+          b_sel: "cat_evo",
+          b_ppi: "cat_mech",
+          b_dna: "cat_mech",
+          b_stab: "cat_mech",
+          b_ms: "cat_pub"
+        },
+        branches: [
+          {
+            id: "b_entry", parentId: null, isEntry: true, name: "课题总览（入口）", status: "active", pinned: false, archived: false,
+            summary: "统一锚定 GRF S69 磷酸化位点起源、机制与实验验证主线",
+            workdir: "GRF_S69/", refFiles: ["01data/salicaceae_s69_motif.tsv"],
+            longGoal: "阐明杨柳科 GRF 转录因子 S69 磷酸化位点及周边 25-aa 连接基序的起源与分子功能。",
+            handoff: "进化分支已锁定杨柳科单次起源与强纯化选择；机制分支聚焦蛋白稳定性。",
+            rounds: [{ id: "r_entry_1", label: "主线锚定", status: "active", question: "S69 磷酸化位点在杨柳科中如何起源并发挥调控功能？", plan: [{ text: "完成进化起源与选择压力分析", state: "done" }, { text: "完成互作与稳定性机制验证", state: "running" }, { text: "整合全链路论文证据", state: "todo" }], evidence: ["跨 26 物种基因组同源数据集已建立"], conclusion: "整体推进顺利，待蛋白稳定性第 2 轮交付。" }]
+          },
+          {
+            id: "b_hom", parentId: "b_entry", name: "同源序列", status: "done", pinned: false, archived: false,
+            summary: "26 个物种 GRF 检索，定位 25-aa 连接区在杨柳科高度保守",
+            workdir: "02script/phylogeny/", refFiles: ["01data/salicaceae_s69_motif.tsv", "01data/angiosperm_grf.fa"],
+            longGoal: "划定 S69 及其周边 25-aa 连接基序的谱系分布范围。",
+            handoff: "杨柳科检出率 94%，外群缺失完整基序。",
+            rounds: [{ id: "r_hom_1", label: "第 1 轮 · 跨物种检索（已交付）", status: "done", question: "S69 周边 25-aa 基序在哪些谱系出现？", plan: [{ text: "HMM 检索 26 物种基因组", state: "done" }], evidence: ["01data/salicaceae_s69_motif.tsv"], conclusion: "显著富集于杨柳科 GRF 亚家族。" }]
+          },
+          {
+            id: "b_anc", parentId: "b_entry", name: "祖先状态", status: "done", pinned: false, archived: false,
+            summary: "杨柳科共同祖先 S69 后验概率 0.98，确认单次起源",
+            workdir: "02script/phylogeny/", refFiles: ["01data/salicaceae_s69_motif.tsv", "03result/ancestral_s69.nwk"],
+            longGoal: "确定 S69 磷酸化位点在杨柳科分化前后的起源节点。",
+            handoff: "共同祖先节点 PP = 0.98，激酶识别基序同步固定。",
+            rounds: [{ id: "r_anc_1", label: "第 1 轮 · 祖先重建（已交付）", status: "done", question: "S69 是否在杨柳科共同祖先中单次固定？", plan: [{ text: "构建 ML 系统发育树并运行 PAML 祖先重建", state: "done" }], evidence: ["03result/ancestral_s69.nwk（PP = 0.98）"], conclusion: "支持单次起源并长期维持。" }]
+          },
+          {
+            id: "b_sel", parentId: "b_entry", name: "选择压力", status: "done", pinned: false, archived: false,
+            summary: "S69 邻近区段 ω = 0.14（p < 0.001），承受强纯化选择",
+            workdir: "02script/phylogeny/", refFiles: ["01data/salicaceae_s69_motif.tsv"],
+            longGoal: "定量检验 S69 周边连接区的选择约束强度。",
+            handoff: "位点 65–74 平均 dN/dS = 0.14，存在持续功能约束。",
+            rounds: [{ id: "r_sel_1", label: "第 1 轮 · 选择压力扫描（已交付）", status: "done", question: "S69 周边基序是否承受强纯化选择？", plan: [{ text: "分支-位点检验", state: "done" }], evidence: ["位点 65–74 平均 ω = 0.14"], conclusion: "支持位点具重要功能约束。" }]
+          },
+          {
+            id: "b_ppi", parentId: "b_entry", name: "蛋白互作", status: "done", pinned: false, archived: false,
+            summary: "S69 距 GRF–GIF 界面 > 14 Å，未见直接接触变化（阴性）",
+            workdir: "02script/interaction/", refFiles: ["01data/salicaceae_s69_motif.tsv", "03result/grf_gif_interface.pdb"],
+            longGoal: "检验 S69 磷酸化是否直接改变 GRF–GIF 复合物结合界面。",
+            handoff: "有效阴性结果：不支持直接改变 GIF 界面，建议转向蛋白稳定性验证。",
+            rounds: [{ id: "r_ppi_1", label: "第 1 轮 · 复合物界面建模（已交付）", status: "done", question: "S69 磷酸化是否影响 GRF–GIF 结合界面？", plan: [{ text: "复合物结构预测与界面距离分析", state: "done" }], evidence: ["03result/grf_gif_interface.pdb"], conclusion: "阴性结果：未直接接触结合界面。" }]
+          },
+          {
+            id: "b_dna", parentId: "b_entry", name: "DNA 结合", status: "pending", pinned: false, archived: false,
+            summary: "检验磷酸化模拟突变对 WRC 结构域 DNA 亲和力的远程影响",
+            workdir: "02script/dna_binding/", refFiles: ["01data/angiosperm_grf.fa"],
+            longGoal: "排除或确认 S69 磷酸化对靶基因 DNA 结合的远程变构效应。",
+            handoff: "尚未开启对话；待稳定性分支结果后决定启动优先级。",
+            rounds: [{ id: "r_dna_1", label: "第 1 轮 · 待启动", status: "pending", question: "S69 磷酸化是否远程影响 DNA 结合？", plan: [{ text: "构建野生型与 S69D 蛋白-DNA 复合物", state: "todo" }], evidence: ["暂未生成"], conclusion: "待启动。" }]
+          },
+          {
+            id: "b_stab", parentId: "b_entry", name: "蛋白稳定性", status: "active", pinned: true, archived: false,
+            summary: "对比 WT / S69A / S69D 折叠自由能与邻近 K75 降解信号暴露度",
+            workdir: "02script/stability/", refFiles: ["01data/salicaceae_s69_motif.tsv", "03result/ancestral_s69.nwk", "03result/wt_baseline_ddg.tsv"],
+            longGoal: "验证 S69 磷酸化是否通过遮蔽邻近降解信号提升 GRF 蛋白稳定性与半衰期。",
+            handoff: "第 1 轮野生型基线已交付；第 2 轮正在核算 S69A/S69D ΔΔG 与 K75 暴露面积。",
+            rounds: [
+              {
+                id: "r_stab_2", label: "第 2 轮 · 突变体稳定性（进行中）", status: "active",
+                question: "S69D 磷酸化模拟突变能否显著降低 K75 降解信号暴露并提升折叠稳定性？",
+                plan: [
+                  { text: "承接进化保守结论与野生型基线", state: "done" },
+                  { text: "计算 S69A / S69D 折叠自由能（ΔΔG）", state: "running" },
+                  { text: "评估 K75 溶剂可及表面积（SASA）变化", state: "todo" },
+                  { text: "形成突变实验优先排序并交付", state: "todo" }
+                ],
+                evidence: ["03result/wt_baseline_ddg.tsv（第 1 轮野生型基线）"],
+                conclusion: "计算进行中：需区分整体折叠稳定与局部降解基序遮蔽。"
+              },
+              {
+                id: "r_stab_1", label: "第 1 轮 · 野生型基线（已交付）", status: "done",
+                question: "野生型 GRF 中 S69 周边 25-aa 连接区的基础构象稳定性如何？",
+                plan: [{ text: "建立野生型构象基线与 K75 暴露度标注", state: "done" }],
+                evidence: ["03result/wt_baseline_ddg.tsv"],
+                conclusion: "已交付：S69 位于中等柔性过渡带，邻近 K75 高暴露。"
+              }
+            ]
+          },
+          {
+            id: "b_stab_ddg", parentId: "b_stab", name: "S69A / S69D 自由能", status: "active", pinned: false, archived: false,
+            summary: "专项核算磷酸化模拟突变局域氢键与 ΔΔG 分布",
+            workdir: "02script/stability/", refFiles: ["03result/wt_baseline_ddg.tsv"],
+            longGoal: "获取 S69A 与 S69D 的高重复 ΔΔG 误差带。",
+            handoff: "已承接父分支基线。",
+            rounds: [{ id: "r_ddg_1", label: "第 1 轮 · 能量采样", status: "active", question: "S69D 相比野生型 ΔΔG 变化是否超过 -1.0 kcal/mol？", plan: [{ text: "多构象 ΔΔG 采样", state: "running" }], evidence: ["基线数据就绪"], conclusion: "进行中。" }]
+          },
+          {
+            id: "b_ms", parentId: "b_entry", name: "演化与机制整合", status: "pending", pinned: false, archived: false,
+            summary: "汇合进化起源、互作阴性结果与稳定性突变证据形成论文主线",
+            workdir: "03result/manuscript/", refFiles: ["03result/ancestral_s69.nwk", "03result/wt_baseline_ddg.tsv"],
+            longGoal: "将进化起源与稳定性调控整合为可核验的论文 Figure 2–4 证据链。",
+            handoff: "待蛋白稳定性第 2 轮交付后汇总。",
+            rounds: [{ id: "r_ms_1", label: "第 1 轮 · 证据链汇总", status: "pending", question: "进化与机制证据是否形成闭环？", plan: [{ text: "核对全部跨分支结论与阴性反证", state: "todo" }], evidence: ["等待稳定性结果"], conclusion: "待启动。" }]
+          }
+        ],
+        refEdges: [
+          { from: "b_anc", to: "b_stab", kind: "support", label: "引用：杨柳科共同祖先 S69 保守（PP=0.98）" },
+          { from: "b_sel", to: "b_stab", kind: "support", label: "引用：位点 65–74 强纯化选择（ω=0.14）" },
+          { from: "b_ppi", to: "b_stab", kind: "contra", label: "阴性反证：未改变 GIF 界面，转查稳定性" },
+          { from: "b_stab", to: "b_ms", kind: "support", label: "汇合：稳定性突变结论供论文整合" }
+        ],
+        files: [
+          { path: "01data/salicaceae_s69_motif.tsv", type: "file", users: ["b_entry", "b_hom", "b_anc", "b_sel", "b_ppi", "b_stab"] },
+          { path: "01data/angiosperm_grf.fa", type: "file", users: ["b_hom", "b_dna"] },
+          { path: "02script/phylogeny/", type: "dir", users: ["b_hom", "b_anc", "b_sel"] },
+          { path: "02script/interaction/", type: "dir", users: ["b_ppi"] },
+          { path: "02script/stability/", type: "dir", users: ["b_stab", "b_stab_ddg"] },
+          { path: "03result/ancestral_s69.nwk", type: "file", users: ["b_anc", "b_stab", "b_ms"] },
+          { path: "03result/wt_baseline_ddg.tsv", type: "file", users: ["b_stab", "b_stab_ddg", "b_ms"] },
+          { path: "03result/grf_gif_interface.pdb", type: "file", users: ["b_ppi"] },
+          { path: "99work/", type: "dir", users: [] }
+        ]
+      },
+      {
+        id: "tf",
+        name: "TF 肽段基序研究",
+        color: "#2383e2",
+        rootName: "tf-peptide-motif/",
+        pinned: false,
+        archived: false,
+        entryId: "b_tf_entry",
+        activeBranchId: "b_tf_conf",
+        categories: [],
+        assignments: {},
+        branches: [
+          {
+            id: "b_tf_entry", parentId: null, isEntry: true, name: "课题总览（入口）", status: "active", pinned: false, archived: false,
+            summary: "本地 60 条激活域短肽 LxxLL 基序结合增强评估（默认无分类）",
+            workdir: "tf-peptide-motif/", refFiles: ["data/peptide_binding.tsv"],
+            longGoal: "评估激活域 LxxLL 样基序与共激活因子结合分数的因果稳健性。",
+            handoff: "主效应已交付，混杂校正进行中。",
+            rounds: [{ id: "r_tf_e", label: "主线概览", status: "active", question: "LxxLL 样基序是否值得列为突变优先候选？", plan: [{ text: "主效应检验", state: "done" }, { text: "长度与疏水性混杂校正", state: "running" }], evidence: ["data/peptide_binding.tsv"], conclusion: "推进中。" }]
+          },
+          {
+            id: "b_tf_main", parentId: "b_tf_entry", name: "主效应检验", status: "done", pinned: false, archived: false,
+            summary: "Welch p = 8.3e-6，Cohen d = 1.26",
+            workdir: "analysis/", refFiles: ["data/peptide_binding.tsv"],
+            longGoal: "比较含基序与对照组结合分数差异。",
+            handoff: "均值差 0.701（95% CI 0.414–0.987）。",
+            rounds: [{ id: "r_tf_1", label: "第 1 轮 · 主效应（已交付）", status: "done", question: "两组结合分数是否存在显著差异？", plan: [{ text: "Welch 与 Mann-Whitney 检验", state: "done" }], evidence: ["Cohen d = 1.26"], conclusion: "显著，进入混杂校正。" }]
+          },
+          {
+            id: "b_tf_conf", parentId: "b_tf_entry", name: "混杂校正", status: "active", pinned: false, archived: false,
+            summary: "控制序列长度与疏水性的多元线性回归验证",
+            workdir: "analysis/confound/", refFiles: ["data/peptide_binding.tsv"],
+            longGoal: "排除序列组成混杂，确认基序独立效应。",
+            handoff: "待检验 VIF 与残差假设。",
+            rounds: [{ id: "r_tf_2", label: "第 1 轮 · 多元回归（进行中）", status: "active", question: "控制长度与疏水性后关联是否仍成立？", plan: [{ text: "拟合线性模型并检查 VIF", state: "running" }], evidence: ["60 条肽段协变量表"], conclusion: "拟合中。" }]
+          }
+        ],
+        refEdges: [{ from: "b_tf_main", to: "b_tf_conf", kind: "support", label: "引用：主效应基线 d=1.26" }],
+        files: [
+          { path: "data/peptide_binding.tsv", type: "file", users: ["b_tf_entry", "b_tf_main", "b_tf_conf"] },
+          { path: "analysis/", type: "dir", users: ["b_tf_main"] },
+          { path: "analysis/confound/", type: "dir", users: ["b_tf_conf"] }
+        ]
+      }
+    ];
+
+    const SESSIONS = [
+      {
+        id: "s_stab_3", title: "S69A / S69D 稳定性综合对比", shortLabel: "③ 结果综合",
+        projectId: "grf", primaryBranchId: "b_stab", mentionBranchIds: ["b_anc", "b_ppi"],
+        modelId: "gemini", pinned: true, archived: false, updated: "刚刚",
+        messages: [
+          {
+            role: "user",
+            text: "结合祖先状态保守位点和蛋白互作的阴性反证，对比 S69A 与 S69D 对折叠稳定性和 K75 暴露度的影响。",
+            mentions: ["b_anc", "b_ppi"],
+            files: [{ name: "03result/wt_baseline_ddg.tsv", source: "project" }]
+          },
+          {
+            role: "assistant",
+            modelName: "Gemini 2.5 Pro",
+            thinking: { level: "高", duration: "4.2s", text: "1. 读取主分支「蛋白稳定性」第 1 轮基线与最新交接；\n2. 注入 @祖先状态（PP=0.98）与 @蛋白互作（界面距离 >14 Å 阴性反证）只读上下文；\n3. 优先检验局部氢键稳定性与邻近 K75 溶剂可及表面积变化。" },
+            sources: [
+              { label: "项目研究记忆 · 命中 2 条", offline: false },
+              { label: "文献数据库 · 当前离线", offline: true }
+            ],
+            subagents: [
+              { role: "结构与能量", status: "待运行", note: "可并行核算 S69A / S69D 多构象 ΔΔG" },
+              { role: "统计复核", status: "待运行", note: "可独立复核 K75 SASA 分布差异" }
+            ],
+            text: "已承接主分支「蛋白稳定性」的长期目标与野生型基线，并只读引入了 **@祖先状态** 与 **@蛋白互作** 的交接结论。\n\n你可以在下方输入框切换 **模型 / 思考强度 / 搜索范围 / Subagent 并行 / 挂载文件**，或直接点击右上角 **▶ 演示推演** 查看完整执行链路。"
+          }
+        ]
+      },
+      {
+        id: "s_stab_2", title: "野生型基线 ΔΔG 建模", shortLabel: "② 实验分析",
+        projectId: "grf", primaryBranchId: "b_stab", mentionBranchIds: [],
+        modelId: "codex", pinned: false, archived: false, updated: "昨天",
+        messages: [
+          { role: "user", text: "运行野生型 S69 周边构象基线，结果写入 03result/wt_baseline_ddg.tsv。" },
+          { role: "assistant", modelName: "Codex 5.2", text: "已完成第 1 轮野生型基线计算并归档至 `03result/wt_baseline_ddg.tsv`：S69 位于中等柔性区段，邻近 K75 暴露度高，已更新分支交接摘要。" }
+        ]
+      },
+      {
+        id: "s_stab_1", title: "磷酸化遮蔽降解信号调研", shortLabel: "① 文献调研",
+        projectId: "grf", primaryBranchId: "b_stab", mentionBranchIds: [],
+        modelId: "claude", pinned: false, archived: false, updated: "3天前",
+        messages: [
+          { role: "user", text: "整理植物转录因子中磷酸化遮蔽泛素化降解信号的典型机制。" },
+          { role: "assistant", modelName: "Claude Sonnet 4.5", text: "汇总了 4 类磷酸化-泛素化拮抗机制：磷酸化引入局域负电荷后，可通过构象重排降低邻近赖氨酸被 E3 连接酶识别的概率。" }
+        ]
+      },
+      {
+        id: "s_cross_1", title: "Figure 2 演化与机制口径整合", shortLabel: "跨分支综合",
+        projectId: "grf", primaryBranchId: null, mentionBranchIds: ["b_hom", "b_anc", "b_stab"],
+        modelId: "claude", pinned: false, archived: false, updated: "2小时前",
+        messages: [
+          { role: "user", text: "把同源序列、祖先状态和蛋白稳定性三条线的核心口径对齐，准备 Figure 2 叙事。", mentions: ["b_hom", "b_anc", "b_stab"] },
+          { role: "assistant", modelName: "Claude Sonnet 4.5", text: "这是一条 **无主分支的跨分支综合讨论**（同时只读引用 3 个分支）。如果口径已定型，可点击上方「转为正式科研任务」，指定唯一承接分支进入正式计划与交付。" }
+        ]
+      },
+      {
+        id: "s_tf_1", title: "肽段长度与疏水性混杂回归", shortLabel: "混杂回归",
+        projectId: "tf", primaryBranchId: "b_tf_conf", mentionBranchIds: ["b_tf_main"],
+        modelId: "claude", pinned: false, archived: false, updated: "昨天",
+        messages: [
+          { role: "user", text: "控制长度与疏水性后，复核 LxxLL 样基序的独立效应量。" },
+          { role: "assistant", modelName: "Claude Sonnet 4.5", text: "已读取 60 条肽段协变量表与主效应基线（d = 1.26），准备拟合多元线性回归并检查 VIF。" }
+        ]
+      },
+      {
+        id: "s_gen_1", title: "单点突变 ΔΔG 实验阈值咨询", shortLabel: "普通会话",
+        projectId: null, primaryBranchId: null, mentionBranchIds: [],
+        modelId: "flash", pinned: false, archived: false, updated: "5天前",
+        messages: [
+          { role: "user", text: "单点突变 ΔΔG 超过多少 kcal/mol 一般值得进蛋白半衰期湿实验？" },
+          { role: "assistant", modelName: "Flash 快速版", text: "多数能量函数的系统误差带约在 1.0 kcal/mol 左右，通常 |ΔΔG| > 1.2–1.5 kcal/mol 且伴随局部暴露度变化时，湿实验验证命中率更高。" }
+        ]
+      }
+    ];
+
+    const TOOLS = [
+      { id: "t_ddg", name: "能量计算", icon: "⚛️", status: "ready" },
+      { id: "t_md", name: "分子模拟", icon: "🧬", status: "ready" },
+      { id: "t_stat", name: "统计检验", icon: "📊", status: "ready" },
+      { id: "t_mem", name: "研究记忆", icon: "🧠", status: "ready" },
+      { id: "t_lit", name: "文献检索", icon: "📚", status: "offline" },
+      { id: "t_fig", name: "图表核验", icon: "📈", status: "ready" }
+    ];
+
+    const DEVICES = [
+      { name: "compute-node-01 · 高内存节点", role: "系统发育与多序列分析", cpu: 32, mem: 51, gpu: 8 },
+      { name: "gpu-node-02 · GPU 算力节点", role: "结构建模与分子动力学", cpu: 26, mem: 44, gpu: 71 },
+      { name: "workbench-node-03 · 工作台节点", role: "科研组织与轻量分析", cpu: 17, mem: 29, gpu: 5 }
+    ];
+
+    const state = {
+      view: "chat",
+      theme: "light",
+      projectId: "grf",
+      branchId: "b_stab",
+      selectedCategoryId: null,
+      sessionId: "s_stab_3",
+      sessionFilter: "all",
+      searchOpen: false,
+      searchQuery: "",
+      showArchived: false,
+      rightTab: "live",
+      roundByBranch: {},
+      expandedProjects: { grf: true, tf: false },
+      expandedCats: { cat_core: true, cat_evo: true, cat_mech: true, cat_pub: true },
+      expandedBranches: { b_stab: true },
+      collapsedCanvasCats: {},
+      showAllRefs: false,
+      selectedFilePath: null,
+      zoom: 0.9,
+      panX: 22,
+      panY: 20,
+      popover: null,
+      modal: null,
+      simRunning: false,
+      composer: {
+        modelId: "gemini",
+        thinking: "high",
+        searchWeb: false,
+        searchMemory: true,
+        subagentMode: "auto",
+        subagentRoles: ["struct", "stat"],
+        files: [{ name: "03result/wt_baseline_ddg.tsv", source: "project" }]
+      }
+    };
+
+    function esc(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showToast(msg) {
+      const host = document.getElementById("toastHost");
+      host.innerHTML = `<div class="toast">${esc(msg)}</div>`;
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { host.innerHTML = ""; }, 2400);
+    }
+
+    function getProject(id = state.projectId) {
+      return PROJECTS.find(p => p.id === id) || PROJECTS[0];
+    }
+    function findBranch(bid) {
+      for (const p of PROJECTS) {
+        const b = p.branches.find(x => x.id === bid);
+        if (b) return { project: p, branch: b };
+      }
+      return null;
+    }
+    function getSession(id = state.sessionId) {
+      return SESSIONS.find(s => s.id === id) || SESSIONS[0];
+    }
+    function getModel(id) {
+      return MODELS.find(m => m.id === id) || MODELS[0];
+    }
+    function statusColor(st) {
+      if (st === "done") return "var(--blue)";
+      if (st === "active") return "var(--accent)";
+      return "var(--amber)";
+    }
+    function statusLabel(st) {
+      if (st === "done") return "已完成";
+      if (st === "active") return "进行中";
+      return "待开始";
+    }
+    function branchSessionCount(bid) {
+      return SESSIONS.filter(s => !s.archived && (s.primaryBranchId === bid || s.mentionBranchIds.includes(bid))).length;
+    }
+    function closeOverlays() {
+      state.popover = null;
+      state.modal = null;
+      renderPopover();
+      renderModal();
+    }
+
+    /* ---------------- Sidebar ---------------- */
+    function renderSidebar() {
+      const q = state.searchQuery.trim().toLowerCase();
+      const scroll = document.getElementById("sidebarScroll");
+      const activeProjects = PROJECTS.filter(p => !p.archived).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
+      function renderBranchSubtree(p, branch, depthClass) {
+        if (branch.archived) return "";
+        const children = p.branches.filter(x => x.parentId === branch.id && !x.archived);
+        const matches = !q || branch.name.toLowerCase().includes(q) || children.some(c => c.name.toLowerCase().includes(q));
+        if (!matches) return "";
+        const open = !!state.expandedBranches[branch.id];
+        const cnt = branchSessionCount(branch.id);
+        const isSel = !state.selectedCategoryId && state.branchId === branch.id;
+        return `
+          <div>
+            <div class="item-row ${depthClass} ${isSel ? "selected" : ""}" data-select-branch="${p.id}:${branch.id}">
+              ${children.length ? `<span class="chevron" data-toggle-branch="${branch.id}">${open ? "▾" : "▸"}</span>` : `<span style="width:15px;flex-shrink:0"></span>`}
+              <span class="status-dot" style="background:${statusColor(branch.status)}"></span>
+              <span class="row-label">${branch.pinned ? "📌 " : ""}${esc(branch.name)}</span>
+              <span class="row-meta">${cnt ? `<span class="count-tag">${cnt}</span>` : ""}</span>
+              <span class="row-actions">
+                <button class="mini-act" data-spawn-branch="${p.id}:${branch.id}" title="派生子分支">＋</button>
+                <button class="mini-act" data-pin-branch="${p.id}:${branch.id}" title="${branch.pinned ? "取消置顶" : "置顶分支"}">📌</button>
+                <button class="mini-act" data-menu="branch:${p.id}:${branch.id}" title="更多操作">···</button>
+              </span>
+            </div>
+            ${children.length && open ? children.map(ch => renderBranchSubtree(p, ch, depthClass === "indent-1" ? "indent-2" : "indent-3")).join("") : ""}
+          </div>
+        `;
+      }
+
+      function renderCategoryBlock(p, cat, depth) {
+        const subCats = p.categories.filter(c => c.parentId === cat.id);
+        const directRoots = p.branches.filter(b => b.parentId === p.entryId && !b.archived && p.assignments[b.id] === cat.id);
+        const open = state.expandedCats[cat.id] !== false;
+        const isSel = state.selectedCategoryId === `${p.id}:${cat.id}`;
+        const cls = depth === 1 ? "indent-1" : "indent-2";
+        const childCls = depth === 1 ? "indent-2" : "indent-3";
+        return `
+          <div>
+            <div class="item-row ${cls} ${isSel ? "selected" : ""}" data-select-cat="${p.id}:${cat.id}">
+              <span class="chevron" data-toggle-cat="${cat.id}">${open ? "▾" : "▸"}</span>
+              <span>📁</span>
+              <span class="row-label">${esc(cat.name)}</span>
+              <span class="row-meta">${directRoots.length + subCats.length}</span>
+              <span class="row-actions">
+                ${depth === 1 ? `<button class="mini-act" data-add-subcat="${p.id}:${cat.id}" title="新建二级分类">＋</button>` : ""}
+                <button class="mini-act" data-menu="category:${p.id}:${cat.id}" title="分类操作">···</button>
+              </span>
+            </div>
+            ${open ? subCats.map(sc => renderCategoryBlock(p, sc, 2)).join("") + directRoots.map(b => renderBranchSubtree(p, b, childCls)).join("") : ""}
+          </div>
+        `;
+      }
+
+      const projectsHTML = activeProjects.map(p => {
+        const open = !!state.expandedProjects[p.id];
+        const entry = p.branches.find(b => b.id === p.entryId);
+        const topCats = p.categories.filter(c => !c.parentId);
+        const unclassifiedRoots = p.branches.filter(b => b.parentId === p.entryId && !b.archived && !p.assignments[b.id]);
+        const isCurProj = state.projectId === p.id;
+        return `
+          <div style="margin-bottom:4px">
+            <div class="item-row ${isCurProj && !state.selectedCategoryId && state.branchId === p.entryId ? "selected" : ""}" data-select-proj="${p.id}">
+              <span class="chevron" data-toggle-proj="${p.id}">${open ? "▾" : "▸"}</span>
+              <span class="proj-dot" style="background:${p.color}"></span>
+              <span class="row-label">${p.pinned ? "📌 " : ""}${esc(p.name)}</span>
+              <span class="row-meta">${p.branches.filter(b => !b.archived && !b.isEntry).length}</span>
+              <span class="row-actions">
+                <button class="mini-act" data-spawn-branch="${p.id}:${p.entryId}" title="新建顶层分支">＋</button>
+                <button class="mini-act" data-pin-proj="${p.id}" title="${p.pinned ? "取消置顶" : "置顶课题"}">📌</button>
+                <button class="mini-act" data-menu="project:${p.id}" title="课题操作">···</button>
+              </span>
+            </div>
+            ${open ? `
+              <div>
+                ${entry ? `
+                  <div class="item-row indent-1 ${!state.selectedCategoryId && state.branchId === entry.id ? "selected" : ""}" data-select-branch="${p.id}:${entry.id}">
+                    <span style="width:15px;flex-shrink:0"></span>
+                    <span>◎</span>
+                    <span class="row-label">${esc(entry.name)}</span>
+                    <span class="row-meta">入口</span>
+                  </div>
+                ` : ""}
+                ${topCats.map(c => renderCategoryBlock(p, c, 1)).join("")}
+                ${unclassifiedRoots.map(b => renderBranchSubtree(p, b, "indent-1")).join("")}
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }).join("");
+
+      const filteredSessions = SESSIONS.filter(s => {
+        if (s.archived) return false;
+        if (q && !s.title.toLowerCase().includes(q)) return false;
+        if (state.sessionFilter === "pinned") return s.pinned;
+        if (state.sessionFilter === "branch") return s.primaryBranchId === state.branchId || s.mentionBranchIds.includes(state.branchId);
+        if (state.sessionFilter === "project") return !!s.projectId;
+        if (state.sessionFilter === "general") return !s.projectId;
+        return true;
+      }).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
+      const sessionsHTML = filteredSessions.length ? filteredSessions.map(s => {
+        const proj = s.projectId ? getProject(s.projectId) : null;
+        const primary = s.primaryBranchId ? findBranch(s.primaryBranchId) : null;
+        let sub = "普通会话";
+        if (primary) {
+          sub = `主：${primary.branch.name}` + (s.mentionBranchIds.length ? ` · +${s.mentionBranchIds.length}@` : "");
+        } else if (s.mentionBranchIds.length) {
+          sub = "跨分支：" + s.mentionBranchIds.map(id => {
+            const bi = findBranch(id);
+            return bi ? `@${bi.branch.name}` : "";
+          }).join(" ");
+        }
+        return `
+          <div class="sess-item ${state.sessionId === s.id ? "active" : ""}" data-select-session="${s.id}">
+            <span class="color-bar" style="background:${proj ? proj.color : "var(--border-strong)"}"></span>
+            <div class="sess-body">
+              <div class="sess-title">${s.pinned ? "📌 " : ""}${esc(s.title)}</div>
+              <div class="sess-sub">${esc(sub)}</div>
+            </div>
+            <span class="row-meta">${esc(s.updated)}</span>
+            <span class="row-actions">
+              <button class="mini-act" data-archive-session="${s.id}" title="归档会话 (Ctrl+Shift+A)">🗄️</button>
+              <button class="mini-act" data-pin-session="${s.id}" title="${s.pinned ? "取消置顶" : "置顶会话"}">📌</button>
+              <button class="mini-act" data-menu="session:${s.id}" title="更多操作">···</button>
+            </span>
+          </div>
+        `;
+      }).join("") : `<div style="padding:8px 10px;font-size:13px;color:var(--text-muted)">当前筛选下暂无会话</div>`;
+
+      const archivedCount = SESSIONS.filter(s => s.archived).length + PROJECTS.filter(p => p.archived).length;
+      document.getElementById("archiveSummary").textContent = `归档箱：${archivedCount} 项`;
+      document.getElementById("btnToggleArchive").textContent = state.showArchived ? "返回活跃" : "查看归档";
+
+      if (state.showArchived) {
+        const archSessions = SESSIONS.filter(s => s.archived);
+        const archProjs = PROJECTS.filter(p => p.archived);
+        scroll.innerHTML = `
+          <div>
+            <div class="sec-label"><span>已归档项目与会话</span></div>
+            ${archProjs.map(p => `
+              <div class="item-row">
+                <span class="proj-dot" style="background:${p.color}"></span>
+                <span class="row-label">${esc(p.name)}</span>
+                <button class="btn-ghost" data-restore-proj="${p.id}" style="padding:2px 8px">恢复</button>
+              </div>
+            `).join("")}
+            ${archSessions.map(s => `
+              <div class="item-row">
+                <span class="row-label">${esc(s.title)}</span>
+                <button class="btn-ghost" data-restore-session="${s.id}" style="padding:2px 8px">恢复</button>
+              </div>
+            `).join("")}
+            ${!archProjs.length && !archSessions.length ? `<div style="padding:10px;font-size:13px;color:var(--text-muted)">归档箱为空</div>` : ""}
+          </div>
+        `;
+        return;
+      }
+
+      scroll.innerHTML = `
+        <div>
+          <div class="sec-label">
+            <span>科研项目</span>
+            <button class="mini-act" id="btnAddProjectInline" title="新建科研项目">＋</button>
+          </div>
+          ${projectsHTML}
+        </div>
+        <div>
+          <div class="sec-label"><span>研究会话</span></div>
+          <div class="filter-row">
+            ${[
+              ["all", "全部"],
+              ["branch", "当前分支"],
+              ["pinned", "置顶"],
+              ["general", "普通"]
+            ].map(([k, lbl]) => `<button class="filter-tab ${state.sessionFilter === k ? "active" : ""}" data-sfilter="${k}">${lbl}</button>`).join("")}
+          </div>
+          ${sessionsHTML}
+        </div>
+      `;
+    }
+
+    /* ---------------- Canvas ---------------- */
+    function buildCanvasHTML() {
+      const p = getProject();
+      const entry = p.branches.find(b => b.id === p.entryId);
+      const activeSess = getSession();
+      const mentionSet = new Set(activeSess ? activeSess.mentionBranchIds : []);
+      const fileObj = state.selectedFilePath ? p.files.find(f => f.path === state.selectedFilePath) : null;
+      const fileHitSet = new Set(fileObj ? fileObj.users : []);
+      const compact = state.zoom < 0.72;
+
+      const nodePos = {};
+      const nodes = [];
+      const frames = [];
+
+      // Entry node on left
+      if (entry) {
+        const pos = { x: 34, y: 170, w: 228, h: 112 };
+        nodePos[entry.id] = pos;
+        nodes.push({ branch: entry, ...pos });
+      }
+
+      const topCats = p.categories.filter(c => !c.parentId);
+      const unclassified = p.branches.filter(b => b.parentId === p.entryId && !b.archived && !p.assignments[b.id]);
+
+      const groups = [];
+      for (const tc of topCats) {
+        const subCats = p.categories.filter(c => c.parentId === tc.id);
+        const directMembers = p.branches.filter(b => b.parentId === p.entryId && !b.archived && p.assignments[b.id] === tc.id);
+        if (subCats.length) {
+          for (const sc of subCats) {
+            const members = p.branches.filter(b => b.parentId === p.entryId && !b.archived && p.assignments[b.id] === sc.id);
+            groups.push({ id: sc.id, label: `${tc.name} / ${sc.name}`, catId: sc.id, members });
+          }
+        }
+        if (directMembers.length || !subCats.length) {
+          groups.push({ id: tc.id, label: tc.name, catId: tc.id, members: directMembers });
+        }
+      }
+      if (unclassified.length) {
+        groups.push({ id: "__unclassified__", label: "未分类分支", catId: null, members: unclassified });
+      }
+
+      let curX = 326;
+      for (const g of groups) {
+        const collapsed = !!state.collapsedCanvasCats[g.id];
+        const colW = collapsed ? 230 : 262;
+        const rows = [];
+        for (const m of g.members) {
+          rows.push(m);
+          const subs = p.branches.filter(x => x.parentId === m.id && !x.archived);
+          subs.forEach(sb => rows.push(sb));
+        }
+        const colH = collapsed ? 54 : Math.max(120, 56 + rows.length * 126);
+        frames.push({ ...g, x: curX, y: 28, w: colW, h: colH, collapsed, count: rows.length });
+        if (collapsed) {
+          rows.forEach(r => { nodePos[r.id] = { x: curX, y: 28, w: colW, h: colH, collapsedGroup: g.id }; });
+        } else {
+          rows.forEach((r, idx) => {
+            const pos = { x: curX + 17, y: 28 + 44 + idx * 122, w: 228, h: 108 };
+            nodePos[r.id] = pos;
+            nodes.push({ branch: r, ...pos });
+          });
+        }
+        curX += colW + 58;
+      }
+
+      const totalW = Math.max(820, curX + 40);
+      const totalH = Math.max(520, ...frames.map(f => f.y + f.h + 50));
+
+      const edgePaths = [];
+      // Solid parent edges
+      for (const b of p.branches) {
+        if (!b.parentId || b.archived) continue;
+        const a = nodePos[b.parentId], t = nodePos[b.id];
+        if (!a || !t) continue;
+        if (a.collapsedGroup && t.collapsedGroup && a.collapsedGroup === t.collapsedGroup) continue;
+        const x1 = a.x + a.w, y1 = a.y + a.h / 2;
+        const x2 = t.x, y2 = t.y + t.h / 2;
+        const dx = Math.max(36, Math.abs(x2 - x1) * 0.45);
+        edgePaths.push(`<path d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="var(--text-muted)" stroke-width="1.5" opacity="0.55" />`);
+      }
+
+      // Dashed cross-branch reference edges
+      for (const ref of p.refEdges) {
+        const isFocus = ref.from === state.branchId || ref.to === state.branchId;
+        if (!state.showAllRefs && !isFocus) continue;
+        const a = nodePos[ref.from], t = nodePos[ref.to];
+        if (!a || !t) continue;
+        const x1 = a.x + a.w, y1 = a.y + a.h / 2;
+        const x2 = t.x, y2 = t.y + t.h / 2;
+        const dx = Math.max(46, Math.abs(x2 - x1) * 0.45);
+        const color = ref.kind === "contra" ? "var(--red)" : "var(--purple)";
+        edgePaths.push(`<path d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${isFocus ? 2.2 : 1.5}" stroke-dasharray="6 4" opacity="${isFocus ? 0.95 : 0.6}" />`);
+      }
+
+      // Live @mention edges in split view
+      if (state.view === "split" && activeSess && activeSess.primaryBranchId) {
+        const src = nodePos[activeSess.primaryBranchId];
+        if (src) {
+          for (const mid of activeSess.mentionBranchIds) {
+            const dst = nodePos[mid];
+            if (!dst) continue;
+            const x1 = dst.x + dst.w / 2, y1 = dst.y;
+            const x2 = src.x + src.w / 2, y2 = src.y;
+            const cy = Math.min(y1, y2) - 42;
+            edgePaths.push(`<path d="M ${x1} ${y1} Q ${(x1 + x2) / 2} ${cy}, ${x2} ${y2}" fill="none" stroke="var(--teal)" stroke-width="2.2" stroke-dasharray="4 4" />`);
+          }
+        }
+      }
+
+      return `
+        <section class="pane-canvas">
+          <div class="canvas-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:600">
+              <span class="proj-dot" style="background:${p.color};width:10px;height:10px"></span>
+              <span>${esc(p.name)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <button class="ctrl-btn ${state.showAllRefs ? "on" : ""}" id="btnToggleRefs">${state.showAllRefs ? "仅看焦点引用" : "显示全部引用"}</button>
+              <button class="ctrl-btn" id="btnZoomOut">－</button>
+              <span style="font-size:12.5px;color:var(--text-secondary)">${Math.round(state.zoom * 100)}%</span>
+              <button class="ctrl-btn" id="btnZoomIn">＋</button>
+            </div>
+          </div>
+          <div class="canvas-legend">
+            <div class="legend-group">
+              <span class="legend-item"><span class="l-solid"></span>真实归属树</span>
+              <span class="legend-item"><span class="l-ref"></span>跨分支引用（预览）</span>
+              <span class="legend-item"><span class="l-contra"></span>阴性反证</span>
+              ${state.view === "split" ? `<span class="legend-item"><span class="l-mention"></span>当前对话 @上下文</span>` : ""}
+              <span class="legend-item"><span class="l-cat"></span>纯展示分类</span>
+            </div>
+            ${fileObj ? `<span style="color:var(--amber);font-weight:500">已高亮使用 ${esc(fileObj.path)} 的分支</span>` : ""}
+          </div>
+          <div class="canvas-viewport" id="canvasViewport">
+            <div class="canvas-stage ${compact ? "compact" : ""}" id="canvasStage" style="width:${totalW}px;height:${totalH}px;transform:translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})">
+              <svg class="edges-svg" width="${totalW}" height="${totalH}">${edgePaths.join("")}</svg>
+              ${frames.map(f => `
+                <div class="cat-frame ${f.catId && state.selectedCategoryId === `${p.id}:${f.catId}` ? "selected" : ""}" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px">
+                  <div class="cat-head" ${f.catId ? `data-select-cat="${p.id}:${f.catId}"` : ""}>
+                    <span>${f.catId ? "📁 " : ""}${esc(f.label)}（${f.count}）</span>
+                    <button class="ctrl-btn" data-collapse-canvas-cat="${f.id}" style="padding:2px 7px">${f.collapsed ? "展开" : "收起"}</button>
+                  </div>
+                </div>
+              `).join("")}
+              ${nodes.map(n => {
+                const b = n.branch;
+                const isSel = !state.selectedCategoryId && state.branchId === b.id;
+                const isMentioned = state.view === "split" && mentionSet.has(b.id);
+                const isHit = fileHitSet.has(b.id);
+                const dimmed = fileObj && !isHit;
+                const cnt = branchSessionCount(b.id);
+                return `
+                  <div class="node-card ${isSel ? "selected" : ""} ${isMentioned ? "mentioned" : ""} ${isHit ? "file-hit" : ""} ${dimmed ? "dimmed" : ""}" data-select-branch="${p.id}:${b.id}" style="left:${n.x}px;top:${n.y}px">
+                    <div class="node-top">
+                      <span class="node-title">${b.isEntry ? "◎ " : ""}${esc(b.name)}</span>
+                      <span class="badge ${b.status}">${statusLabel(b.status)}</span>
+                    </div>
+                    <div class="node-desc">${esc(b.summary)}</div>
+                    <div class="node-foot">
+                      <span>${cnt ? `${cnt} 条关联会话` : "0 会话"}</span>
+                      <button class="mini-act" data-spawn-branch="${p.id}:${b.id}" title="派生子分支">＋</button>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    /* ---------------- Chat + Upgraded 5-Capability Composer ---------------- */
+    function buildChatHTML() {
+      const s = getSession();
+      const bInfo = state.branchId ? findBranch(state.branchId) : null;
+      const showingBranchZero = bInfo && !bInfo.branch.isEntry && s.primaryBranchId !== bInfo.branch.id && !s.mentionBranchIds.includes(bInfo.branch.id) && state.selectedCategoryId === null && SESSIONS.filter(x => !x.archived && x.primaryBranchId === bInfo.branch.id).length === 0;
+
+      if (showingBranchZero) {
+        const b = bInfo.branch;
+        return `
+          <section class="pane-chat ${state.view === "chat" ? "full" : ""}">
+            <div class="launch-card">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px">
+                  <span class="proj-dot" style="background:${bInfo.project.color};width:10px;height:10px"></span>
+                  <span>${esc(b.name)}</span>
+                </div>
+                <span class="badge ${b.status}">${statusLabel(b.status)}</span>
+              </div>
+              <div style="font-size:13.5px;color:var(--text-secondary)">${esc(b.longGoal)}</div>
+              <div style="padding:10px 12px;border-radius:var(--radius-sm);background:var(--bg-panel);border:1px solid var(--border);font-size:13px">
+                <strong>最新交接：</strong>${esc(b.handoff)}
+              </div>
+              <div style="font-size:13px;color:var(--text-muted)">该研究分支目前有 0 个会话。你可以直接开启一条新会话，或将已有会话归入此分支。</div>
+              <div style="display:flex;gap:8px;margin-top:4px">
+                <button class="btn-primary" data-start-branch-session="${bInfo.project.id}:${b.id}">＋ 开始新会话</button>
+                <button class="btn-ghost" data-link-existing-session="${b.id}">关联已有会话</button>
+              </div>
+            </div>
+          </section>
+        `;
+      }
+
+      const proj = s.projectId ? getProject(s.projectId) : null;
+      const primary = s.primaryBranchId ? findBranch(s.primaryBranchId) : null;
+      const siblingSessions = primary ? SESSIONS.filter(x => !x.archived && x.primaryBranchId === primary.branch.id) : [];
+      const curModel = getModel(state.composer.modelId);
+      const thinkDisabled = !curModel.supportsThinking;
+      const thinkLabel = thinkDisabled ? "思考：不支持" : `思考：${THINK_LEVELS.find(t => t.id === state.composer.thinking).label}`;
+      const searchCount = (state.composer.searchWeb ? 1 : 0) + (state.composer.searchMemory ? 1 : 0);
+      const subLabel = state.composer.subagentMode === "off"
+        ? "子助手：关"
+        : state.composer.subagentMode === "auto"
+          ? "子助手：自动"
+          : `子助手：并行 (${state.composer.subagentRoles.length})`;
+
+      return `
+        <section class="pane-chat ${state.view === "chat" ? "full" : ""}">
+          <div class="chat-header">
+            <div class="chat-head-top">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="color-bar" style="height:24px;background:${proj ? proj.color : "var(--border-strong)"}"></span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                    ${primary ? esc(primary.branch.name) : esc(s.title)}
+                  </div>
+                  <div style="font-size:12.5px;color:var(--text-secondary)">
+                    ${primary
+                      ? `${esc(primary.project.name)} · 工作目录 ${esc(primary.branch.workdir)}`
+                      : s.mentionBranchIds.length
+                        ? `跨分支综合讨论（无主分支 · 已引用 ${s.mentionBranchIds.length} 个分支）`
+                        : "普通独立会话（未绑定科研项目）"}
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <button class="btn-ghost" data-menu="session:${s.id}">会话操作 ···</button>
+              </div>
+            </div>
+
+            ${siblingSessions.length ? `
+              <div class="cont-strip">
+                ${siblingSessions.map(bs => `
+                  <button class="cont-tab ${bs.id === s.id ? "active" : ""}" data-select-session="${bs.id}">
+                    <span>${esc(bs.shortLabel)}</span>
+                    <span style="opacity:0.7">· ${esc(getModel(bs.modelId).name.split(" ")[0])}</span>
+                  </button>
+                `).join("")}
+                <button class="cont-tab dashed" data-start-branch-session="${primary.project.id}:${primary.branch.id}">＋ 新开接续</button>
+              </div>
+            ` : ""}
+
+            ${!primary && s.mentionBranchIds.length ? `
+              <div class="promote-bar">
+                <span>当前为跨分支讨论，若需进入正式科学计划与证据交付，请指定唯一归属分支。</span>
+                <button class="btn-primary" id="btnPromoteTask" style="padding:5px 11px">转为正式科研任务</button>
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="chat-messages" id="chatMessages">
+            ${s.messages.map((m, idx) => `
+              <div class="msg ${m.role}">
+                <div class="msg-meta-row">
+                  <span>${m.role === "user" ? "研究者" : esc(m.modelName || curModel.name)}</span>
+                  ${m.mentions && m.mentions.length ? m.mentions.map(mid => {
+                    const bi = findBranch(mid);
+                    return bi ? `<span style="color:var(--teal)">@${esc(bi.branch.name)}</span>` : "";
+                  }).join("") : ""}
+                </div>
+                ${m.files && m.files.length ? `
+                  <div class="source-row" style="justify-content:${m.role === "user" ? "flex-end" : "flex-start"}">
+                    ${m.files.map(f => `<span class="source-chip">📎 ${esc(f.name)}</span>`).join("")}
+                  </div>
+                ` : ""}
+                ${m.role === "assistant" && (m.thinking || (m.sources && m.sources.length) || (m.subagents && m.subagents.length)) ? `
+                  <div class="trace-stack">
+                    ${m.thinking ? `
+                      <details class="think-box">
+                        <summary class="think-head">
+                          <span>思考过程（强度：${esc(m.thinking.level)} · ${esc(m.thinking.duration)}）</span>
+                          <span>展开 / 收起</span>
+                        </summary>
+                        <div class="think-body">${esc(m.thinking.text).replace(/\n/g, "<br/>")}</div>
+                      </details>
+                    ` : ""}
+                    ${m.sources && m.sources.length ? `
+                      <div class="source-row">
+                        ${m.sources.map(src => `<span class="source-chip ${src.offline ? "offline" : ""}">${src.offline ? "⚠ " : "🔎 "}${esc(src.label)}</span>`).join("")}
+                      </div>
+                    ` : ""}
+                    ${m.subagents && m.subagents.length ? `
+                      <div class="subagent-grid">
+                        ${m.subagents.map(sa => `
+                          <div class="subagent-card">
+                            <div class="subagent-top">
+                              <span>🧩 ${esc(sa.role)}</span>
+                              <span style="font-size:12px;color:var(--text-muted)">${esc(sa.status)}</span>
+                            </div>
+                            <div class="subagent-note">${esc(sa.note)}</div>
+                          </div>
+                        `).join("")}
+                      </div>
+                    ` : ""}
+                  </div>
+                ` : ""}
+                <div class="msg-bubble">${esc(m.text).replace(/\n/g, "<br/>").replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")}</div>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="composer-wrap">
+            <div class="composer-box" id="composerBox">
+              <div class="context-chips">
+                ${s.mentionBranchIds.map(mid => {
+                  const bi = findBranch(mid);
+                  return bi ? `<span class="ctx-chip mention">@${esc(bi.branch.name)} <button data-remove-mention="${mid}" title="移除引用">×</button></span>` : "";
+                }).join("")}
+                ${state.composer.files.map((f, idx) => `
+                  <span class="ctx-chip file">${f.source === "local" ? "⬆ " : "📄 "}${esc(f.name)} <button data-remove-file="${idx}" title="移除文件">×</button></span>
+                `).join("")}
+                <button class="ctrl-btn" id="btnPickMention" style="padding:2px 8px">＋ @引用分支</button>
+              </div>
+
+              <div class="composer-input-row">
+                <textarea id="chatInput" placeholder="输入科研指令，输入 @ 可引用其他研究分支，支持拖拽本地文件至此..."></textarea>
+                <button class="btn-primary" id="btnSendMsg" style="height:36px">发送</button>
+              </div>
+
+              <div class="composer-toolbar">
+                <div class="tool-controls">
+                  <button class="ctrl-btn" id="btnPopModel">模型：${esc(curModel.name)}</button>
+                  <button class="ctrl-btn ${!thinkDisabled && state.composer.thinking !== "off" ? "on" : ""}" id="btnPopThink" ${thinkDisabled ? "disabled title='当前快速模型不支持深度思考'" : ""}>${esc(thinkLabel)}</button>
+                  <button class="ctrl-btn ${searchCount ? "on" : ""}" id="btnPopSearch">搜索：${searchCount ? `${searchCount} 源` : "关"}</button>
+                  <button class="ctrl-btn ${state.composer.subagentMode !== "off" ? "on" : ""}" id="btnPopSubagent">${esc(subLabel)}</button>
+                  <button class="ctrl-btn" id="btnPopFiles">📎 文件</button>
+                </div>
+                <span style="font-size:12px;color:var(--text-muted)">Enter 发送 · Shift+Enter 换行</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderMain() {
+      const main = document.getElementById("mainArea");
+      if (state.view === "chat") main.innerHTML = buildChatHTML();
+      else if (state.view === "canvas") main.innerHTML = buildCanvasHTML();
+      else main.innerHTML = buildCanvasHTML() + buildChatHTML();
+
+      if (state.view !== "chat") bindCanvasDrag();
+      bindComposerEvents();
+      const box = document.getElementById("chatMessages");
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+
+    /* ---------------- Right Panel ---------------- */
+    function renderRightPanel() {
+      document.querySelectorAll(".rtab").forEach(btn => btn.classList.toggle("active", btn.dataset.rtab === state.rightTab));
+      const body = document.getElementById("rightBody");
+
+      // Strict pure-display category inspector
+      if (state.selectedCategoryId) {
+        const [pid, cid] = state.selectedCategoryId.split(":");
+        const p = getProject(pid);
+        const cat = p.categories.find(c => c.id === cid);
+        if (cat) {
+          const isTop = !cat.parentId;
+          const members = p.branches.filter(b => b.parentId === p.entryId && !b.archived && p.assignments[b.id] === cat.id);
+          const subCats = p.categories.filter(c => c.parentId === cat.id);
+          body.innerHTML = `
+            <div class="muse-card">
+              <div class="muse-head">
+                <span>展示分类（纯收纳）</span>
+                <span class="badge done">${isTop ? "一级分类" : "二级分类"}</span>
+              </div>
+              <div style="font-size:15px;font-weight:600;margin-bottom:6px">📁 ${esc(cat.name)}</div>
+              <div class="muse-text" style="color:var(--text-secondary)">
+                仅用于界面分组折叠，不承载科学问题、计划、证据或工作目录，也不改变研究树归属关系。
+              </div>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:12px">
+                <button class="btn-ghost" data-rename-cat="${p.id}:${cat.id}">重命名</button>
+                ${isTop ? `<button class="btn-ghost" data-add-subcat="${p.id}:${cat.id}">＋ 新建子分类</button>` : ""}
+                <button class="btn-ghost" data-dissolve-cat="${p.id}:${cat.id}" style="color:var(--red)">解散分类</button>
+              </div>
+            </div>
+            <div class="muse-card">
+              <div class="muse-head"><span>收纳的顶层分支（${members.length}）</span></div>
+              ${members.length ? members.map(m => `
+                <div class="item-row" style="padding:5px 6px">
+                  <span class="row-label" data-select-branch="${p.id}:${m.id}">${esc(m.name)}</span>
+                  <button class="btn-ghost" data-unassign-branch="${p.id}:${m.id}" style="padding:2px 7px;font-size:12px">移出</button>
+                </div>
+              `).join("") : `<div style="font-size:13px;color:var(--text-muted)">暂无直接收纳分支${subCats.length ? `（含 ${subCats.length} 个子分类）` : ""}</div>`}
+            </div>
+          `;
+          return;
+        }
+      }
+
+      const p = getProject();
+      const bInfo = findBranch(state.branchId);
+      const sess = getSession();
+
+      if (state.rightTab === "live") {
+        if (!bInfo) {
+          body.innerHTML = `<div class="muse-card"><div class="muse-head"><span>普通独立会话</span></div><div class="muse-text">未绑定科研分支，不会自动创建项目。</div></div>`;
+          return;
+        }
+        const b = bInfo.branch;
+        const rIdx = state.roundByBranch[b.id] || 0;
+        const round = b.rounds[rIdx] || b.rounds[0];
+        const refs = sess && sess.mentionBranchIds.length ? sess.mentionBranchIds.map(findBranch).filter(Boolean) : [];
+
+        body.innerHTML = `
+          <div class="muse-card">
+            <div class="muse-head">
+              <span>${esc(b.name)}</span>
+              <span class="badge ${b.status}">${statusLabel(b.status)}</span>
+            </div>
+            <div class="muse-text">${esc(b.longGoal)}</div>
+            <div style="margin-top:9px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-elevated);border:1px solid var(--border);font-size:13px;color:var(--text-secondary)">
+              <strong>最新交接：</strong>${esc(b.handoff)}
+            </div>
+            <button class="ctrl-btn" id="btnJumpFiles" style="margin-top:9px">📁 主工作目录：${esc(b.workdir)}</button>
+          </div>
+
+          ${refs.length ? `
+            <details class="muse-card" open>
+              <summary class="muse-head" style="cursor:pointer;margin-bottom:4px">
+                <span>已引入 @参考分支（${refs.length}）</span>
+                <span style="font-weight:400;font-size:12px">只读上下文</span>
+              </summary>
+              ${refs.map(r => `
+                <div style="padding:7px 9px;margin-top:6px;border-radius:var(--radius-sm);background:var(--bg-elevated);border:1px solid var(--border);font-size:13px">
+                  <div style="font-weight:600;color:var(--teal)">@${esc(r.branch.name)}</div>
+                  <div style="color:var(--text-secondary)">${esc(r.branch.handoff)}</div>
+                </div>
+              `).join("")}
+            </details>
+          ` : ""}
+
+          <div class="muse-card">
+            <div class="muse-head"><span>科学任务轮次（${b.rounds.length}）</span></div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:9px">
+              ${b.rounds.map((r, idx) => `<button class="ctrl-btn ${idx === rIdx ? "on" : ""}" data-select-round="${idx}">${esc(r.label)}</button>`).join("")}
+            </div>
+            <div style="font-weight:600;font-size:13.5px;margin-bottom:8px">${esc(round.question)}</div>
+            <ul class="plan-list">
+              ${round.plan.map(st => `
+                <li class="plan-item">
+                  <span class="plan-mark ${st.state}">${st.state === "done" ? "✓" : st.state === "running" ? "●" : ""}</span>
+                  <span>${esc(st.text)}</span>
+                </li>
+              `).join("")}
+            </ul>
+          </div>
+
+          <div class="muse-card">
+            <div class="muse-head"><span>核心证据</span><span>${round.evidence.length} 条</span></div>
+            ${round.evidence.map(ev => `<div style="padding:7px 9px;border-radius:var(--radius-sm);background:var(--bg-elevated);border:1px solid var(--border);margin-bottom:6px;font-size:13px">${esc(ev)}</div>`).join("")}
+          </div>
+
+          <div class="muse-card">
+            <div class="muse-head"><span>结论与局限</span></div>
+            <div class="muse-text">${esc(round.conclusion)}</div>
+          </div>
+        `;
+      } else if (state.rightTab === "files") {
+        const b = bInfo ? bInfo.branch : null;
+        body.innerHTML = `
+          <div class="muse-card">
+            <div class="muse-head">
+              <span>真实目录 · ${esc(p.rootName)}</span>
+              ${state.selectedFilePath ? `<button class="ctrl-btn" id="btnClearFileHit" style="padding:2px 7px">清除高亮</button>` : ""}
+            </div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:9px">
+              磁盘目录与科研树解耦；点击任意文件可在画布反向高亮所有共享分支。
+            </div>
+            ${p.files.map(f => {
+              const isPrimary = b && f.path === b.workdir;
+              const isRef = b && b.refFiles && b.refFiles.includes(f.path);
+              const isHit = state.selectedFilePath === f.path;
+              return `
+                <button class="dir-row ${isPrimary ? "primary" : isRef ? "ref" : ""} ${isHit ? "hit" : ""}" data-select-file="${esc(f.path)}">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.type === "dir" ? "📁" : "📄"} ${esc(f.path)}</span>
+                  <span style="font-size:12px;color:var(--text-muted);white-space:nowrap">
+                    ${isPrimary ? "主目录" : isRef ? "已引用" : f.users.length ? `${f.users.length} 分支共享` : "缓存"}
+                  </span>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        `;
+      } else if (state.rightTab === "tools") {
+        body.innerHTML = `
+          <div class="muse-card">
+            <div class="muse-head"><span>调用工具活跃状态</span></div>
+            <div class="tool-grid">
+              ${TOOLS.map(t => {
+                const dot = t.status === "running" ? "var(--accent)" : t.status === "offline" ? "var(--red)" : "var(--blue)";
+                return `
+                  <div class="tool-tile ${t.status === "running" ? "running" : ""}" title="${esc(t.name)}">
+                    <span class="tool-dot" style="background:${dot}"></span>
+                    <div class="tool-icon">${t.icon}</div>
+                    <div style="font-size:12.5px;font-weight:500">${esc(t.name)}</div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `;
+      } else {
+        body.innerHTML = `
+          <div style="font-size:12.5px;color:var(--text-muted);padding:0 2px">以下为工作台登记参考状态（接线前不代表实时硬件遥测）。</div>
+          ${DEVICES.map(d => `
+            <div class="muse-card">
+              <div class="muse-head"><span>${esc(d.name)}</span><span style="font-weight:400">${esc(d.role)}</span></div>
+              <div class="bar-row"><div class="bar-meta"><span>处理器</span><span>${d.cpu}%</span></div><div class="bar-track"><div class="bar-fill" style="width:${d.cpu}%"></div></div></div>
+              <div class="bar-row"><div class="bar-meta"><span>内存</span><span>${d.mem}%</span></div><div class="bar-track"><div class="bar-fill" style="width:${d.mem}%;background:var(--blue)"></div></div></div>
+              <div class="bar-row"><div class="bar-meta"><span>显卡</span><span>${d.gpu}%</span></div><div class="bar-track"><div class="bar-fill" style="width:${d.gpu}%;background:var(--amber)"></div></div></div>
+            </div>
+          `).join("")}
+        `;
+      }
+    }
+
+    /* ---------------- Popover & Modal (Single Active Rule) ---------------- */
+    function openPopover(type, payload, anchorEl) {
+      const rect = anchorEl.getBoundingClientRect();
+      const x = Math.min(window.innerWidth - 255, Math.max(12, rect.left));
+      const preferUp = rect.bottom + 240 > window.innerHeight;
+      const y = preferUp ? Math.max(12, rect.top - 220) : rect.bottom + 6;
+      state.popover = { type, payload, x, y };
+      renderPopover();
+    }
+
+    function renderPopover() {
+      const host = document.getElementById("popoverHost");
+      if (!state.popover) { host.innerHTML = ""; return; }
+      const { type, payload, x, y } = state.popover;
+      let inner = "";
+
+      if (type === "quickCreate") {
+        inner = `
+          <button class="pop-item" data-act="newGeneralSession">＋ 新建普通会话</button>
+          <button class="pop-item" data-act="newProject">📁 新建科研课题</button>
+        `;
+      } else if (type === "filter") {
+        inner = `
+          <div class="pop-title">会话筛选</div>
+          ${[["all","全部会话"],["branch","仅当前分支"],["pinned","仅已置顶"],["project","仅项目会话"],["general","仅普通会话"]].map(([k,l]) =>
+            `<button class="pop-item" data-sfilter="${k}"><span>${l}</span><span>${state.sessionFilter === k ? "✓" : ""}</span></button>`
+          ).join("")}
+        `;
+      } else if (type === "project") {
+        const p = getProject(payload);
+        inner = `
+          <button class="pop-item" data-pin-proj="${p.id}">${p.pinned ? "取消置顶课题" : "📌 置顶课题"}</button>
+          <button class="pop-item" data-act="renameProject:${p.id}">重命名课题</button>
+          <div class="pop-sep"></div>
+          <button class="pop-item" data-spawn-branch="${p.id}:${p.entryId}">＋ 新建顶层分支</button>
+          <button class="pop-item" data-act="newCategory:${p.id}">📁 新建展示分类</button>
+          <div class="pop-sep"></div>
+          <button class="pop-item danger" data-act="archiveProject:${p.id}">归档隐藏课题</button>
+        `;
+      } else if (type === "category") {
+        const [pid, cid] = payload.split(":");
+        const p = getProject(pid);
+        const cat = p.categories.find(c => c.id === cid);
+        inner = `
+          <button class="pop-item" data-rename-cat="${pid}:${cid}">重命名分类</button>
+          ${cat && !cat.parentId ? `<button class="pop-item" data-add-subcat="${pid}:${cid}">＋ 新建二级分类</button>` : ""}
+          <div class="pop-sep"></div>
+          <button class="pop-item danger" data-dissolve-cat="${pid}:${cid}">解散分类（成员安全上浮）</button>
+        `;
+      } else if (type === "branch") {
+        const [pid, bid] = payload.split(":");
+        const p = getProject(pid);
+        const b = p.branches.find(x => x.id === bid);
+        const isDirectChild = b && b.parentId === p.entryId;
+        inner = `
+          <button class="pop-item" data-pin-branch="${pid}:${bid}">${b && b.pinned ? "取消置顶" : "📌 置顶分支"}</button>
+          <button class="pop-item" data-act="renameBranch:${pid}:${bid}">重命名分支</button>
+          <button class="pop-item" data-spawn-branch="${pid}:${bid}">＋ 派生子分支</button>
+          <button class="pop-item" data-start-branch-session="${pid}:${bid}">💬 在此新开会话</button>
+          ${isDirectChild ? `<button class="pop-item" data-act="assignBranchModal:${pid}:${bid}">📁 移入 / 移出分类</button>` : ""}
+          <div class="pop-sep"></div>
+          <button class="pop-item" data-copy-id="${bid}">复制分支 ID</button>
+          <button class="pop-item danger" data-act="archiveBranch:${pid}:${bid}">归档折叠</button>
+        `;
+      } else if (type === "session") {
+        const s = getSession(payload);
+        inner = `
+          <button class="pop-item" data-pin-session="${s.id}"><span>${s.pinned ? "取消置顶" : "📌 置顶会话"}</span></button>
+          <button class="pop-item" data-act="renameSession:${s.id}"><span>重命名</span><span class="kbd">Ctrl+Alt+G</span></button>
+          <button class="pop-item" data-act="forkSession:${s.id}"><span>分叉会话</span><span class="kbd">Ctrl+Alt+F</span></button>
+          <div class="pop-sep"></div>
+          <button class="pop-item" data-act="bindPrimaryModal:${s.id}">归入主分支</button>
+          <button class="pop-item" data-act="pickMention:${s.id}">管理 @关联分支</button>
+          <button class="pop-item" data-copy-id="${s.id}">复制会话 ID</button>
+          <div class="pop-sep"></div>
+          <button class="pop-item danger" data-archive-session="${s.id}"><span>归档会话</span><span class="kbd">Ctrl+Shift+A</span></button>
+        `;
+      } else if (type === "model") {
+        inner = `<div class="pop-title">选择对话模型</div>` + MODELS.map(m => `
+          <button class="pop-item" data-set-model="${m.id}">
+            <div>
+              <div style="font-weight:500">${esc(m.name)}</div>
+              <div style="font-size:12px;color:var(--text-muted)">${esc(m.note)}</div>
+            </div>
+            <span>${state.composer.modelId === m.id ? "✓" : ""}</span>
+          </button>
+        `).join("");
+      } else if (type === "think") {
+        inner = `<div class="pop-title">思考强度</div>` + THINK_LEVELS.map(t => `
+          <button class="pop-item" data-set-think="${t.id}">
+            <span>${t.label}</span>
+            <span>${state.composer.thinking === t.id ? "✓" : ""}</span>
+          </button>
+        `).join("");
+      } else if (type === "search") {
+        inner = `
+          <div class="pop-title">搜索范围（可多选）</div>
+          <button class="pop-item" data-toggle-search="web"><span>🌐 联网检索</span><span>${state.composer.searchWeb ? "✓" : ""}</span></button>
+          <button class="pop-item" data-toggle-search="memory"><span>🧠 项目研究记忆</span><span>${state.composer.searchMemory ? "✓" : ""}</span></button>
+          <button class="pop-item" disabled><span>📚 文献数据库</span><span style="color:var(--red);font-size:12px">当前离线</span></button>
+        `;
+      } else if (type === "subagent") {
+        inner = `
+          <div class="pop-title">子助手协作（不新建研究分支）</div>
+          ${[["off","关闭"],["auto","自动按需委派"],["parallel","并行协作"]].map(([k,l]) => `
+            <button class="pop-item" data-set-submode="${k}"><span>${l}</span><span>${state.composer.subagentMode === k ? "✓" : ""}</span></button>
+          `).join("")}
+          <div class="pop-sep"></div>
+          <div class="pop-title">协作角色预设</div>
+          ${SUBAGENT_ROLES.map(r => {
+            const on = state.composer.subagentRoles.includes(r.id);
+            return `<button class="pop-item" data-toggle-subrole="${r.id}"><span>${esc(r.name)}</span><span>${on ? "✓" : ""}</span></button>`;
+          }).join("")}
+        `;
+      } else if (type === "files") {
+        const p = getProject();
+        inner = `
+          <button class="pop-item" id="btnUploadLocalFile">⬆ 上传本地文件...</button>
+          <div class="pop-sep"></div>
+          <div class="pop-title">从项目目录引用（${esc(p.rootName)}）</div>
+          ${p.files.filter(f => f.type === "file").map(f => `
+            <button class="pop-item" data-attach-proj-file="${esc(f.path)}"><span>📄 ${esc(f.path)}</span></button>
+          `).join("")}
+        `;
+      } else if (type === "mention") {
+        const p = getProject();
+        const s = getSession();
+        inner = `<div class="pop-title">选择要 @引用的研究分支（只读）</div>` + p.branches.filter(b => !b.archived && !b.isEntry).map(b => {
+          const on = s.mentionBranchIds.includes(b.id);
+          return `<button class="pop-item" data-toggle-mention="${b.id}"><span>@${esc(b.name)}</span><span>${on ? "✓" : ""}</span></button>`;
+        }).join("");
+      }
+
+      host.innerHTML = `<div class="popover" style="left:${x}px;top:${y}px">${inner}</div>`;
+    }
+
+    function openModal(spec) {
+      state.popover = null;
+      state.modal = spec;
+      renderPopover();
+      renderModal();
+    }
+
+    function renderModal() {
+      const host = document.getElementById("modalHost");
+      if (!state.modal) { host.innerHTML = ""; return; }
+      const m = state.modal;
+      let fields = "";
+      if (m.kind === "prompt") {
+        fields = `<input id="modalInput" type="text" value="${esc(m.initial || "")}" placeholder="${esc(m.placeholder || "请输入名称...")}" />`;
+      } else if (m.kind === "select") {
+        fields = `
+          <select id="modalSelect">
+            ${m.options.map(o => `<option value="${esc(o.value)}" ${o.value === m.initial ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
+          </select>
+        `;
+      }
+      host.innerHTML = `
+        <div class="modal-mask" id="modalMask">
+          <div class="modal-card">
+            <div style="font-size:15px;font-weight:600">${esc(m.title)}</div>
+            ${m.desc ? `<div style="font-size:13px;color:var(--text-secondary)">${esc(m.desc)}</div>` : ""}
+            ${fields}
+            <div class="modal-foot">
+              <button class="btn-ghost" id="btnModalCancel">取消</button>
+              <button class="btn-primary" id="btnModalConfirm">${esc(m.confirmText || "确认")}</button>
+            </div>
+          </div>
+        </div>
+      `;
+      const inp = document.getElementById("modalInput");
+      if (inp) { inp.focus(); inp.select(); }
+    }
+
+    /* ---------------- Full-Pipeline Simulation ---------------- */
+    function runSimulation(customText) {
+      if (state.simRunning) return;
+      state.simRunning = true;
+      state.projectId = "grf";
+      state.branchId = "b_stab";
+      state.selectedCategoryId = null;
+      state.sessionId = "s_stab_3";
+      state.view = "split";
+      state.rightTab = "tools";
+
+      const btn = document.getElementById("btnSimulate");
+      btn.disabled = true;
+      btn.textContent = "推演中...";
+
+      const s = getSession("s_stab_3");
+      const bInfo = findBranch("b_stab");
+      const r2 = bInfo.branch.rounds[0];
+      const m = getModel(state.composer.modelId);
+
+      const userPrompt = customText || "按当前配置执行 S69A / S69D ΔΔG 核算与 K75 暴露度对比，并写入结果文件。";
+      s.messages.push({
+        role: "user",
+        text: userPrompt,
+        mentions: [...s.mentionBranchIds],
+        files: [...state.composer.files]
+      });
+
+      const activeSources = [];
+      if (state.composer.searchWeb) activeSources.push({ label: "联网检索 · 命中 3 篇预印本", offline: false });
+      if (state.composer.searchMemory) activeSources.push({ label: "项目研究记忆 · 命中 2 条交接", offline: false });
+      activeSources.push({ label: "文献数据库 · 当前离线", offline: true });
+
+      const activeSubs = state.composer.subagentMode === "off" ? [] : state.composer.subagentRoles.map(rid => {
+        const r = SUBAGENT_ROLES.find(x => x.id === rid);
+        return { role: r.name, status: "运行中", note: `正在执行：${r.desc}` };
+      });
+
+      const aiMsg = {
+        role: "assistant",
+        modelName: m.name,
+        thinking: m.supportsThinking && state.composer.thinking !== "off"
+          ? { level: THINK_LEVELS.find(t => t.id === state.composer.thinking).label, duration: "计算中...", text: "正在读取基线 ΔΔG 文件并调度分子能量与统计复核子任务..." }
+          : null,
+        sources: activeSources,
+        subagents: activeSubs,
+        text: "正在执行 S69A / S69D 折叠自由能核算与 K75 溶剂可及面积分析..."
+      };
+      s.messages.push(aiMsg);
+
+      TOOLS[0].status = "running";
+      TOOLS[1].status = "running";
+      TOOLS[2].status = "running";
+      render();
+
+      setTimeout(() => {
+        r2.plan[1].state = "done";
+        r2.plan[2].state = "running";
+        if (aiMsg.thinking) {
+          aiMsg.thinking.duration = "5.8s";
+          aiMsg.thinking.text = "1. 已对照野生型基线完成 S69D/S69A 能量采样；\n2. S69D 形成稳定局域盐桥，ΔΔG = -1.62 kcal/mol；\n3. K75 溶剂可及面积下降 38%，与蛋白互作阴性结果相互印证。";
+        }
+        aiMsg.subagents.forEach(sa => {
+          sa.status = "已完成";
+          sa.note = sa.role === "结构与能量" ? "S69D ΔΔG = -1.62 kcal/mol（5 次重复一致）" : "K75 SASA 降幅 38%（p = 0.002）";
+        });
+        aiMsg.text = "核算结果已返回：\n\n- **S69D（磷酸化模拟）**：ΔΔG = **-1.62 kcal/mol**，邻近 K75 暴露面积下降 **38%**。\n- **S69A（去磷酸化对照）**：ΔΔG = +0.44 kcal/mol，K75 仍高暴露。";
+        state.rightTab = "live";
+        render();
+      }, 1300);
+
+      setTimeout(() => {
+        TOOLS[0].status = "ready";
+        TOOLS[1].status = "ready";
+        TOOLS[2].status = "ready";
+        TOOLS[5].status = "running";
+        r2.plan[2].state = "done";
+        r2.plan[3].state = "done";
+        r2.status = "done";
+        r2.label = "第 2 轮 · 突变体稳定性（已交付）";
+        if (!r2.evidence.some(x => x.includes("s69_mutant_ddg.tsv"))) {
+          r2.evidence.push("03result/s69_mutant_ddg.tsv（S69D ΔΔG = -1.62 kcal/mol，K75 暴露度 -38%）");
+        }
+        r2.conclusion = "支持 S69 磷酸化通过遮蔽 K75 降解信号提升蛋白稳定性；局限：仍需体内半衰期湿实验验证。";
+        bInfo.branch.status = "done";
+        bInfo.branch.handoff = "第 2 轮已交付：S69D 显著降低 K75 暴露度（-38%），新产物已归档至 03result/s69_mutant_ddg.tsv。";
+        const p = getProject("grf");
+        if (!p.files.some(f => f.path === "03result/s69_mutant_ddg.tsv")) {
+          p.files.push({ path: "03result/s69_mutant_ddg.tsv", type: "file", users: ["b_stab", "b_ms"] });
+          bInfo.branch.refFiles.push("03result/s69_mutant_ddg.tsv");
+        }
+        aiMsg.text += "\n\n**已归档新产物**：`03result/s69_mutant_ddg.tsv`，右侧「研究实况」与「项目文件」已同步更新。";
+        render();
+      }, 2600);
+
+      setTimeout(() => {
+        TOOLS[5].status = "ready";
+        state.simRunning = false;
+        btn.disabled = false;
+        btn.textContent = "▶ 演示推演";
+        renderRightPanel();
+      }, 3300);
+    }
+
+    function bindCanvasDrag() {
+      const vp = document.getElementById("canvasViewport");
+      const stage = document.getElementById("canvasStage");
+      if (!vp || !stage) return;
+      let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+      vp.onmousedown = (e) => {
+        if (e.target.closest(".node-card") || e.target.closest("button") || e.target.closest(".cat-head")) return;
+        dragging = true; sx = e.clientX; sy = e.clientY; ox = state.panX; oy = state.panY;
+        stage.classList.add("dragging");
+      };
+      window.onmousemove = (e) => {
+        if (!dragging) return;
+        state.panX = ox + (e.clientX - sx);
+        state.panY = oy + (e.clientY - sy);
+        stage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+      };
+      window.onmouseup = () => {
+        if (!dragging) return;
+        dragging = false; stage.classList.remove("dragging");
+      };
+    }
+
+    function bindComposerEvents() {
+      const inp = document.getElementById("chatInput");
+      const box = document.getElementById("composerBox");
+      if (inp) {
+        inp.onkeydown = (e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            sendCurrentInput();
+          }
+        };
+        inp.oninput = () => {
+          if (inp.value.endsWith("@")) {
+            openPopover("mention", null, inp);
+          }
+        };
+      }
+      if (box) {
+        box.ondragover = (e) => { e.preventDefault(); box.classList.add("drag-over"); };
+        box.ondragleave = () => { box.classList.remove("drag-over"); };
+        box.ondrop = (e) => {
+          e.preventDefault();
+          box.classList.remove("drag-over");
+          const files = Array.from(e.dataTransfer.files || []);
+          files.forEach(f => state.composer.files.push({ name: f.name, source: "local" }));
+          if (files.length) { showToast(`已挂载 ${files.length} 个本地文件`); renderMain(); }
+        };
+      }
+    }
+
+    function sendCurrentInput() {
+      const inp = document.getElementById("chatInput");
+      if (!inp || !inp.value.trim()) return;
+      const text = inp.value.trim();
+      inp.value = "";
+      runSimulation(text);
+    }
+
+    function render() {
+      document.getElementById("btnViewChat").classList.toggle("active", state.view === "chat");
+      document.getElementById("btnViewSplit").classList.toggle("active", state.view === "split");
+      document.getElementById("btnViewCanvas").classList.toggle("active", state.view === "canvas");
+      renderSidebar();
+      renderMain();
+      renderRightPanel();
+      renderPopover();
+      renderModal();
+    }
+
+    /* ---------------- Global Events & Shortcuts ---------------- */
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderSidebar();
+    });
+
+    document.getElementById("hiddenFileInput").addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []);
+      files.forEach(f => state.composer.files.push({ name: f.name, source: "local" }));
+      e.target.value = "";
+      if (files.length) { showToast(`已挂载 ${files.length} 个本地文件`); renderMain(); }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { closeOverlays(); return; }
+      const s = getSession();
+      if (!s) return;
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        openModal({
+          kind: "prompt", title: "重命名会话", initial: s.title,
+          onConfirm: (val) => { if (val.trim()) { s.title = val.trim(); showToast("已重命名会话"); } }
+        });
+      } else if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        forkSession(s.id);
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        s.archived = true;
+        const next = SESSIONS.find(x => !x.archived);
+        if (next) state.sessionId = next.id;
+        showToast("已归档会话，可在左下角归档箱恢复");
+        render();
+      }
+    });
+
+    function forkSession(sid) {
+      const src = getSession(sid);
+      const copy = {
+        ...src,
+        id: "s_fork_" + Date.now(),
+        title: src.title + "（分叉）",
+        shortLabel: "分叉对话",
+        pinned: false,
+        updated: "刚刚",
+        mentionBranchIds: [...src.mentionBranchIds],
+        messages: src.messages.map(m => ({ ...m }))
+      };
+      SESSIONS.unshift(copy);
+      state.sessionId = copy.id;
+      showToast("已分叉平行会话（未新建研究分支）");
+      render();
+    }
+
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+
+      // Modal buttons
+      if (t.closest("#btnModalCancel") || t.id === "modalMask") { closeOverlays(); return; }
+      if (t.closest("#btnModalConfirm") && state.modal) {
+        const val = state.modal.kind === "prompt"
+          ? document.getElementById("modalInput").value
+          : document.getElementById("modalSelect").value;
+        state.modal.onConfirm(val);
+        closeOverlays();
+        render();
+        return;
+      }
+
+      // Close popover if clicking outside popover & trigger
+      if (state.popover && !t.closest(".popover") && !t.closest("[data-menu]") && !t.closest("#btnQuickCreate") && !t.closest("#btnFilterPop") && !t.closest("#btnPopModel") && !t.closest("#btnPopThink") && !t.closest("#btnPopSearch") && !t.closest("#btnPopSubagent") && !t.closest("#btnPopFiles") && !t.closest("#btnPickMention")) {
+        state.popover = null;
+        renderPopover();
+      }
+
+      // Top bar
+      if (t.closest("#btnViewChat")) { state.view = "chat"; render(); return; }
+      if (t.closest("#btnViewSplit")) { state.view = "split"; render(); return; }
+      if (t.closest("#btnViewCanvas")) { state.view = "canvas"; render(); return; }
+      if (t.closest("#btnSimulate")) { runSimulation(); return; }
+      if (t.closest("#btnTheme")) {
+        state.theme = state.theme === "light" ? "dark" : "light";
+        document.documentElement.classList.toggle("dark", state.theme === "dark");
+        t.closest("#btnTheme").textContent = state.theme === "dark" ? "浅色模式" : "深色模式";
+        return;
+      }
+
+      // Workspace top icons
+      if (t.closest("#btnToggleSearch")) {
+        state.searchOpen = !state.searchOpen;
+        document.getElementById("searchBar").classList.toggle("open", state.searchOpen);
+        t.closest("#btnToggleSearch").classList.toggle("active", state.searchOpen);
+        if (state.searchOpen) document.getElementById("searchInput").focus();
+        return;
+      }
+      if (t.closest("#btnFilterPop")) { openPopover("filter", null, t.closest("#btnFilterPop")); return; }
+      if (t.closest("#btnQuickCreate")) { openPopover("quickCreate", null, t.closest("#btnQuickCreate")); return; }
+      if (t.closest("#btnToggleArchive")) { state.showArchived = !state.showArchived; renderSidebar(); return; }
+      if (t.closest("#btnAddProjectInline")) {
+        openModal({
+          kind: "prompt", title: "新建科研课题", placeholder: "输入课题名称...",
+          onConfirm: (val) => {
+            if (!val.trim()) return;
+            const pid = "p_" + Date.now();
+            const eid = "b_entry_" + Date.now();
+            PROJECTS.push({
+              id: pid, name: val.trim(), color: "#b45309", rootName: val.trim() + "/", pinned: false, archived: false,
+              entryId: eid, activeBranchId: eid, categories: [], assignments: {},
+              branches: [{ id: eid, parentId: null, isEntry: true, name: "课题总览（入口）", status: "active", pinned: false, archived: false, summary: "新课题入口锚点", workdir: "./", refFiles: [], longGoal: "待定义长期科学目标。", handoff: "新课题已创建。", rounds: [{ id: "r_new", label: "第 1 轮", status: "pending", question: "待设定科学问题", plan: [{ text: "明确研究范围与数据", state: "todo" }], evidence: [], conclusion: "待开始。" }] }],
+              refEdges: [], files: [{ path: "01data/", type: "dir", users: [] }]
+            });
+            state.projectId = pid; state.branchId = eid; state.expandedProjects[pid] = true;
+            showToast("已新建科研课题");
+          }
+        });
+        return;
+      }
+
+      // Menus & Composer popovers
+      if (t.closest("[data-menu]")) {
+        e.stopPropagation();
+        const raw = t.closest("[data-menu]").dataset.menu;
+        const idx = raw.indexOf(":");
+        openPopover(raw.slice(0, idx), raw.slice(idx + 1), t.closest("[data-menu]"));
+        return;
+      }
+      if (t.closest("#btnPopModel")) { openPopover("model", null, t.closest("#btnPopModel")); return; }
+      if (t.closest("#btnPopThink")) { openPopover("think", null, t.closest("#btnPopThink")); return; }
+      if (t.closest("#btnPopSearch")) { openPopover("search", null, t.closest("#btnPopSearch")); return; }
+      if (t.closest("#btnPopSubagent")) { openPopover("subagent", null, t.closest("#btnPopSubagent")); return; }
+      if (t.closest("#btnPopFiles")) { openPopover("files", null, t.closest("#btnPopFiles")); return; }
+      if (t.closest("#btnPickMention")) { openPopover("mention", null, t.closest("#btnPickMention")); return; }
+
+      // Composer settings mutations
+      if (t.closest("[data-set-model]")) {
+        const mid = t.closest("[data-set-model]").dataset.setModel;
+        state.composer.modelId = mid;
+        const m = getModel(mid);
+        if (!m.supportsThinking) {
+          state.composer.thinking = "off";
+          showToast(`${m.name}不支持深度思考，已自动关闭思考强度`);
+        }
+        closeOverlays(); renderMain(); return;
+      }
+      if (t.closest("[data-set-think]")) {
+        state.composer.thinking = t.closest("[data-set-think]").dataset.setThink;
+        closeOverlays(); renderMain(); return;
+      }
+      if (t.closest("[data-toggle-search]")) {
+        const k = t.closest("[data-toggle-search]").dataset.toggleSearch;
+        if (k === "web") state.composer.searchWeb = !state.composer.searchWeb;
+        if (k === "memory") state.composer.searchMemory = !state.composer.searchMemory;
+        renderPopover(); renderMain(); return;
+      }
+      if (t.closest("[data-set-submode]")) {
+        state.composer.subagentMode = t.closest("[data-set-submode]").dataset.setSubmode;
+        renderPopover(); renderMain(); return;
+      }
+      if (t.closest("[data-toggle-subrole]")) {
+        const rid = t.closest("[data-toggle-subrole]").dataset.toggleSubrole;
+        const arr = state.composer.subagentRoles;
+        const i = arr.indexOf(rid);
+        if (i >= 0) arr.splice(i, 1); else arr.push(rid);
+        renderPopover(); renderMain(); return;
+      }
+      if (t.closest("#btnUploadLocalFile")) {
+        closeOverlays();
+        document.getElementById("hiddenFileInput").click();
+        return;
+      }
+      if (t.closest("[data-attach-proj-file]")) {
+        const fp = t.closest("[data-attach-proj-file]").dataset.attachProjFile;
+        if (!state.composer.files.some(f => f.name === fp)) {
+          state.composer.files.push({ name: fp, source: "project" });
+        }
+        closeOverlays(); renderMain(); return;
+      }
+      if (t.closest("[data-remove-file]")) {
+        state.composer.files.splice(Number(t.closest("[data-remove-file]").dataset.removeFile), 1);
+        renderMain(); return;
+      }
+      if (t.closest("[data-toggle-mention]")) {
+        const bid = t.closest("[data-toggle-mention]").dataset.toggleMention;
+        const s = getSession();
+        const i = s.mentionBranchIds.indexOf(bid);
+        if (i >= 0) s.mentionBranchIds.splice(i, 1); else s.mentionBranchIds.push(bid);
+        renderPopover(); render(); return;
+      }
+      if (t.closest("[data-remove-mention]")) {
+        const bid = t.closest("[data-remove-mention]").dataset.removeMention;
+        const s = getSession();
+        s.mentionBranchIds = s.mentionBranchIds.filter(x => x !== bid);
+        render(); return;
+      }
+
+      // Tree toggles & selection
+      if (t.closest("[data-toggle-proj]")) {
+        e.stopPropagation();
+        const pid = t.closest("[data-toggle-proj]").dataset.toggleProj;
+        state.expandedProjects[pid] = !state.expandedProjects[pid];
+        renderSidebar(); return;
+      }
+      if (t.closest("[data-toggle-cat]")) {
+        e.stopPropagation();
+        const cid = t.closest("[data-toggle-cat]").dataset.toggleCat;
+        state.expandedCats[cid] = state.expandedCats[cid] === false ? true : false;
+        renderSidebar(); return;
+      }
+      if (t.closest("[data-toggle-branch]")) {
+        e.stopPropagation();
+        const bid = t.closest("[data-toggle-branch]").dataset.toggleBranch;
+        state.expandedBranches[bid] = !state.expandedBranches[bid];
+        renderSidebar(); return;
+      }
+      if (t.closest("[data-pin-proj]")) {
+        e.stopPropagation();
+        const p = getProject(t.closest("[data-pin-proj]").dataset.pinProj);
+        p.pinned = !p.pinned; closeOverlays(); renderSidebar(); return;
+      }
+      if (t.closest("[data-pin-branch]")) {
+        e.stopPropagation();
+        const [, bid] = t.closest("[data-pin-branch]").dataset.pinBranch.split(":");
+        const bi = findBranch(bid);
+        if (bi) bi.branch.pinned = !bi.branch.pinned;
+        closeOverlays(); renderSidebar(); return;
+      }
+      if (t.closest("[data-pin-session]")) {
+        e.stopPropagation();
+        const s = getSession(t.closest("[data-pin-session]").dataset.pinSession);
+        s.pinned = !s.pinned; closeOverlays(); renderSidebar(); return;
+      }
+      if (t.closest("[data-archive-session]")) {
+        e.stopPropagation();
+        const s = getSession(t.closest("[data-archive-session]").dataset.archiveSession);
+        s.archived = true;
+        const next = SESSIONS.find(x => !x.archived);
+        if (next) state.sessionId = next.id;
+        closeOverlays(); showToast("已归档会话"); render(); return;
+      }
+      if (t.closest("[data-restore-session]")) {
+        const s = getSession(t.closest("[data-restore-session]").dataset.restoreSession);
+        s.archived = false; state.sessionId = s.id; state.showArchived = false;
+        showToast("已恢复会话"); render(); return;
+      }
+      if (t.closest("[data-restore-proj]")) {
+        const p = getProject(t.closest("[data-restore-proj]").dataset.restoreProj);
+        p.archived = false; state.showArchived = false; showToast("已恢复课题"); render(); return;
+      }
+
+      // Spawn child branch
+      if (t.closest("[data-spawn-branch]")) {
+        e.stopPropagation();
+        const [pid, parentId] = t.closest("[data-spawn-branch]").dataset.spawnBranch.split(":");
+        const p = getProject(pid);
+        openModal({
+          kind: "prompt", title: "派生子分支", desc: "新建的分支初始为 0 会话，不影响父分支现有任务。", placeholder: "例如：降解基序溶剂可及性",
+          onConfirm: (val) => {
+            if (!val.trim()) return;
+            const nid = "b_" + Date.now();
+            p.branches.push({
+              id: nid, parentId, name: val.trim(), status: "pending", pinned: false, archived: false,
+              summary: "新派生的研究分支（0 会话）", workdir: "02script/", refFiles: [],
+              longGoal: `围绕「${val.trim()}」开展独立验证与证据积累。`, handoff: "刚派生，尚未开启会话。",
+              rounds: [{ id: "r_" + Date.now(), label: "第 1 轮 · 待启动", status: "pending", question: "待明确科学问题", plan: [{ text: "明确方法与输入数据", state: "todo" }], evidence: [], conclusion: "待开始。" }]
+            });
+            state.projectId = pid; state.branchId = nid; state.selectedCategoryId = null;
+            state.expandedProjects[pid] = true; state.expandedBranches[parentId] = true;
+            showToast(`已派生子分支「${val.trim()}」`);
+          }
+        });
+        return;
+      }
+
+      // Start session on branch
+      if (t.closest("[data-start-branch-session]")) {
+        const [pid, bid] = t.closest("[data-start-branch-session]").dataset.startBranchSession.split(":");
+        const bi = findBranch(bid);
+        if (!bi) return;
+        const cnt = SESSIONS.filter(x => x.primaryBranchId === bid).length + 1;
+        const sid = "s_" + Date.now();
+        SESSIONS.unshift({
+          id: sid, title: `${bi.branch.name} · 接续 #${cnt}`, shortLabel: `接续 #${cnt}`,
+          projectId: pid, primaryBranchId: bid, mentionBranchIds: [],
+          modelId: state.composer.modelId, pinned: false, archived: false, updated: "刚刚",
+          messages: [{ role: "assistant", modelName: getModel(state.composer.modelId).name, text: `已进入「**${bi.branch.name}**」并承接最新交接摘要：\n\n${bi.branch.handoff}` }]
+        });
+        state.projectId = pid; state.branchId = bid; state.selectedCategoryId = null; state.sessionId = sid;
+        if (state.view === "canvas") state.view = "chat";
+        closeOverlays(); showToast("已开启新接续会话"); render(); return;
+      }
+
+      // Link existing session to 0-session branch
+      if (t.closest("[data-link-existing-session]")) {
+        const bid = t.closest("[data-link-existing-session]").dataset.linkExistingSession;
+        const bi = findBranch(bid);
+        const candidates = SESSIONS.filter(x => !x.archived && x.primaryBranchId !== bid);
+        if (!candidates.length) { showToast("暂无可关联的已有会话"); return; }
+        openModal({
+          kind: "select", title: `将已有会话归入「${bi.branch.name}」`,
+          options: candidates.map(c => ({ value: c.id, label: c.title })),
+          onConfirm: (sid) => {
+            const s = getSession(sid);
+            s.projectId = bi.project.id; s.primaryBranchId = bid; state.sessionId = sid;
+            showToast("已关联至该研究分支");
+          }
+        });
+        return;
+      }
+
+      // Category ops
+      if (t.closest("[data-select-cat]")) {
+        state.selectedCategoryId = t.closest("[data-select-cat]").dataset.selectCat;
+        state.projectId = state.selectedCategoryId.split(":")[0];
+        render(); return;
+      }
+      if (t.closest("[data-add-subcat]")) {
+        e.stopPropagation();
+        const [pid, parentCid] = t.closest("[data-add-subcat]").dataset.addSubcat.split(":");
+        const p = getProject(pid);
+        openModal({
+          kind: "prompt", title: "新建二级展示分类", desc: "分类最多支持两级，仅作界面收纳。", placeholder: "输入二级分类名称...",
+          onConfirm: (val) => {
+            if (!val.trim()) return;
+            p.categories.push({ id: "cat_" + Date.now(), name: val.trim(), parentId: parentCid });
+            state.expandedCats[parentCid] = true;
+            showToast("已新建二级分类");
+          }
+        });
+        return;
+      }
+      if (t.closest("[data-rename-cat]")) {
+        const [pid, cid] = t.closest("[data-rename-cat]").dataset.renameCat.split(":");
+        const p = getProject(pid);
+        const cat = p.categories.find(c => c.id === cid);
+        openModal({
+          kind: "prompt", title: "重命名展示分类", initial: cat ? cat.name : "",
+          onConfirm: (val) => { if (cat && val.trim()) { cat.name = val.trim(); showToast("已重命名分类"); } }
+        });
+        return;
+      }
+      if (t.closest("[data-dissolve-cat]")) {
+        const [pid, cid] = t.closest("[data-dissolve-cat]").dataset.dissolveCat.split(":");
+        const p = getProject(pid);
+        const target = p.categories.find(c => c.id === cid);
+        if (!target) return;
+        p.categories.forEach(c => { if (c.parentId === cid) c.parentId = target.parentId; });
+        Object.keys(p.assignments).forEach(bid => {
+          if (p.assignments[bid] === cid) {
+            if (target.parentId) p.assignments[bid] = target.parentId;
+            else delete p.assignments[bid];
+          }
+        });
+        p.categories = p.categories.filter(c => c.id !== cid);
+        state.selectedCategoryId = null;
+        closeOverlays(); showToast("已解散分类，内部成员已安全上浮"); render(); return;
+      }
+      if (t.closest("[data-unassign-branch]")) {
+        const [pid, bid] = t.closest("[data-unassign-branch]").dataset.unassignBranch.split(":");
+        delete getProject(pid).assignments[bid];
+        showToast("已移回未分类"); render(); return;
+      }
+
+      // Generic popover actions
+      if (t.closest("[data-act]")) {
+        const act = t.closest("[data-act]").dataset.act;
+        if (act === "newGeneralSession") {
+          const sid = "s_gen_" + Date.now();
+          SESSIONS.unshift({ id: sid, title: "新普通会话", shortLabel: "普通会话", projectId: null, primaryBranchId: null, mentionBranchIds: [], modelId: state.composer.modelId, pinned: false, archived: false, updated: "刚刚", messages: [{ role: "assistant", modelName: getModel(state.composer.modelId).name, text: "已开启独立普通会话，不会自动创建科研项目。" }] });
+          state.sessionId = sid; state.branchId = null; state.selectedCategoryId = null; state.view = "chat";
+          closeOverlays(); render(); return;
+        }
+        if (act === "newProject") { closeOverlays(); document.getElementById("btnAddProjectInline").click(); return; }
+        if (act.startsWith("renameProject:")) {
+          const p = getProject(act.split(":")[1]);
+          openModal({ kind: "prompt", title: "重命名课题", initial: p.name, onConfirm: (v) => { if (v.trim()) p.name = v.trim(); } }); return;
+        }
+        if (act.startsWith("archiveProject:")) {
+          const p = getProject(act.split(":")[1]);
+          p.archived = true; closeOverlays(); showToast("已归档课题"); render(); return;
+        }
+        if (act.startsWith("newCategory:")) {
+          const p = getProject(act.split(":")[1]);
+          openModal({ kind: "prompt", title: "新建一级展示分类", desc: "纯展示收纳，不影响科学结构。", onConfirm: (v) => { if (v.trim()) { p.categories.push({ id: "cat_" + Date.now(), name: v.trim(), parentId: null }); showToast("已新建分类"); } } }); return;
+        }
+        if (act.startsWith("renameBranch:")) {
+          const [, pid, bid] = act.split(":");
+          const b = getProject(pid).branches.find(x => x.id === bid);
+          openModal({ kind: "prompt", title: "重命名研究分支", desc: "仅修改展示名称，不改动底层原始科学问题。", initial: b.name, onConfirm: (v) => { if (v.trim()) b.name = v.trim(); } }); return;
+        }
+        if (act.startsWith("archiveBranch:")) {
+          const [, pid, bid] = act.split(":");
+          const b = getProject(pid).branches.find(x => x.id === bid);
+          b.archived = true; closeOverlays(); showToast("已归档折叠分支"); render(); return;
+        }
+        if (act.startsWith("assignBranchModal:")) {
+          const [, pid, bid] = act.split(":");
+          const p = getProject(pid);
+          const opts = [{ value: "", label: "未分类（直接归属入口）" }].concat(p.categories.map(c => ({ value: c.id, label: (c.parentId ? "↳ " : "📁 ") + c.name })));
+          openModal({
+            kind: "select", title: "移入 / 移出展示分类", initial: p.assignments[bid] || "", options: opts,
+            onConfirm: (cid) => { if (cid) p.assignments[bid] = cid; else delete p.assignments[bid]; showToast("已更新展示分类"); }
+          }); return;
+        }
+        if (act.startsWith("renameSession:")) {
+          const s = getSession(act.split(":")[1]);
+          openModal({ kind: "prompt", title: "重命名会话", initial: s.title, onConfirm: (v) => { if (v.trim()) s.title = v.trim(); } }); return;
+        }
+        if (act.startsWith("forkSession:")) { closeOverlays(); forkSession(act.split(":")[1]); return; }
+        if (act.startsWith("bindPrimaryModal:")) {
+          const s = getSession(act.split(":")[1]);
+          const p = getProject();
+          const opts = [{ value: "", label: "无主分支（独立 / 跨分支讨论）" }].concat(p.branches.filter(b => !b.archived && !b.isEntry).map(b => ({ value: b.id, label: `${p.name} / ${b.name}` })));
+          openModal({
+            kind: "select", title: "归入主工作分支", initial: s.primaryBranchId || "", options: opts,
+            onConfirm: (bid) => {
+              if (bid) { s.projectId = p.id; s.primaryBranchId = bid; state.branchId = bid; }
+              else { s.primaryBranchId = null; }
+              showToast("已更新会话主分支");
+            }
+          }); return;
+        }
+        if (act.startsWith("pickMention:")) {
+          const btn = document.getElementById("btnPickMention") || document.body;
+          openPopover("mention", null, btn); return;
+        }
+      }
+
+      if (t.closest("[data-copy-id]")) {
+        const id = t.closest("[data-copy-id]").dataset.copyId;
+        if (navigator.clipboard) navigator.clipboard.writeText(id).catch(() => {});
+        closeOverlays(); showToast(`已复制 ID：${id}`); return;
+      }
+
+      // Select project / branch / session
+      if (t.closest("[data-select-proj]")) {
+        const pid = t.closest("[data-select-proj]").dataset.selectProj;
+        const p = getProject(pid);
+        state.projectId = pid; state.branchId = p.activeBranchId; state.selectedCategoryId = null;
+        state.expandedProjects[pid] = true;
+        const matched = SESSIONS.find(s => !s.archived && s.primaryBranchId === p.activeBranchId);
+        if (matched) state.sessionId = matched.id;
+        render(); return;
+      }
+      if (t.closest("[data-select-branch]")) {
+        const [pid, bid] = t.closest("[data-select-branch]").dataset.selectBranch.split(":");
+        state.projectId = pid; state.branchId = bid; state.selectedCategoryId = null;
+        const matched = SESSIONS.find(s => !s.archived && s.primaryBranchId === bid);
+        if (matched) state.sessionId = matched.id;
+        render(); return;
+      }
+      if (t.closest("[data-select-session]")) {
+        const s = getSession(t.closest("[data-select-session]").dataset.selectSession);
+        state.sessionId = s.id; state.selectedCategoryId = null;
+        if (s.projectId) state.projectId = s.projectId;
+        state.branchId = s.primaryBranchId || null;
+        if (state.view === "canvas") state.view = "chat";
+        render(); return;
+      }
+      if (t.closest("[data-sfilter]")) {
+        state.sessionFilter = t.closest("[data-sfilter]").dataset.sfilter;
+        closeOverlays(); renderSidebar(); return;
+      }
+
+      // Promote cross-branch session to formal task
+      if (t.closest("#btnPromoteTask")) {
+        const p = getProject();
+        const s = getSession();
+        openModal({
+          kind: "select", title: "转为正式科研任务 · 选择唯一归属分支",
+          desc: "正式科研任务严格归属单个研究分支，原 @分支保留为只读参考上下文。",
+          initial: "b_ms",
+          options: p.branches.filter(b => !b.archived && !b.isEntry).map(b => ({ value: b.id, label: b.name })),
+          onConfirm: (bid) => {
+            s.projectId = p.id; s.primaryBranchId = bid; state.branchId = bid;
+            showToast("已绑定主分支并进入正式任务轨道");
+          }
+        });
+        return;
+      }
+
+      // Canvas & Right Panel
+      if (t.closest("[data-collapse-canvas-cat]")) {
+        e.stopPropagation();
+        const gid = t.closest("[data-collapse-canvas-cat]").dataset.collapseCanvasCat;
+        state.collapsedCanvasCats[gid] = !state.collapsedCanvasCats[gid];
+        renderMain(); return;
+      }
+      if (t.closest("#btnToggleRefs")) { state.showAllRefs = !state.showAllRefs; renderMain(); return; }
+      if (t.closest("#btnZoomOut")) { state.zoom = Math.max(0.55, +(state.zoom - 0.1).toFixed(2)); renderMain(); return; }
+      if (t.closest("#btnZoomIn")) { state.zoom = Math.min(1.25, +(state.zoom + 0.1).toFixed(2)); renderMain(); return; }
+      if (t.closest("[data-rtab]")) { state.rightTab = t.closest("[data-rtab]").dataset.rtab; state.selectedCategoryId = null; renderRightPanel(); return; }
+      if (t.closest("[data-select-round]")) { state.roundByBranch[state.branchId] = Number(t.closest("[data-select-round]").dataset.selectRound); renderRightPanel(); return; }
+      if (t.closest("#btnJumpFiles")) { state.rightTab = "files"; renderRightPanel(); return; }
+      if (t.closest("[data-select-file]")) {
+        const fp = t.closest("[data-select-file]").dataset.selectFile;
+        state.selectedFilePath = state.selectedFilePath === fp ? null : fp;
+        if (state.view === "chat") state.view = "split";
+        render(); return;
+      }
+      if (t.closest("#btnClearFileHit")) { state.selectedFilePath = null; render(); return; }
+      if (t.closest("#btnSendMsg")) { sendCurrentInput(); return; }
+    });
+
+    render();
+  </script>
+</body>
+</html>

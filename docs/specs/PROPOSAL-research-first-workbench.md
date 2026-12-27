@@ -22,7 +22,9 @@ macOS v0.1.2 的只读走查中，用户要依次输入工作区路径、选 Pro
 1. 打开项目（选择文件夹） -- 识别是否为project/cell -- 是 -- 正常；否 -- 询问是否初始化project -- 是 - 初始化（CLI有次功能），否 - 常规使用
 2. project 为主体，cell 仅为project的小单元
 3. 并非仅一个project，工作台显示选中 project 的信息
-4. 具体看demo页面
+4. 具体看demo页面（已同步至本 PR 的 [`docs/demos/`](../demos/README.md)）：
+   - 全量交互原型（优先参考，直接用浏览器打开）：[`docs/demos/bioharness-web-demo-v7-full.html`](../demos/bioharness-web-demo-v7-full.html)（配套规格：[`FULL_UI_SPEC.md`](../demos/FULL_UI_SPEC.md)）
+   - 主页工作台原型（直接用浏览器打开）：[`docs/demos/bioharness-web-homepage-final.html`](../demos/bioharness-web-homepage-final.html)（配套规格：[`HOMEPAGE_SPEC.md`](../demos/HOMEPAGE_SPEC.md)）
    
 ## 4. 验收
 
