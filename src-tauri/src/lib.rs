@@ -573,9 +573,54 @@ fn continue_turn(
                 .to_owned(),
         );
     }
-    let receipt: serde_json::Value = serde_json::from_str(&output.stdout)
-        .map_err(|error| format!("owner 回执不是 JSON：{error}"))?;
+    let receipt: serde_json::Value =
+        serde_json::from_str(&output.stdout).map_err(|_| owner_refusal(&output.stdout))?;
     serde_json::to_string(&receipt).map_err(|error| error.to_string())
+}
+
+/// One readable line for an owner call that did not answer with a receipt.
+///
+/// The bundled CLI reports an HTTP refusal as a Python traceback on stderr, and the runner
+/// hands that text back as the "stdout" when stdout was empty. Showing the raw `serde_json`
+/// offset ("expected value at line 1 column 1") told the person clicking the button nothing
+/// about *why* the turn was refused — a busy conversation reads exactly like a broken engine.
+fn owner_refusal(raw: &str) -> String {
+    if let Some(status) = owner_http_status(raw) {
+        let advice = if status.starts_with("409") {
+            "这一支已有正在执行的轮次：等它收尾，或先在执行追踪里中断"
+        } else if status.starts_with("400") {
+            "owner 认为这一轮的请求不完整（缺 conversation_id / 消息为空）"
+        } else if status.starts_with("401") || status.starts_with("403") {
+            "本机 token 不被接受：重开一次 Receptor 再试"
+        } else if status.starts_with("404") {
+            "owner 找不到这一轮或这一支对话"
+        } else {
+            "owner 拒绝了这一次调用"
+        };
+        return format!("owner 拒绝（HTTP {status}）：{advice}");
+    }
+    let tail = raw
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter(|line| !line.starts_with("File \""))
+        .rfind(|line| !line.starts_with("Traceback"))
+        .unwrap_or("");
+    if tail.is_empty() {
+        return "owner 没有给出受理回执，也没有说明原因".to_owned();
+    }
+    let capped: String = tail.chars().take(200).collect();
+    format!("owner 没有给出受理回执：{capped}")
+}
+
+/// The `409 Conflict` / `400 Bad Request` an HTTP-aware client prints, if this text has one.
+fn owner_http_status(raw: &str) -> Option<String> {
+    let marker = "Client error '";
+    let at = raw.find(marker)?;
+    let rest = &raw[at + marker.len()..];
+    let end = rest.find('\'')?;
+    let status = rest[..end].trim();
+    (!status.is_empty()).then(|| status.to_owned())
 }
 
 /// Open a new Agent turn on the running Receptor (`client start`).
@@ -679,8 +724,8 @@ fn start_turn(raw_profile: String, request: String) -> Result<String, String> {
                 .to_owned(),
         );
     }
-    let receipt: serde_json::Value = serde_json::from_str(&output.stdout)
-        .map_err(|error| format!("owner 回执不是 JSON：{error}"))?;
+    let receipt: serde_json::Value =
+        serde_json::from_str(&output.stdout).map_err(|_| owner_refusal(&output.stdout))?;
     serde_json::to_string(&receipt).map_err(|error| error.to_string())
 }
 
@@ -1448,4 +1493,40 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod owner_refusal_tests {
+    use super::{owner_http_status, owner_refusal};
+
+    #[test]
+    fn names_the_http_status_and_the_busy_conversation_advice() {
+        let raw = "Traceback (most recent call last):\n  File \"bh-receptor.py\", line 11\n\
+                   httpx.HTTPStatusError: Client error '409 Conflict' for url \
+                   'http://127.0.0.1:4882/v1/runs/continue'\n[PYI-1:ERROR] Failed to execute script";
+        let message = owner_refusal(raw);
+        assert!(message.contains("HTTP 409 Conflict"), "{message}");
+        assert!(message.contains("正在执行的轮次"), "{message}");
+        assert!(!message.contains("Traceback"), "{message}");
+    }
+
+    #[test]
+    fn keeps_the_last_real_stderr_line_when_there_is_no_status() {
+        let raw = "Traceback (most recent call last):\n  File \"x.py\", line 1\n\
+                   ValueError: conversation has no headless route identity";
+        let message = owner_refusal(raw);
+        assert!(
+            message.ends_with("ValueError: conversation has no headless route identity"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn refuses_to_invent_a_reason_from_empty_output() {
+        assert_eq!(
+            owner_refusal("   \n\t\n"),
+            "owner 没有给出受理回执，也没有说明原因"
+        );
+        assert_eq!(owner_http_status("no status here"), None);
+    }
 }

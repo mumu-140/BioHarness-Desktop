@@ -17,8 +17,10 @@ import {
   type StartReceipt,
 } from "./ipc.js";
 import {
+  busyConversationMessage,
   draftContinuePrompt,
   draftStartPrompt,
+  isRunActive,
   layersOf,
   parseRunPoll,
   progressOf,
@@ -156,6 +158,9 @@ export function ResearchRunPanel({
       const latest = listing.runs[0];
       if (latest === undefined) {
         throw "这一支还没有任何对话：先「开始新问题」，不要凭空续一条不存在的会话";
+      }
+      if (isRunActive(latest.state)) {
+        throw busyConversationMessage(latest.run_id, latest.state);
       }
       setLabel(`正在把这一句发进 ${latest.conversation_id}…`);
       const raw = JSON.parse(
