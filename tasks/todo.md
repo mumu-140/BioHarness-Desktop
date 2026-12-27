@@ -572,3 +572,38 @@ The Windows click pass was possible because that machine was never locked. macOS
   - macOS：https://my.feishu.cn/file/UWLmbfWXGosTDJx3CGlcanIV6Vb（140,581,690 B，sha256 60539170d09daf7c24115f4860f361592ec27a4147560be589c84b38dd4c4ce2），message om_x100b7c3235c904a0b160537c922af8a
   - Windows：https://my.feishu.cn/file/LFSWbAWr4oyMtfxFhUQcsE646Rg（133,562,705 B，sha256 D57BBF7CD5D7EF8B1B0528DFC74DC7905F42E53383C71299868D97B52AD0F824），message om_x100b7c3235fc34a0b4f3d06309cbc2d
 - 若群里需要出现「文件本体」而不是链接，用飞书客户端从该云盘文件夹「分享到会话」，客户端上传不受 30MB 限制。
+
+## 2026-12-27 0.1.3：安装摩擦与体验小优化（issue #33 / PR #34）
+
+**做了什么**
+
+- [x] 打包面：`tauri.conf.json` 加 `bundle.windows.webviewInstallMode = embedBootstrapper`（原来缺省 `downloadBootstrapper`，内网/断网机器装完只会白屏）；版本 `0.1.2 → 0.1.3`，workspace `Cargo.toml`、`apps/desktop`、`packages/shared-ui`、`packages/owner-contracts` 一起对齐（原来分别是 0.1.0 / 0.0.0）。
+- [x] 视觉令牌：`apps/desktop/src/styles.css` 里 65 处硬编码色值收敛到 `--bh-*`（`:root` 新增约 35 个令牌：ink 阶梯 / 线 / 面 / 滚动与 hover / 品牌 / 光晕 / 状态 / 深色侧栏一套），`:root` 之外 hex 残留为 0。
+- [x] 长任务反馈：新增 `apps/desktop/src/elapsed.ts`（`useElapsed` + `busyLabel`），接到「读取项目」「测试连接 / 启动本机 Receptor / 读取执行轨迹」「读取事件流」——超过 1 秒的按钮显示已耗时，不再是干等的「处理中…」。
+- [x] 未选 Cell 引导：新增 `data-testid="select-cell-hint"` 提示条（研究画布 / 科学工作流 / 执行追踪 / 能力目录 / 证据与交付 / 对话），带「去工作台」「连接配置」两个直达按钮。
+- [x] 孤儿 Receptor 兜底：挂载时 `localReceptorStatus()`，发现壳里已在跑就渲染 `data-testid="orphan-receptor"` 横幅（地址 / 工作区 + 「去接管」「停止它」），强杀主进程后重启也能收尸。
+- [x] 设置页补两块：**环境自检**（引擎载荷 / 四个 CLI / 模型路由，✓ ! · 三态 + 重新自检，只读不启动服务）与**日志**（日志文件绝对路径 + 打开目录）。
+- [x] 日志落盘：Rust 侧 `log_file()`（`app_config_dir/logs/desktop.log`）、命令 `append_log` / `open_log_dir`，`app_info` 带 `logFile`；前端挂 `window error` 与 `unhandledrejection` 落盘，静默失败。
+- [x] `docs/安装说明.txt`（23 行）：mac 未签名未公证怎么打开、仅 arm64、Windows SmartScreen、内置 WebView2 引导、首次使用四步、日志位置。
+- [x] 打包脚本两处真 bug：#35 → PR #36 默认 `embedBootstrapper`（`-OfflineWebView` 仍 `offlineInstaller`，新增 `-OnlineBootstrapper`，日志打印实际模式）；PR #37 把 `--config` 的 JSON 写进临时文件再传路径（PowerShell 5.1 调 native 会剥掉参数里的双引号，直接把 CLI 喂成非法 JSON）。
+
+**验证**
+
+- [x] `pnpm gate` 全绿（sanitize 155 文件 0 违规、floor-guard 地板、boundaries、typecheck、lint 0 警告、test 58+41+20）；`cargo clippy` 首轮报 `map_unwrap_or` 已改 `map_or`，0 告警（`cargo fmt` 未跑，机器没装 rustfmt）。
+- [x] macOS：`BioHarness_0.1.3_arm64.dmg` `139,571,027 B`，sha256 `aa69a9262e47ba93156dba2f25804ee4b0204530bfb05747f1882b9b3c4e77ac`；装机 `/Applications/BioHarness.app`，`CFBundleShortVersionString=0.1.3`，引擎 5 个 CLI 齐全；预览态证据 5 张（工作台 / 画布引导 / 追踪引导 / 设置自检 / 绑定）。
+- [x] Windows：`BioHarness_0.1.3_x64-setup.exe` `135,473,423 B`，sha256 `73629f5e232d8e30c3d4a0f3b6358a5020d995ee4b84ed78b8e92d6cea1c2150`（比 0.1.2 大 1.9MB，即内嵌的 WebView2 引导器）；装机 `C:\build\inst013`，`bioharness-desktop.exe` FileVersion/ProductVersion 均 0.1.3，`engine\bh-engine` 下 `_internal / bh-mod / bh-project / bh-receptor / bioharness-host` 齐全；装机后实测：首屏「已使用安装包内置引擎」提示条、页脚 `v0.1.3 · windows/x86_64`、设置页环境自检 5 项全 ✓ + 日志卡路径、研究画布 / 执行追踪 / 对话三页都有「还没选 Cell」引导条与两按钮。
+- [x] Windows 侧 `pnpm typecheck / lint / test` 全绿；`pnpm gate` 在这台机器跑不了（源码是 `git archive` 出来的无 `.git` 树，`sanitize-check.sh` 的 `git ls-files` 直接失败），门禁以 macOS 为准。
+
+**未做 / 下一次**
+
+- [ ] Intel（x64）mac 版本轮不做，只出 arm64——甲方机器若是 Intel 需另开一轮。
+- [ ] 签名 / 公证 / 代码签名证书仍缺，仍走「右键打开 / 仍要运行」。
+- [ ] `cargo fmt` 没跑过（rustfmt 未安装）。
+
+## 2026-12-27 0.1.3 投递位置
+
+- 云盘文件夹「BioHarness 0.1.3 安装包」folder token `ZDbafmOXAliE34dsgkqcOYoNnXf`（已对客户群 oc_81244d1a610d4263dd2a3be10c0af10c 授 view）。
+  - macOS：https://my.feishu.cn/file/RwLOb9Zkio1JPExremccZMNL6Ig
+  - Windows：https://my.feishu.cn/file/EWGsbpVVKowN8Ixuhkuccezi6sK
+  - 安装说明：https://my.feishu.cn/file/E4h6bVAhJoD7HexXCeccZcC16Mh
+- 群里尚未发 0.1.3 入口（0.1.2 那张卡片还在），等确认后再发。
