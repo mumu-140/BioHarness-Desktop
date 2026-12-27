@@ -320,6 +320,60 @@ export async function continueTurn(
   });
 }
 
+/**
+ * The owner's receipt for a turn this client just opened (`bh-receptor client … start`).
+ *
+ * `duplicate` is how a double click stays honest: the same message on the same scope derives
+ * the same idempotency key, so the second click returns this receipt again instead of opening
+ * a second run.
+ */
+export interface StartReceipt {
+  readonly ok?: boolean;
+  readonly error?: string;
+  readonly run_id?: string;
+  readonly conversation_id?: string;
+  readonly state?: string;
+  readonly duplicate?: boolean;
+}
+
+export interface StartTurnRequest {
+  readonly url: string;
+  readonly tokenFile: string;
+  readonly userMessage: string;
+  /** `research` binds Core and Projects to the given scope; `chat` must not carry one. */
+  readonly mode: "chat" | "research";
+  readonly route?: string;
+  readonly projectRoot?: string;
+  readonly cellId?: string;
+}
+
+/**
+ * Open a new Agent turn on the running Receptor (`bh-receptor client … start`).
+ *
+ * This is the write-side counterpart of `listRuns`: the owner mints the conversation and, in
+ * `research` mode, stamps a scientific Request against the named Project + Cell. The bridge
+ * refuses a research turn without an absolute root and a Cell, so nothing here can fall back
+ * to "the newest request" (gap G18).
+ */
+export async function startTurn(
+  rawProfile: string,
+  request: StartTurnRequest,
+): Promise<StartReceipt> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：开始一轮需要桌面壳";
+  }
+  const raw = await invoke<string>("start_turn", {
+    rawProfile,
+    request: JSON.stringify(request),
+  });
+  const receipt = JSON.parse(raw) as StartReceipt;
+  if (receipt.ok === false) {
+    // The owner's own refusal is the message: retyping it would lose the fix it carries.
+    throw receipt.error ?? "owner 拒绝开始这一轮，但没有给出原因";
+  }
+  return receipt;
+}
+
 /** Read one run's Receptor event stream, bounded by `waitMs` (read-only, resumable). */
 export async function readRunEvents(
   rawProfile: string,

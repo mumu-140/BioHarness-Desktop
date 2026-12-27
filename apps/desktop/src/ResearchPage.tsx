@@ -16,6 +16,7 @@ import {
   type RecordDocumentView,
 } from "@bioharness/owner-contracts";
 import { cellDetail, coreNow, readRecord, toBridgeError } from "./ipc.js";
+import { ResearchRunPanel } from "./ResearchRunPanel.js";
 import {
   actionLabel,
   deliveryLine,
@@ -96,6 +97,9 @@ export function ResearchPage({
     readonly (readonly [string, RecordDocumentView | null, string | null])[]
   >([]);
   const [documentBusy, setDocumentBusy] = useState<string | null>(null);
+  // Bumped when a turn reaches run.ended so the two reads below re-ask the owner instead of
+  // showing the state the page happened to load with.
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,7 +133,7 @@ export function ResearchPage({
     return () => {
       cancelled = true;
     };
-  }, [rawProfile, root, request.requestId, cellId]);
+  }, [rawProfile, root, request.requestId, cellId, reloadNonce]);
 
   const openDocument = (recordId: string, sha256: string): void => {
     if (cellId === null) {
@@ -226,6 +230,15 @@ export function ResearchPage({
           </p>
         </section>
       )}
+
+      <ResearchRunPanel
+        rawProfile={rawProfile}
+        root={root}
+        cellId={cellId}
+        question={request.question ?? ""}
+        action={actionLabel(reads.now)}
+        onTurnEnd={() => setReloadNonce((current) => current + 1)}
+      />
 
       <Section
         title="阶段与下一步"

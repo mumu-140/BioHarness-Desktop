@@ -643,3 +643,20 @@ The Windows click pass was possible because that machine was never locked. macOS
 - `App.tsx`：`openRequest` 绑定当前项目的行；点行打开详情页，页内「进入科学工作流」仍带 request_id 过去（#40 的行为回归通过）；「返回研究列表」回列表。
 - 契约包补导出 `CoreReviewView` / `CoreConcernView`。PRD-DESKTOP 增「研究详情页」规格表。
 - 验证：`pnpm gate` 全绿（desktop 测试 26→34）；桩 IPC 无头渲染截图 `06-研究详情`、`07-证据校验`、`08-回到研究列表`（`/tmp/bh020ui`）。
+
+## 2026-12-27 0.2.0-c：研究详情页直接开始 / 继续研究（issue #43，PR #38 的 P1）
+
+**诊断先于改动**：`bh-receptor client` 里的 `start` 是唯一能开新轮的子命令（`continue` 只能接已有会话），表单在 stdin 的 JSON 上：`user_message` / `route` / `mode`（`chat|research`）；research 模式必须再给 `project_root` 与 `cell_id`，否则 owner 拒答「explicit absolute project_root and Cell required」。用本地 serve + curl 逐字段试探确认，没有靠猜。
+
+- `crates/desktop-bridge/src/receptor.rs`：新增 `start_argv`（URL/token/幂等键校验与 `continue` 同一条线，`start` 不携带 conversation id），单测 2 条（子命令在选项之后、幂等键拒绝注入）。
+- `src-tauri/src/lib.rs`：新增 `start_turn(raw_profile, request)`——请求体是一份 camelCase JSON（8 个平铺参数会踩 clippy `too_many_arguments`）；消息非空 ≤20000 字；`mode` 只认 `chat|research`；research 必须给绝对 `project_root` 与 `cell_id`，chat 带范围直接拒；幂等键由 (mode, root, cell, message) 派生，双击只会拿到重复回执。
+- `apps/desktop/src/ipc.ts`：`startTurn` 把 owner 的 `ok:false` 原样抛出（不吞掉它给的修法）。
+- `apps/desktop/src/researchRun.ts` + `.test.ts`（10 条）：纯函数——帧表校验、三层状态（传输只认 `run.started`、执行只认 `run.ended`、科学只认 `request.bound`）、`stalled` 与 `ended` 分开、续跑提示词按 Core 的下一步。
+- `apps/desktop/src/ResearchRunPanel.tsx`：详情页「研究推进」块——先确保本机 Receptor 在服务这个项目，再 research 模式带 scoped 起一轮；「继续研究」走 `listRuns` 取这一支最近一条会话，空就说空；一轮 `run.ended` 后回读详情。
+- `ResearchPage.tsx`：`reloadNonce` 让回读真的重问 owner，而不是沿用进页面时的快照。
+
+**验证**
+
+- [x] `pnpm gate` 全绿（desktop 34→44 条，其中 `researchRun.test.ts` 10 条）。
+- [x] `cargo test --workspace` 170 通过（桥 168→170）；clippy 0 告警；fmt clean。
+- [x] 通道实测（真模型 `doubao-seed-2-0-lite-260428`）：`client start` 起一轮 → 事件流出现 `science_begin` / `operation.finished` / `request.bound`（新请求 `sci-20261227-cb051e`）→ `model.response` 走 `science_now`。

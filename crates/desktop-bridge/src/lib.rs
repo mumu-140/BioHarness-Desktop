@@ -49,8 +49,8 @@ pub use owner::{
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};
 pub use receptor::{
-    continue_argv, events_argv, runs_argv, validate_loopback_url, validate_scope, ReceptorError,
-    BH_RECEPTOR,
+    continue_argv, events_argv, runs_argv, start_argv, validate_loopback_url, validate_scope,
+    ReceptorError, BH_RECEPTOR,
 };
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};
 pub use sidecar::{
