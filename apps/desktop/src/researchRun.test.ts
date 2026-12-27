@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  busyConversationMessage,
   draftContinuePrompt,
   draftStartPrompt,
+  isRunActive,
   layersOf,
   parseRunPoll,
   progressOf,
@@ -130,5 +132,29 @@ describe("transcriptRows", () => {
       }),
     );
     expect(rows.map((row) => row.event)).toEqual(["tool.result"]);
+  });
+});
+
+describe("isRunActive", () => {
+  it("counts a turn the ledger did not end as still live", () => {
+    expect(isRunActive("RUNNING")).toBe(true);
+    expect(isRunActive("running")).toBe(true);
+    expect(isRunActive("ACCEPTED")).toBe(true);
+  });
+
+  it("lets an ended turn be continued", () => {
+    for (const state of ["FINISHED", "FAILED", "INTERRUPTED", "CANCELLED", "finished"]) {
+      expect(isRunActive(state)).toBe(false);
+    }
+    expect(isRunActive(null)).toBe(false);
+    expect(isRunActive("  ")).toBe(false);
+  });
+
+  it("says why nothing was sent instead of blaming the engine", () => {
+    const message = busyConversationMessage("run-46b76e9d", "RUNNING");
+    expect(message).toContain("run-46b76e9d");
+    expect(message).toContain("RUNNING");
+    expect(message).toContain("先等它收尾");
+    expect(busyConversationMessage("", "")).toContain("未收尾");
   });
 });

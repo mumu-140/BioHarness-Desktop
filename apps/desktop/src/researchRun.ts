@@ -141,3 +141,25 @@ export function transcriptRows(poll: RunPoll, limit = 60): readonly RunFrameRow[
   const rows = poll.frames.filter((frame) => frame.event !== "model.delta");
   return rows.slice(-limit);
 }
+
+/** Ledger states that already mean "this turn is over"; everything else is the live turn. */
+const RUN_ENDED_STATES: readonly string[] = ["FINISHED", "FAILED", "INTERRUPTED", "CANCELLED"];
+
+/**
+ * Whether a listed run is still the live turn of its conversation.
+ *
+ * The owner allows one active turn per conversation: `continue` while a turn is running comes
+ * back as a refusal, not as a second turn. A state the ledger did not mark as ended is therefore
+ * treated as still live — firing a second turn into a busy conversation is the failure this
+ * check exists to prevent.
+ */
+export function isRunActive(state: string | null | undefined): boolean {
+  const normalised = (state ?? "").trim().toUpperCase();
+  return normalised !== "" && !RUN_ENDED_STATES.includes(normalised);
+}
+
+/** The sentence shown instead of firing a second turn into a conversation that is still busy. */
+export function busyConversationMessage(runId: string, state: string): string {
+  const label = runId.trim() === "" ? "这一支的上一轮" : `这一支的上一轮（${runId}）`;
+  return `${label}还在执行（${state.trim() === "" ? "未收尾" : state.trim()}）：先等它收尾，或在「执行追踪」里中断，再继续。`;
+}
