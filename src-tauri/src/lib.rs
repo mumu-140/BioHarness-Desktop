@@ -32,7 +32,44 @@ use desktop_bridge::{
 };
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+
+/// The engine payload this build shipped, resolved once at startup.
+///
+/// The renderer seeds the local profile from `bundled_engine` after its first paint, so a
+/// command that fires during startup can arrive with no `local_bin_dir` at all — and a GUI
+/// launch inherits no shell `PATH`, so that used to read as `program not found` on the very
+/// first screen. Remembering the payload here answers that case with the engine this build
+/// actually ships, whatever the renderer happens to know yet.
+static BUNDLED_ENGINE: OnceLock<Option<String>> = OnceLock::new();
+
+/// Fill a local profile's missing bin directory from the payload this build ships.
+///
+/// Only a `local` profile that states no directory is filled in: an operator who typed one
+/// keeps it, an ssh profile is left alone, and a build with no payload stays honest about
+/// `PATH` instead of inventing a path.
+fn fill_local_bin_dir(profile: ConnectionProfile, bundled: Option<&str>) -> ConnectionProfile {
+    if profile.transport != Transport::Local || profile.local_bin_dir.is_some() {
+        return profile;
+    }
+    match bundled {
+        Some(dir) => ConnectionProfile {
+            local_bin_dir: Some(dir.to_owned()),
+            ..profile
+        },
+        None => profile,
+    }
+}
+
+/// Parse a profile and hand it back able to start this build's own engine.
+///
+/// Every command goes through here rather than `ConnectionProfile::from_json` directly, so no
+/// call site can quietly reintroduce the startup race.
+fn profile_from(raw: &str) -> Result<ConnectionProfile, String> {
+    ConnectionProfile::from_json(raw)
+        .map(|profile| fill_local_bin_dir(profile, BUNDLED_ENGINE.get().and_then(Option::as_deref)))
+        .map_err(|error| error.to_string())
+}
 
 /// Validate a JSON profile and echo the normalised form.
 ///
@@ -40,7 +77,7 @@ use std::sync::Mutex;
 /// Returns the profile rejection message verbatim so the UI can render it.
 #[tauri::command]
 fn validate_profile(raw: String) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw)?;
     serde_json::to_string(&profile).map_err(|error| error.to_string())
 }
 
@@ -54,7 +91,7 @@ fn build_ssh_command(
     program: String,
     args: Vec<String>,
 ) -> Result<Vec<String>, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     if profile.transport != Transport::Ssh {
         return Err("profile transport must be ssh".to_owned());
     }
@@ -290,7 +327,7 @@ fn run_owner_read(
     owner_args: Vec<String>,
     parse: fn(&str) -> Result<String, String>,
 ) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(raw_profile)?;
     let argv = owner_argv(&profile, BH_PROJECT, &owner_args)?;
     let output = runner::run_program(&argv)?;
     parse(&output.stdout)
@@ -317,7 +354,7 @@ fn discover_projects(raw_profile: String, root: String) -> Result<String, String
 /// # Errors
 /// Profile validation, unsafe root and spawn failures.
 fn run_owner_raw(raw_profile: &str, owner_args: Vec<String>) -> Result<runner::RawOutput, String> {
-    let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(raw_profile)?;
     let argv = owner_argv(&profile, BH_PROJECT, &owner_args)?;
     runner::run_program_raw(&argv)
 }
@@ -472,7 +509,7 @@ const CORE_REQUESTS_REMOTE: &str =
 /// answer there is the manual field, not a guessed list.
 #[tauri::command(async)]
 fn core_requests(raw_profile: String, root: String) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     if profile.transport == Transport::Ssh {
         return Err(CORE_REQUESTS_REMOTE.to_owned());
     }
@@ -496,7 +533,7 @@ fn core_now(
 ) -> Result<String, String> {
     let now_args =
         core_now_argv(&workspace, request_id.as_deref()).map_err(|error| error.to_string())?;
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     let argv = owner_argv(&profile, BH_HOST, &now_args)?;
     // A refusal exits non-zero, so the run may come back as an error string carrying Core's
     // own JSON on stdout; re-parse whatever we got before deciding it failed.
@@ -557,7 +594,7 @@ fn continue_turn(
     let key = desktop_bridge::operation_id("receptor.continue", &[&conversation_id, &user_message]);
     let owner_args = continue_argv(&url, &token_file, &conversation_id, &key)
         .map_err(|error| error.to_string())?;
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
     let body = serde_json::json!({
         "conversation_id": conversation_id,
@@ -703,7 +740,7 @@ fn start_turn(raw_profile: String, request: String) -> Result<String, String> {
     );
     let owner_args =
         start_argv(&request.url, &request.token_file, &key).map_err(|error| error.to_string())?;
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
 
     let mut body = serde_json::json!({
@@ -748,7 +785,7 @@ fn list_runs(
     cell_id: Option<String>,
     limit: Option<u16>,
 ) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     let owner_args = runs_argv(
         &url,
         &token_file,
@@ -783,7 +820,7 @@ fn read_run_events(
     last_event_id: Option<u64>,
     wait_ms: u64,
 ) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     let owner_args = events_argv(&url, &token_file, &run_id, last_event_id)
         .map_err(|error| error.to_string())?;
     let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
@@ -831,7 +868,7 @@ async fn stream_run_events(
     max_ms: u64,
     on_frame: tauri::ipc::Channel<String>,
 ) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     let owner_args = events_argv(&url, &token_file, &run_id, last_event_id)
         .map_err(|error| error.to_string())?;
     let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
@@ -915,7 +952,7 @@ fn pump_live(
 /// outcomes are data.
 #[tauri::command(async)]
 fn local_probe(raw_profile: String) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     if profile.transport != Transport::Local {
         return Err("本机探活只适用于 local 配置".to_owned());
     }
@@ -1153,7 +1190,7 @@ fn test_local_model_config(
     api_key: String,
     protocol: String,
 ) -> Result<String, String> {
-    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(&raw_profile)?;
     if profile.transport != Transport::Local {
         return Err("测试连接只适用于本机模式：远端宿主上的模型要单独配".to_owned());
     }
@@ -1296,7 +1333,7 @@ fn start_receptor(
     direct: Option<std::path::PathBuf>,
 ) -> Result<String, String> {
     let workspace = workspace.to_owned();
-    let profile = ConnectionProfile::from_json(raw_profile).map_err(|error| error.to_string())?;
+    let profile = profile_from(raw_profile)?;
     if profile.transport != Transport::Local {
         return Err("本机 Receptor 只适用于 local 配置".to_owned());
     }
@@ -1441,6 +1478,12 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SidecarState::default())
+        .setup(|app| {
+            // Resolve the payload before the window can ask for anything: a bundled engine
+            // must be usable on the first screen, not only after the renderer seeds the form.
+            let _ = BUNDLED_ENGINE.set(engine_dir(app.handle()));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             validate_profile,
             build_ssh_command,
@@ -1528,5 +1571,60 @@ mod owner_refusal_tests {
             "owner 没有给出受理回执，也没有说明原因"
         );
         assert_eq!(owner_http_status("no status here"), None);
+    }
+}
+
+#[cfg(test)]
+mod engine_fallback_tests {
+    use super::{fill_local_bin_dir, ConnectionProfile};
+
+    fn local() -> ConnectionProfile {
+        ConnectionProfile::from_json(r#"{"id":"local","display_name":"本机","transport":"local"}"#)
+            .expect("local profile")
+    }
+
+    #[test]
+    fn a_local_profile_without_a_directory_takes_the_shipped_engine() {
+        let filled = fill_local_bin_dir(local(), Some("/opt/bh/engine/bh-engine"));
+        assert_eq!(
+            filled.local_bin_dir.as_deref(),
+            Some("/opt/bh/engine/bh-engine"),
+            "a first-screen command must reach the payload this build ships"
+        );
+    }
+
+    #[test]
+    fn a_stated_directory_wins_over_the_shipped_engine() {
+        let stated = ConnectionProfile::from_json(
+            r#"{"id":"local","display_name":"本机","transport":"local","local_bin_dir":"/opt/venv/bin"}"#,
+        )
+        .expect("profile");
+        let kept = fill_local_bin_dir(stated, Some("/opt/bh/engine/bh-engine"));
+        assert_eq!(
+            kept.local_bin_dir.as_deref(),
+            Some("/opt/venv/bin"),
+            "the directory the operator typed is not overridden"
+        );
+    }
+
+    #[test]
+    fn an_ssh_profile_is_not_given_a_local_directory() {
+        let ssh = ConnectionProfile::from_json(
+            r#"{"id":"lab","display_name":"Lab","transport":"ssh","host":"h.example.org"}"#,
+        )
+        .expect("profile");
+        let untouched = fill_local_bin_dir(ssh, Some("/opt/bh/engine/bh-engine"));
+        assert!(
+            untouched.local_bin_dir.is_none(),
+            "an ssh profile has no local bin dir to fill"
+        );
+    }
+
+    #[test]
+    fn a_build_without_a_payload_leaves_the_profile_alone() {
+        assert!(
+            fill_local_bin_dir(local(), None).local_bin_dir.is_none(),
+            "no payload means no invented path: PATH stays the honest fallback"
+        );
     }
 }
