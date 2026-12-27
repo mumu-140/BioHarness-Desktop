@@ -104,8 +104,15 @@ $before = Get-TreeDigest $engine
 # the download bootstrapper leaves an intranet-offline machine at a blank window.
 $webviewMode = if ($OfflineWebView) { "offlineInstaller" } elseif ($OnlineBootstrapper) { "downloadBootstrapper" } else { "embedBootstrapper" }
 Write-Host "   webviewInstallMode $webviewMode"
-$override = '{"bundle":{"windows":{"webviewInstallMode":{"type":"' + $webviewMode + '"}}}}'
-pnpm tauri build --bundles nsis --config $override
+# Hand the override to tauri as a file, not as an inline JSON argument: Windows
+# PowerShell 5.1 strips the inner double quotes of a native argument, so
+# --config '{"bundle":...}' reaches the CLI as {bundle:...} and dies on "key must
+# be a string". tauri accepts a config file path just as well.
+$overridePath = Join-Path ([System.IO.Path]::GetTempPath()) "bh-tauri-override.json"
+$overrideJson = '{"bundle":{"windows":{"webviewInstallMode":{"type":"' + $webviewMode + '"}}}}'
+Set-Content -LiteralPath $overridePath -Value $overrideJson -Encoding ascii
+Write-Host "   override -> $overridePath ($overrideJson)"
+pnpm tauri build --bundles nsis --config $overridePath
 if ($LASTEXITCODE -ne 0) { Fail "tauri build exited $LASTEXITCODE" }
 
 $bundled = Join-Path $repo "target/release/bundle/nsis"
