@@ -635,3 +635,11 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [ ] PR #38 提案的 P0 后半：统一研究详情（原问题 → 当前阶段与下一步 → 计划与评审 → 证据与交付）。
 - [ ] P1：把「开始新问题 / 继续研究」交给现有 Agent 通道（只在能确认目标请求与分支时复用）。
 - [ ] 视觉密度对齐 demo（三栏可拖拽、右栏上下文面板）留到详情页那一轮。
+
+## 2026-12-27 0.2.0-b：统一研究详情页（issue #41，PR #38 的 P0 后半）
+
+- `apps/desktop/src/researchDetail.ts` + `researchDetail.test.ts`（8 条）：原问题 / 状态 / 阶段 / 行动 / 下一步 / 评审 / 交付 / 证据归属 / 缺口清单，全是「Core 说了才显示，没说就写没读到」的措辞函数。
+- `apps/desktop/src/ResearchPage.tsx`：点研究行就地展开一页，五块内容（原问题 · 阶段与下一步 · 计划与评审 · 证据与交付 · 分支上下文）；拒答单独用琥珀卡显示 code + 逐字段问题 + Core 认可的 id；证据点「读取并校验」走 owner 重算 sha256 再展示原文。
+- `App.tsx`：`openRequest` 绑定当前项目的行；点行打开详情页，页内「进入科学工作流」仍带 request_id 过去（#40 的行为回归通过）；「返回研究列表」回列表。
+- 契约包补导出 `CoreReviewView` / `CoreConcernView`。PRD-DESKTOP 增「研究详情页」规格表。
+- 验证：`pnpm gate` 全绿（desktop 测试 26→34）；桩 IPC 无头渲染截图 `06-研究详情`、`07-证据校验`、`08-回到研究列表`（`/tmp/bh020ui`）。

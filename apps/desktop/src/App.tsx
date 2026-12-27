@@ -23,6 +23,7 @@ import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 import { BindingsPanel } from "./BindingsPanel.js";
 import { busyLabel, useElapsed } from "./elapsed.js";
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
+import { ResearchPage } from "./ResearchPage.js";
 import { parsePort, keepPortText } from "./inputs.js";
 import {
   mergeProjects,
@@ -712,6 +713,7 @@ function ConsoleArea({
   const [initError, setInitError] = useState<string | null>(null);
   const [scanErrors, setScanErrors] = useState<readonly (readonly [string, string])[]>([]);
   const [pendingEntry, setPendingEntry] = useState<string | null>(null);
+  const [openRequest, setOpenRequest] = useState<string | null>(null);
   const token = useRef(0);
 
   const openSeconds = useElapsed(open.kind === "checking" || open.kind === "initBusy");
@@ -736,6 +738,7 @@ function ConsoleArea({
       const mine = ++token.current;
       setCurrentRoot(projectRoot);
       setData(null);
+      setOpenRequest(null);
       setDataError(null);
       setDataLoading(true);
       try {
@@ -898,6 +901,11 @@ function ConsoleArea({
   const rows =
     data !== null && data.requests !== null
       ? researchRows(data.requests, data.branches)
+      : null;
+  /** The one research page the operator opened, resolved against *this* Project's rows. */
+  const detailRow =
+    openRequest !== null && rows !== null
+      ? (rows.find((row) => row.requestId === openRequest) ?? null)
       : null;
   const showOnboarding = currentRoot === null && projects.length === 0;
   const initPath = open.kind === "plain" || open.kind === "initBusy" ? open.path : null;
@@ -1119,6 +1127,25 @@ function ConsoleArea({
                 <p className="mt-1 break-all text-[11px] text-slate-400">{data.root}</p>
               </header>
 
+              {detailRow !== null && data !== null ? (
+                <ResearchPage
+                  rawProfile={rawProfile}
+                  root={data.root}
+                  request={detailRow}
+                  cellId={detailRow.cellId}
+                  cellName={detailRow.cellName}
+                  onBack={() => setOpenRequest(null)}
+                  onOpenWorkflow={() => {
+                    if (detailRow.cellId === null) return;
+                    onOpenResearch({
+                      root: data.root,
+                      cellId: detailRow.cellId,
+                      name: detailRow.cellName ?? "研究分支",
+                      requestId: detailRow.requestId,
+                    });
+                  }}
+                />
+              ) : (
               <div>
                 <p className="text-[11px] font-semibold text-slate-500">研究</p>
                 {data.requestsError !== null && (
@@ -1142,15 +1169,7 @@ function ConsoleArea({
                             data-testid="console-research-row"
                             data-attributed={attributed ? "true" : "false"}
                             disabled={!attributed}
-                            onClick={() => {
-                              if (row.cellId === null) return;
-                              onOpenResearch({
-                                root: data.root,
-                                cellId: row.cellId,
-                                name: row.cellName ?? "研究分支",
-                                requestId: row.requestId,
-                              });
-                            }}
+                            onClick={() => setOpenRequest(row.requestId)}
                             className={`w-full rounded-xl border px-3 py-2 text-left transition ${
                               attributed
                                 ? "border-slate-200 bg-white hover:border-indigo-300"
@@ -1187,6 +1206,7 @@ function ConsoleArea({
                   </ul>
                 )}
               </div>
+              )}
 
               <details className="rounded-xl border border-slate-200 bg-white px-3.5 py-2">
                 <summary className="cursor-pointer text-[11px] font-semibold text-slate-500">
