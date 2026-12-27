@@ -275,6 +275,34 @@ pub fn continue_argv(
     ])
 }
 
+/// argv for `bh-receptor client … start`: the body goes on stdin, never on the line.
+///
+/// `start` opens a *new* turn, so there is no conversation id to carry: the owner mints one and
+/// returns it in the receipt. The idempotency key is what makes a double click land on the same
+/// run instead of a second turn, so it is validated exactly like `continue`'s.
+///
+/// # Errors
+/// Propagates URL/token validation and rejects an idempotency key that is not a plain token.
+pub fn start_argv(
+    url: &str,
+    token_file: &str,
+    idempotency_key: &str,
+) -> Result<Vec<String>, ReceptorError> {
+    let url = validate_loopback_url(url)?;
+    let token_file = validate_token_file(token_file)?;
+    let key = validate_tokenish(idempotency_key, "idempotency key")?;
+    Ok(vec![
+        "client".to_owned(),
+        "--url".to_owned(),
+        url,
+        "--token-file".to_owned(),
+        token_file,
+        "--idempotency-key".to_owned(),
+        key,
+        "start".to_owned(),
+    ])
+}
+
 /// A short opaque token that may travel on a command line.
 fn validate_tokenish(value: &str, label: &str) -> Result<String, ReceptorError> {
     // Judge the value as given: trimming first would accept "conv\n" as "conv" and hide a
@@ -300,7 +328,9 @@ fn validate_tokenish(value: &str, label: &str) -> Result<String, ReceptorError> 
 
 #[cfg(test)]
 mod tests {
-    use super::{continue_argv, events_argv, runs_argv, validate_loopback_url, ReceptorError};
+    use super::{
+        continue_argv, events_argv, runs_argv, start_argv, validate_loopback_url, ReceptorError,
+    };
 
     #[test]
     fn accepts_loopback_with_and_without_port() {
@@ -458,6 +488,37 @@ mod tests {
                     Err(ReceptorError::InvalidRunId(_))
                 ),
                 "{conv:?} / {key:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn start_argv_carries_the_key_before_the_subcommand() {
+        let argv = start_argv(
+            "http://127.0.0.1:8197",
+            "/srv/owner/token",
+            "3f2a5c4b7d90-1c1a-4c6d",
+        )
+        .expect("argv");
+        assert_eq!(argv.last().map(String::as_str), Some("start"));
+        // `start` opens a new turn: no conversation id may be invented by the client.
+        assert!(!argv.iter().any(|part| part == "--conversation-id"));
+        let key_at = argv
+            .iter()
+            .position(|part| part == "--idempotency-key")
+            .expect("key flag");
+        assert_eq!(argv[key_at + 1], "3f2a5c4b7d90-1c1a-4c6d");
+    }
+
+    #[test]
+    fn start_argv_refuses_a_key_that_could_inject_argv() {
+        for key in ["", "k k", "key; rm -rf /", "key\n"] {
+            assert!(
+                matches!(
+                    start_argv("http://127.0.0.1:8197", "/srv/owner/token", key),
+                    Err(ReceptorError::InvalidRunId(_))
+                ),
+                "{key:?} must be refused"
             );
         }
     }

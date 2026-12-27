@@ -26,9 +26,9 @@ use desktop_bridge::{
     parse_core_now, parse_discovery, parse_doctor, parse_init, parse_locate, parse_record_document,
     pick_port, plan_sidecar_with_direct, probe_argv, pump_stream, read_core_requests,
     read_model_config, record_read_argv, request_link_argv, runs_argv, serves_same_scope,
-    wait_until_listening, write_model_config, BindingSet, ConnectionProfile, CoreNowOutcome,
-    Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
-    Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
+    start_argv, wait_until_listening, write_model_config, BindingSet, ConnectionProfile,
+    CoreNowOutcome, Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus,
+    SshHop, Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
 
 use std::path::{Path, PathBuf};
@@ -570,6 +570,112 @@ fn continue_turn(
     if output.timed_out {
         return Err(
             "续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试"
+                .to_owned(),
+        );
+    }
+    let receipt: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|error| format!("owner 回执不是 JSON：{error}"))?;
+    serde_json::to_string(&receipt).map_err(|error| error.to_string())
+}
+
+/// Open a new Agent turn on the running Receptor (`client start`).
+///
+/// This is what turns the research page from a viewer into a starting point: the owner mints a
+/// new conversation, records what it does in the Ledger, and stamps a scientific Request when
+/// the turn runs in `research` mode. Scope is mandatory there — a research turn without an
+/// absolute project root and a Cell would let Core fall back to "the newest request" (gap G18),
+/// which is exactly the guess this client refuses to make.
+///
+/// A `chat` turn is the opposite: passing a scope with it would make a plain conversation look
+/// bound to a branch, so the combination is refused instead of silently ignored.
+///
+/// # Errors
+/// Returns validation, transport and owner refusals verbatim; a receipt that is not JSON is
+/// refused rather than shown as an accepted turn.
+#[tauri::command(async)]
+fn start_turn(raw_profile: String, request: String) -> Result<String, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct StartRequest {
+        url: String,
+        token_file: String,
+        user_message: String,
+        mode: String,
+        route: Option<String>,
+        project_root: Option<String>,
+        cell_id: Option<String>,
+    }
+    let request: StartRequest = serde_json::from_str(&request)
+        .map_err(|error| format!("开始一轮的请求不是 JSON：{error}"))?;
+    let user_message = request.user_message.clone();
+    let mode = request.mode.clone();
+    if user_message.trim().is_empty() {
+        return Err("开始一轮必须有研究问题，不接受空消息".to_owned());
+    }
+    if user_message.chars().count() > 20_000 {
+        return Err("研究问题超过 20000 字符".to_owned());
+    }
+    let route = request
+        .route
+        .clone()
+        .unwrap_or_else(|| "default".to_owned());
+    let scope = match (
+        mode.as_str(),
+        request.project_root.as_deref(),
+        request.cell_id.as_deref(),
+    ) {
+        ("research", Some(root), Some(cell)) => {
+            if !std::path::Path::new(root).is_absolute() {
+                return Err("research 轮次的 project_root 必须是绝对路径".to_owned());
+            }
+            if cell.trim().is_empty() {
+                return Err("research 轮次必须指定 Cell".to_owned());
+            }
+            Some((root.to_owned(), cell.to_owned()))
+        }
+        ("research", _, _) => {
+            return Err("research 轮次必须同时给出 project_root 与 Cell".to_owned());
+        }
+        ("chat", None, None) => None,
+        ("chat", _, _) => {
+            return Err("chat 轮次不接受项目范围：普通对话不绑定分支".to_owned());
+        }
+        (other, _, _) => {
+            return Err(format!(
+                "未知的轮次模式：{other}（只接受 chat 或 research）"
+            ));
+        }
+    };
+
+    let key = desktop_bridge::operation_id(
+        "receptor.start",
+        &[
+            &mode,
+            scope.as_ref().map_or("", |(root, _)| root.as_str()),
+            scope.as_ref().map_or("", |(_, cell)| cell.as_str()),
+            &user_message,
+        ],
+    );
+    let owner_args =
+        start_argv(&request.url, &request.token_file, &key).map_err(|error| error.to_string())?;
+    let profile = ConnectionProfile::from_json(&raw_profile).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
+
+    let mut body = serde_json::json!({
+        "user_message": user_message,
+        "route": route,
+        "mode": mode,
+    });
+    if let Some((root, cell)) = &scope {
+        body["project_root"] = serde_json::Value::String(root.clone());
+        body["cell_id"] = serde_json::Value::String(cell.clone());
+    }
+
+    let budget = std::time::Duration::from_secs(180);
+    let output = runner::run_program_with_stdin(&argv, &body.to_string(), budget)?;
+    if output.timed_out {
+        return Err(
+            "180 秒内没有得到 owner 的受理回执；先去「执行追踪」确认这一轮是否已经起来，再决定是否重试"
                 .to_owned(),
         );
     }
@@ -1314,6 +1420,7 @@ pub fn run() {
             stream_run_events,
             list_runs,
             continue_turn,
+            start_turn,
             local_probe,
             bundled_engine,
             app_info,
