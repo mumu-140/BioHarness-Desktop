@@ -10,6 +10,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
+import { busyLabel, useElapsed } from "./elapsed.js";
+
 import {
   parseCoreNow,
   parseCoreRequests,
@@ -401,6 +403,10 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
   // service gets started against whichever workspace happened to be selected at mount time.
   const [workspaceDirty, setWorkspaceDirty] = useState(false);
 
+  const readSeconds = useElapsed(busy);
+  const probeSeconds = useElapsed(probeBusy);
+  const serviceSeconds = useElapsed(serviceBusy);
+
   useEffect(() => {
     setWorkspace((current) => followWorkspace(workspaceDirty, selection?.root, current));
   }, [selection?.root, workspaceDirty]);
@@ -681,7 +687,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
               disabled={probeBusy}
               className="bh-btn disabled:opacity-50"
             >
-              {probeBusy ? "测试中…（真实调用一次模型）" : "测试连接"}
+              {probeBusy ? busyLabel("测试中…（真实调用一次模型）", probeSeconds) : "测试连接"}
             </button>
             {config !== null && (
               <span className="text-[11px] text-slate-500">
@@ -730,7 +736,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
               disabled={serviceBusy || workspace.trim() === ""}
               className="bh-btn bh-btn--primary disabled:opacity-50"
             >
-              {serviceBusy ? "处理中…" : "启动本机 Receptor"}
+              {serviceBusy ? busyLabel("处理中…", serviceSeconds) : "启动本机 Receptor"}
             </button>
             <button
               type="button"
@@ -785,7 +791,7 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
           disabled={busy}
           className="bh-btn bh-btn--primary disabled:opacity-50"
         >
-          {busy ? "读取中…" : "读取执行轨迹"}
+          {busy ? busyLabel("读取中…", readSeconds) : "读取执行轨迹"}
         </button>
         <button
           type="button"

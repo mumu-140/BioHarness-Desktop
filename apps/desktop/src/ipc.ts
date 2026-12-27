@@ -420,6 +420,8 @@ export interface AppInfo {
   readonly configDir: string | null;
   /** Path of the private model route file, never its contents. */
   readonly modelRoutesFile: string | null;
+  /** This install's own diagnostics log; the settings page offers to open its folder. */
+  readonly logFile?: string | null;
 }
 
 /** Version, platform, engine and config locations of the running build. */
@@ -428,6 +430,29 @@ export async function appInfo(): Promise<AppInfo> {
     throw "当前在浏览器里预览：版本与路径信息由桌面壳提供";
   }
   return JSON.parse(await invoke<string>("app_info")) as AppInfo;
+}
+
+/**
+ * Record one renderer-side failure in the install's log.
+ *
+ * Best effort on purpose: a broken log must never turn a working window into a failing one,
+ * so the caller gets no rejection to handle.
+ */
+export async function appendLog(level: string, message: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke("append_log", { level, message });
+  } catch {
+    // The log is a convenience, not a contract.
+  }
+}
+
+/** Open the log folder in the platform file manager and return the path it opened. */
+export async function openLogDir(): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：日志目录由桌面壳提供";
+  }
+  return invoke<string>("open_log_dir");
 }
 
 /** Read the configured local model route without exposing the key. */
