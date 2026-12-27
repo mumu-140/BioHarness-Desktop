@@ -564,3 +564,11 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [ ] tailwind 里仍有硬编码色值，没收敛到 `--bh-*` 令牌（低优先，记在 #28 第 13 项）。
 - [ ] `apps/desktop/package.json` 与各 crate 版本仍是 0.0.0 / 0.1.0，只有 `tauri.conf.json` 参与产物命名，暂未对齐。
 - [ ] Windows 侧没重复跑 `accept-advisor` 全链路，理由是同载荷摘要（引擎未变），mac 已用装机二进制跑通。
+
+## 2026-12-27 群发方式（飞书 30MB 限制）
+
+- 飞书开放接口单文件上限 30MB（实测 40MB、72.9MB 均被 234006 拒绝），134MB / 127MB 的安装包无法以「文件消息」发群。
+- 处理：上传飞书云盘文件夹「BioHarness 0.1.2 安装包」（folder token DKy4fjFW0lT9TAdldNkcWFZgn2f），并对客户群 oc_81244d1a610d4263dd2a3be10c0af10c 授予 view；群里只发两条文件链接，无任何附加文字。
+  - macOS：https://my.feishu.cn/file/UWLmbfWXGosTDJx3CGlcanIV6Vb（140,581,690 B，sha256 60539170d09daf7c24115f4860f361592ec27a4147560be589c84b38dd4c4ce2），message om_x100b7c3235c904a0b160537c922af8a
+  - Windows：https://my.feishu.cn/file/LFSWbAWr4oyMtfxFhUQcsE646Rg（133,562,705 B，sha256 D57BBF7CD5D7EF8B1B0528DFC74DC7905F42E53383C71299868D97B52AD0F824），message om_x100b7c3235fc34a0b4f3d06309cbc2d
+- 若群里需要出现「文件本体」而不是链接，用飞书客户端从该云盘文件夹「分享到会话」，客户端上传不受 30MB 限制。
