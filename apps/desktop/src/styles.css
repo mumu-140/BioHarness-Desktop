@@ -19,6 +19,53 @@
   --bh-ok: #059669;
   --bh-warn: #b45309;
   --bh-danger: #be123c;
+
+  /* Ink steps and lines: every surface below reads these instead of a literal. */
+  --bh-ink-strong: #1e293b;
+  --bh-ink-2: #475569;
+  --bh-ink-faint: #8494a8;
+  --bh-ink-hint: #a3aebf;
+  --bh-line-strong: #d6dde8;
+  --bh-line-stronger: #b8c4d6;
+  --bh-line-dashed: #d3dbe7;
+
+  /* Surfaces and controls. */
+  --bh-surface-alt: #f8fafc;
+  --bh-surface-soft: #f1f5f9;
+  --bh-surface-quiet: #fbfcfe;
+  --bh-surface-tint: #e8ecf6;
+  --bh-scroll: #cbd5e1;
+  --bh-scroll-hover: #94a3b8;
+  --bh-dot-idle: #94a3b8;
+
+  /* Brand ramp and soft state fills. */
+  --bh-brand-bright: #6366f1;
+  --bh-brand-wash: #dfe3ff;
+  --bh-brand-deep: #1e1b4b;
+  --bh-brand-ring: #818cf8;
+  --bh-brand-glow: #22d3ee;
+  --bh-brand-grad-a: #5b5bf0;
+  --bh-brand-grad-hover-a: #6666f5;
+  --bh-brand-grad-hover-b: #4a41d8;
+  --bh-glow-a: #e8ecff;
+  --bh-glow-b: #e6f7f6;
+  --bh-ok-soft: #ecfdf5;
+  --bh-ok-ink: #047857;
+  --bh-warn-soft: #fffbeb;
+
+  /* Dark sidebar ramp: its own scale, so it never borrows a light-surface token. */
+  --bh-side-bg: #0b1220;
+  --bh-side-bg-2: #101a2e;
+  --bh-side-bg-3: #0d1526;
+  --bh-side-ink-base: #e2e8f0;
+  --bh-side-ink-max: #f8fafc;
+  --bh-side-ink: #e8eef8;
+  --bh-side-ink-soft: #a9b8cd;
+  --bh-side-ink-mute: #93a4bd;
+  --bh-side-ink-faint: #8ba0b9;
+  --bh-side-accent: #a5b4fc;
+  --bh-side-ok: #34d399;
+
   --bh-radius-lg: 18px;
   --bh-radius: 12px;
   --bh-radius-sm: 9px;
@@ -40,20 +87,20 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   background:
-    radial-gradient(1200px 520px at 8% -12%, #e8ecff 0%, rgba(232, 236, 255, 0) 62%),
-    radial-gradient(900px 460px at 100% 0%, #e6f7f6 0%, rgba(230, 247, 246, 0) 58%), var(--bh-canvas);
+    radial-gradient(1200px 520px at 8% -12%, var(--bh-glow-a) 0%, rgba(232, 236, 255, 0) 62%),
+    radial-gradient(900px 460px at 100% 0%, var(--bh-glow-b) 0%, rgba(230, 247, 246, 0) 58%), var(--bh-canvas);
   color: var(--bh-ink);
 }
 
 ::selection {
-  background: #dfe3ff;
-  color: #1e1b4b;
+  background: var(--bh-brand-wash);
+  color: var(--bh-brand-deep);
 }
 
 /* Slim, quiet scrollbars: the payload windows are dense, a fat gutter steals width. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--bh-scroll) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -62,19 +109,19 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--bh-scroll);
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--bh-dot-idle);
   background-clip: content-box;
 }
 
 :focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid var(--bh-brand-bright);
   outline-offset: 2px;
 }
 
@@ -96,8 +143,8 @@ body {
   border-right: 1px solid rgba(148, 163, 184, 0.18);
   background:
     radial-gradient(420px 220px at 12% -8%, rgba(99, 102, 241, 0.32) 0%, rgba(15, 23, 42, 0) 62%),
-    linear-gradient(180deg, #0b1220 0%, #101a2e 52%, #0d1526 100%);
-  color: #e2e8f0;
+    linear-gradient(180deg, var(--bh-side-bg) 0%, var(--bh-side-bg-2) 52%, var(--bh-side-bg-3) 100%);
+  color: var(--bh-side-ink-base);
 }
 
 .bh-brand {
@@ -115,21 +162,21 @@ body {
   flex-shrink: 0;
   place-items: center;
   border-radius: 11px;
-  background: linear-gradient(145deg, #6366f1 0%, #22d3ee 100%);
+  background: linear-gradient(145deg, var(--bh-brand-bright) 0%, var(--bh-brand-glow) 100%);
   box-shadow: 0 8px 18px -10px rgba(99, 102, 241, 0.9);
-  color: #fff;
+  color: var(--bh-surface);
 }
 
 .bh-brand-name {
   font-size: 14px;
   font-weight: 650;
   letter-spacing: 0.01em;
-  color: #f8fafc;
+  color: var(--bh-side-ink-max);
 }
 
 .bh-brand-sub {
   font-size: 11px;
-  color: #93a4bd;
+  color: var(--bh-side-ink-mute);
   letter-spacing: 0.02em;
 }
 
@@ -150,7 +197,7 @@ body {
   border: 0;
   border-radius: var(--bh-radius-sm);
   background: transparent;
-  color: #a9b8cd;
+  color: var(--bh-side-ink-soft);
   font-size: 13px;
   text-align: left;
   transition:
@@ -161,7 +208,7 @@ body {
 
 .bh-nav-item:hover {
   background: rgba(148, 163, 184, 0.12);
-  color: #e8eef8;
+  color: var(--bh-side-ink);
 }
 
 .bh-nav-item[aria-current="page"] {
@@ -171,7 +218,7 @@ body {
     rgba(99, 102, 241, 0.1) 62%,
     rgba(99, 102, 241, 0) 100%
   );
-  color: #ffffff;
+  color: var(--bh-surface);
   box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.32);
 }
 
@@ -182,7 +229,7 @@ body {
   left: 4px;
   width: 3px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #a5b4fc 0%, #22d3ee 100%);
+  background: linear-gradient(180deg, var(--bh-side-accent) 0%, var(--bh-brand-glow) 100%);
   box-shadow: 0 0 10px rgba(129, 140, 248, 0.6);
   content: "";
 }
@@ -208,7 +255,7 @@ body {
   padding: 12px 8px 2px;
   border-top: 1px solid rgba(148, 163, 184, 0.16);
   font-size: 11px;
-  color: #8ba0b9;
+  color: var(--bh-side-ink-faint);
 }
 
 .bh-runtime {
@@ -221,12 +268,12 @@ body {
   height: 6px;
   width: 6px;
   border-radius: 999px;
-  background: #34d399;
+  background: var(--bh-side-ok);
   box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
 }
 
 .bh-dot--idle {
-  background: #94a3b8;
+  background: var(--bh-dot-idle);
   box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.16);
 }
 
@@ -341,7 +388,7 @@ body {
   gap: 8px;
   font-size: 13px;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--bh-ink-strong);
 }
 
 .bh-card-title::before {
@@ -349,7 +396,7 @@ body {
   height: 14px;
   width: 3px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #6366f1 0%, #22d3ee 100%);
+  background: linear-gradient(180deg, var(--bh-brand-bright) 0%, var(--bh-brand-glow) 100%);
   content: "";
 }
 
@@ -368,13 +415,13 @@ body {
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.01em;
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--bh-surface-soft);
+  color: var(--bh-ink-2);
 }
 
 .bh-chip--ok {
-  background: #ecfdf5;
-  color: #047857;
+  background: var(--bh-ok-soft);
+  color: var(--bh-ok-ink);
 }
 
 .bh-chip--ready {
@@ -383,15 +430,15 @@ body {
 }
 
 .bh-chip--warn {
-  background: #fffbeb;
+  background: var(--bh-warn-soft);
   color: var(--bh-warn);
 }
 
 /* Nothing read yet: quieter than "pending", which claims the feature is missing. */
 .bh-chip--muted {
-  background: #f8fafc;
-  color: #8494a8;
-  box-shadow: inset 0 0 0 1px #e2e8f0;
+  background: var(--bh-surface-alt);
+  color: var(--bh-ink-faint);
+  box-shadow: inset 0 0 0 1px var(--bh-line);
 }
 
 .bh-mono {
@@ -453,9 +500,9 @@ body {
 .bh-input {
   margin-top: 5px;
   width: 100%;
-  border: 1px solid #d6dde8;
+  border: 1px solid var(--bh-line-strong);
   border-radius: var(--bh-radius-sm);
-  background: #fbfcfe;
+  background: var(--bh-surface-quiet);
   padding: 7px 10px;
   font-size: 13px;
   color: var(--bh-ink);
@@ -466,16 +513,16 @@ body {
 }
 
 .bh-input::placeholder {
-  color: #a3aebf;
+  color: var(--bh-ink-hint);
 }
 
 .bh-input:hover {
-  border-color: #c3cddb;
+  border-color: var(--bh-line-stronger);
 }
 
 .bh-input:focus {
-  border-color: #818cf8;
-  background: #fff;
+  border-color: var(--bh-brand-ring);
+  background: var(--bh-surface);
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
   outline: none;
 }
@@ -485,13 +532,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 1px solid #d6dde8;
+  border: 1px solid var(--bh-line-strong);
   border-radius: var(--bh-radius-sm);
-  background: #fff;
+  background: var(--bh-surface);
   padding: 7px 13px;
   font-size: 12px;
   font-weight: 550;
-  color: #334155;
+  color: var(--bh-ink-soft);
   transition:
     background 140ms ease,
     border-color 140ms ease,
@@ -501,8 +548,8 @@ body {
 }
 
 .bh-btn:hover {
-  border-color: #b8c4d6;
-  background: #f8fafc;
+  border-color: var(--bh-line-stronger);
+  background: var(--bh-surface-alt);
 }
 
 .bh-btn:active {
@@ -516,21 +563,21 @@ body {
 
 .bh-btn--primary {
   border-color: transparent;
-  background: linear-gradient(180deg, #5b5bf0 0%, #4f46e5 100%);
-  color: #fff;
+  background: linear-gradient(180deg, var(--bh-brand-grad-a) 0%, var(--bh-brand) 100%);
+  color: var(--bh-surface);
   box-shadow: 0 8px 18px -12px rgba(79, 70, 229, 0.9);
 }
 
 .bh-btn--primary:hover {
   border-color: transparent;
-  background: linear-gradient(180deg, #6666f5 0%, #4a41d8 100%);
+  background: linear-gradient(180deg, var(--bh-brand-grad-hover-a) 0%, var(--bh-brand-grad-hover-b) 100%);
 }
 
 .bh-empty {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  border: 1px dashed #d3dbe7;
+  border: 1px dashed var(--bh-line-dashed);
   border-radius: var(--bh-radius);
   background: rgba(248, 250, 252, 0.7);
   padding: 12px 14px;
@@ -546,21 +593,21 @@ body {
   flex-shrink: 0;
   place-items: center;
   border-radius: 999px;
-  background: #e8ecf6;
-  color: #64748b;
+  background: var(--bh-surface-tint);
+  color: var(--bh-ink-mute);
   font-size: 11px;
   font-weight: 600;
 }
 
 .bh-kbd {
-  border: 1px solid #dbe2ec;
+  border: 1px solid var(--bh-line-strong);
   border-bottom-width: 2px;
   border-radius: 6px;
-  background: #f8fafc;
+  background: var(--bh-surface-alt);
   padding: 1px 5px;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
   font-size: 10px;
-  color: #475569;
+  color: var(--bh-ink-2);
 }
 
 /* The three-layer banner: one row of chips so 传输/执行/科学 stays separable. */
@@ -570,7 +617,7 @@ body {
   gap: 12px;
   border: 1px solid var(--bh-line);
   border-radius: var(--bh-radius);
-  background: #fff;
+  background: var(--bh-surface);
   padding: 11px 14px;
   box-shadow: var(--bh-shadow-card);
 }
@@ -593,6 +640,53 @@ body {
 
 .bh-banner-detail {
   font-size: 11px;
+  color: var(--bh-ink-mute);
+}
+
+
+/* Self-check rows: a ✓ / ! / · mark, a fixed label column and a detail that may wrap. */
+.bh-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bh-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bh-check-mark {
+  width: 12px;
+  flex-shrink: 0;
+  text-align: center;
+  font-weight: 700;
+  color: var(--bh-ink-mute);
+}
+
+.bh-check[data-state="ok"] .bh-check-mark {
+  color: var(--bh-ok);
+}
+
+.bh-check[data-state="warn"] .bh-check-mark {
+  color: var(--bh-warn);
+}
+
+.bh-check-label {
+  flex-shrink: 0;
+  color: var(--bh-ink);
+  font-weight: 600;
+}
+
+.bh-check-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--bh-ink-mute);
 }
 

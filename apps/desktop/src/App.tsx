@@ -16,6 +16,7 @@ import {
 import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
 import { BindingsPanel } from "./BindingsPanel.js";
+import { busyLabel, useElapsed } from "./elapsed.js";
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
 import { parsePort, keepPortText } from "./inputs.js";
 import { SettingsArea } from "./SettingsArea.js";
@@ -30,10 +31,13 @@ import {
   layerBadge,
   listCells,
   localProbe,
+  localReceptorStatus,
+  stopLocalReceptor,
   readRunEvents,
   toBridgeError,
   validateProfile,
   type AppInfo,
+  type LocalReceptorStatus,
 } from "./ipc.js";
 
 type AreaId = (typeof CAPABILITY_AREAS)[number]["id"];
@@ -84,6 +88,8 @@ export function App(): ReactElement {
   const [selection, setSelection] = useState<CellSelection | null>(null);
   const [localCheck, setLocalCheck] = useState<LocalProbeView | null>(null);
   const [localCheckError, setLocalCheckError] = useState<string | null>(null);
+  const [orphan, setOrphan] = useState<LocalReceptorStatus | null>(null);
+  const [orphanBusy, setOrphanBusy] = useState(false);
 
   const tauri = isTauriRuntime();
   const profile = profileOf(form);
@@ -122,6 +128,18 @@ export function App(): ReactElement {
         // A preview build has no shell to ask; the footer simply omits the version.
       }
     })();
+    void (async () => {
+      // The shell stops its Receptor on a normal exit, but a force-quit leaves the process
+      // listening with nothing on screen pointing at it. Ask once at startup and offer to
+      // adopt or stop it, instead of letting it quietly hold a port.
+      if (!isTauriRuntime()) return;
+      try {
+        const status = await localReceptorStatus();
+        if (!cancelled && status.running) setOrphan(status);
+      } catch {
+        // No shell state to read: nothing to adopt.
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -147,6 +165,19 @@ export function App(): ReactElement {
       setNotice(`${bridgeError.code}：${bridgeError.message}`);
     }
   }, [profile]);
+
+  const stopOrphan = useCallback(async () => {
+    setOrphanBusy(true);
+    try {
+      await stopLocalReceptor();
+      setOrphan(null);
+      setNotice("已停止上次遗留的本机 Receptor");
+    } catch (error) {
+      setNotice(`停止失败：${toBridgeError(error).message}`);
+    } finally {
+      setOrphanBusy(false);
+    }
+  }, []);
 
   const active = CAPABILITY_AREAS.find((item) => item.id === area);
 
@@ -230,6 +261,55 @@ export function App(): ReactElement {
                   知道了
                 </button>
               </div>
+            )}
+            {orphan !== null && (
+              <div className="bh-empty" role="status" data-testid="orphan-receptor">
+                <span className="bh-empty-icon" aria-hidden="true">
+                  !
+                </span>
+                <span className="min-w-0 break-all">
+                  上一次退出的窗口留下了一个仍在运行的本机 Receptor：
+                  <code className="bh-mono">{orphan.url}</code>
+                  {orphan.workspace === undefined ? "" : `（工作区 ${orphan.workspace}）`}。
+                </span>
+                <button
+                  type="button"
+                  className="bh-btn bh-btn--ghost ml-auto shrink-0"
+                  onClick={() => setArea("trace")}
+                >
+                  去接管
+                </button>
+                <button
+                  type="button"
+                  className="bh-btn bh-btn--ghost shrink-0 disabled:opacity-50"
+                  disabled={orphanBusy}
+                  onClick={() => void stopOrphan()}
+                >
+                  {orphanBusy ? "停止中…" : "停止它"}
+                </button>
+              </div>
+            )}
+            {selection === null && NEEDS_CELL.has(area) && (
+              <p className="bh-empty" data-testid="select-cell-hint">
+                <span className="bh-empty-icon" aria-hidden="true">
+                  i
+                </span>
+                <span className="min-w-0">还没选 Cell：先连接工作区并选一个，这一页才有可读的对象。</span>
+                <button
+                  type="button"
+                  className="bh-btn bh-btn--ghost ml-auto shrink-0"
+                  onClick={() => setArea("console")}
+                >
+                  去工作台
+                </button>
+                <button
+                  type="button"
+                  className="bh-btn bh-btn--ghost shrink-0"
+                  onClick={() => setArea("host")}
+                >
+                  连接配置
+                </button>
+              </p>
             )}
             {badge === null ? (
               <p className="bh-empty">
@@ -394,7 +474,9 @@ export function App(): ReactElement {
 
         {area === "host" && <BindingsPanel rawProfile={toBridgeJson(profile)} />}
 
-        {area === "settings" && <SettingsArea info={info} tauri={tauri} />}
+        {area === "settings" && (
+          <SettingsArea info={info} tauri={tauri} rawProfile={toBridgeJson(profile)} />
+        )}
 
         {area === "canvas" && (
           <CanvasArea
@@ -558,6 +640,7 @@ function ConsoleArea({
   onSelect,
 }: ConsoleProps): ReactElement {
   const [phase, setPhase] = useState<Phase>("idle");
+  const discoverSeconds = useElapsed(phase === "discovering");
   const [discovery, setDiscovery] = useState<DiscoveryView | null>(null);
   const [cells, setCells] = useState<readonly CellView[] | null>(null);
   const [activeRoot, setActiveRoot] = useState<string | null>(null);
@@ -618,7 +701,7 @@ function ConsoleArea({
           disabled={phase === "discovering"}
           className="bh-btn bh-btn--primary disabled:opacity-50"
         >
-          {phase === "discovering" ? "读取中…" : "读取项目"}
+          {phase === "discovering" ? busyLabel("读取中…", discoverSeconds) : "读取项目"}
         </button>
       </div>
 
@@ -748,6 +831,7 @@ function DialogueArea({ rawProfile, transport, selection }: DialogueProps): Reac
   const [stream, setStream] = useState<RunStreamView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const streamSeconds = useElapsed(busy);
 
   const load = useCallback(
     async (cursor: number | null) => {
@@ -829,7 +913,7 @@ function DialogueArea({ rawProfile, transport, selection }: DialogueProps): Reac
           disabled={busy}
           className="bh-btn bh-btn--primary disabled:opacity-50"
         >
-          {busy ? "读取中…" : "读取事件流"}
+          {busy ? busyLabel("读取中…", streamSeconds) : "读取事件流"}
         </button>
         {stream !== null && !stream.cleanEnd && (
           <button
@@ -875,6 +959,15 @@ function DialogueArea({ rawProfile, transport, selection }: DialogueProps): Reac
 }
 
 /** Every area that has a real surface wired. Anything else must stay explicitly 待接入. */
+const NEEDS_CELL: ReadonlySet<AreaId> = new Set<AreaId>([
+  "canvas",
+  "workflow",
+  "trace",
+  "capabilities",
+  "evidence",
+  "dialogue",
+]);
+
 const WIRED_AREAS = new Set<AreaId>([
   "console",
   "canvas",

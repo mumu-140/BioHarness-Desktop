@@ -15,6 +15,8 @@
 
 pub mod runner;
 
+use std::io::Write;
+
 use tauri::Manager;
 
 use desktop_bridge::{
@@ -764,8 +766,63 @@ fn app_info(app: tauri::AppHandle) -> String {
         "engineDir": engine,
         "configDir": config.map(|path| path.to_string_lossy().to_string()),
         "modelRoutesFile": local_model,
+        "logFile": log_file(&app).map(|path| path.to_string_lossy().to_string()),
     })
     .to_string()
+}
+
+/// Where this install keeps its own diagnostics log.
+///
+/// Inside the app config directory, next to the model route: a support question ("it did
+/// nothing") needs a file the operator can open without a terminal.
+fn log_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let base = app.path().app_config_dir().ok()?;
+    Some(base.join("logs").join("desktop.log"))
+}
+
+/// Append one line, best effort: diagnostics must never be the reason a command fails.
+fn append_line(app: &tauri::AppHandle, level: &str, message: &str) {
+    let Some(path) = log_file(app) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = file.write_all(format!("[{secs}] {level} {message}\n").as_bytes());
+    }
+}
+
+/// Record one renderer-side failure in this install's log, so the settings page can offer it.
+#[tauri::command]
+fn append_log(app: tauri::AppHandle, level: String, message: String) {
+    append_line(&app, &level, &message);
+}
+
+/// Open the log directory in the platform file manager and hand its path back to the UI.
+#[tauri::command]
+fn open_log_dir(app: tauri::AppHandle) -> Result<String, String> {
+    let path = log_file(&app).ok_or("无法定位日志目录")?;
+    let dir = path.parent().ok_or("日志目录不可用")?.to_path_buf();
+    std::fs::create_dir_all(&dir).map_err(|error| format!("无法创建日志目录：{error}"))?;
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "windows")]
+    let opener = "explorer";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map_err(|error| format!("无法打开日志目录：{error}"))?;
+    Ok(dir.to_string_lossy().to_string())
 }
 
 /// A running local Receptor, owned by the shell so nothing is left behind.
@@ -1189,6 +1246,8 @@ pub fn run() {
             local_probe,
             bundled_engine,
             app_info,
+            append_log,
+            open_log_dir,
             local_model_config,
             save_local_model_config,
             test_local_model_config,
