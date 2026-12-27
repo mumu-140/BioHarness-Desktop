@@ -1,4 +1,4 @@
-# 提案：桌面工作台以研究问题为入口
+# 提案：桌面工作台以project为入口
 
 **状态：待评审。本 PR 只提方案，不改产品行为。**
 
@@ -18,7 +18,13 @@ macOS v0.1.2 的只读走查中，用户要依次输入工作区路径、选 Pro
 
 **不做**：不改 Core、Projects 或 Receptor 的持久化与归属，不引入第二套科研状态，不新增或放宽权限、写入通道或门禁，不重做安装器或把侧栏补满。科学状态以 Core 为准；连接成功、运行结束和已交付分开显示。待评审同意后，由实现 PR 同步 ADR-002 与 [桌面 PRD](PRD-DESKTOP.md) 的导航条款；其运行约束不变。
 
-## 3. 验收
+## 3. 修改意见
+1. 打开项目（选择文件夹） -- 识别是否为project/cell -- 是 -- 正常；否 -- 询问是否初始化project -- 是 - 初始化（CLI有次功能），否 - 常规使用
+2. project 为主体，cell 仅为project的小单元
+3. 并非仅一个project，工作台显示选中 project 的信息
+4. 具体看demo页面
+   
+## 4. 验收
 
 在授权 Linux 隔离环境，以合成项目及已安装 owner 组件验证。实现 PR 跑 `pnpm gate`；若改桥接适配，再跑 `cargo test -p desktop-bridge`；若改 SSH 合约，再跑 `pnpm test:contracts`。不在 macOS/Windows 工作站运行项目测试。
 
