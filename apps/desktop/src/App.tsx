@@ -22,11 +22,12 @@ import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 
 import { BindingsPanel } from "./BindingsPanel.js";
 import { busyLabel, useElapsed } from "./elapsed.js";
-import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
+import { EvidenceArea, type CellSelection } from "./CellAreas.js";
 import { BranchTreeView } from "./BranchTree.js";
 import { ResearchPage } from "./ResearchPage.js";
 import { ResearchRail } from "./ResearchRail.js";
 import { buildProjectTree } from "./projectTree.js";
+import { CanvasMap } from "./CanvasMap.js";
 import { parsePort, keepPortText } from "./inputs.js";
 import {
   mergeProjects,
@@ -99,7 +100,7 @@ function profileOf(form: FormState): FormState {
 }
 
 /** Which workspace layout the operator is looking at; the mock-up's own three-way switch. */
-type WorkspaceView = "chat" | "split";
+type WorkspaceView = "chat" | "split" | "canvas";
 
 export function App(): ReactElement {
   const [area, setArea] = useState<AreaId>("console");
@@ -226,7 +227,15 @@ export function App(): ReactElement {
             <button
               key={item.id}
               type="button"
-              onClick={() => setArea(item.id)}
+              onClick={() => {
+                if (item.id === "canvas") {
+                  setArea("console");
+                  setView("canvas");
+                  return;
+                }
+                if (item.id === "console" && view === "canvas") setView("chat");
+                setArea(item.id);
+              }}
               aria-current={area === item.id ? "page" : undefined}
               className="bh-nav-item"
             >
@@ -287,10 +296,15 @@ export function App(): ReactElement {
               })}
               <button
                 type="button"
-                onClick={() => setArea("canvas")}
-                aria-pressed={area === "canvas"}
+                onClick={() => {
+                  setArea("console");
+                  setView("canvas");
+                }}
+                aria-pressed={area === "console" && view === "canvas"}
                 className={`rounded-full px-2.5 py-1 text-[11px] transition ${
-                  area === "canvas" ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100"
+                  area === "console" && view === "canvas"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-500 hover:bg-slate-100"
                 }`}
               >
                 研究画布
@@ -547,15 +561,6 @@ export function App(): ReactElement {
 
         {area === "settings" && (
           <SettingsArea info={info} tauri={tauri} rawProfile={toBridgeJson(profile)} />
-        )}
-
-        {area === "canvas" && (
-          <CanvasArea
-            rawProfile={toBridgeJson(profile)}
-            transport={form.transport}
-            selection={selection}
-            onSelect={setSelection}
-          />
         )}
 
         {area === "workflow" && (
@@ -959,6 +964,7 @@ function ConsoleArea({
       : null;
   const tree = data === null ? null : buildProjectTree(data.cells, rows ?? []);
   const showRail = view === "split" && data !== null;
+  const showCanvas = view === "canvas" && data !== null;
   const showOnboarding = currentRoot === null && projects.length === 0;
   const initPath = open.kind === "plain" || open.kind === "initBusy" ? open.path : null;
 
@@ -1092,7 +1098,9 @@ function ConsoleArea({
         className={`mt-5 grid gap-4 ${
           showRail
             ? "xl:grid-cols-[248px_minmax(0,1fr)_300px]"
-            : "lg:grid-cols-[260px_minmax(0,1fr)]"
+            : showCanvas
+              ? "lg:grid-cols-[248px_minmax(0,1fr)]"
+              : "lg:grid-cols-[260px_minmax(0,1fr)]"
         }`}
       >
         <aside className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
@@ -1167,6 +1175,16 @@ function ConsoleArea({
         </aside>
 
         <section className="min-w-0">
+          {showCanvas && data !== null && tree !== null ? (
+            <CanvasMap
+              root={data.root}
+              projectName={basename(data.root)}
+              tree={tree}
+              selectedCellId={selection?.cellId ?? null}
+              onSelectCell={(cellId, name) => onSelect({ root: data.root, cellId, name })}
+            />
+          ) : (
+            <>
           {showOnboarding && (
             <ol className="grid gap-3 sm:grid-cols-3">
               {CONSOLE_STEPS.map((step, index) => (
@@ -1290,6 +1308,8 @@ function ConsoleArea({
               )}
 
             </div>
+          )}
+            </>
           )}
         </section>
 

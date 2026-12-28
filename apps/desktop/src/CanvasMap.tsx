@@ -1,0 +1,253 @@
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+
+import { layoutProjectGraph, NODE_H, NODE_W, type NodeBadge } from "./canvasLayout.js";
+import type { ProjectTree } from "./projectTree.js";
+
+interface CanvasProps {
+  readonly root: string;
+  readonly projectName: string;
+  readonly tree: ProjectTree;
+  readonly selectedCellId: string | null;
+  readonly onSelectCell: (cellId: string, name: string) => void;
+}
+
+const BADGE_TEXT: Record<NodeBadge, string> = {
+  done: "已完成",
+  active: "进行中",
+  idle: "待开始",
+};
+
+const BADGE_CLASS: Record<NodeBadge, string> = {
+  done: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  active: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  idle: "bg-slate-100 text-slate-500 ring-slate-200",
+};
+
+/**
+ * The Project's structure as a node graph. Only ownership edges exist because only ownership is
+ * declared; the mock-up's reference and counter-evidence edges wait for the owner to hand over
+ * relations, and the legend says「未提供」instead of drawing a stand-in line.
+ */
+export function CanvasMap({
+  root,
+  projectName,
+  tree,
+  selectedCellId,
+  onSelectCell,
+}: CanvasProps): ReactElement {
+  const graph = useMemo(() => layoutProjectGraph(tree, projectName), [projectName, tree]);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const viewport = useRef<HTMLDivElement | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  // 一屏放得下就别让人先拖：图比可视区宽时按比例缩到能看全，缩放比例照实显示。
+  useEffect(() => {
+    const width = viewport.current?.clientWidth ?? 0;
+    if (width === 0) return;
+    const usable = width - 32;
+    setZoom(usable >= graph.width ? 1 : Math.max(0.5, Number((usable / graph.width).toFixed(2))));
+    setPan({ x: 0, y: 0 });
+  }, [graph.width]);
+
+  const step = (delta: number): void => {
+    setZoom((current) => Math.min(1.5, Math.max(0.5, Number((current + delta).toFixed(2)))));
+  };
+
+  return (
+    <div
+      data-testid="canvas-map"
+      className="flex min-h-[520px] flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-[var(--bh-shadow-card)]"
+    >
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-slate-700">
+          <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" aria-hidden="true" />
+          <span className="truncate">{projectName}</span>
+        </span>
+        <span className="truncate text-[10px] text-slate-400">{root}</span>
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            type="button"
+            disabled
+            title="跨分支引用与阴性反证要 Core 给出关系数据，这一版只有真实归属树"
+            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-300"
+          >
+            显示全部引用 · 未提供
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              step(-0.1);
+            }}
+            className="rounded-md border border-slate-200 px-2 py-1 text-[12px] text-slate-600 hover:bg-slate-50"
+          >
+            －
+          </button>
+          <span className="w-10 text-center text-[11px] text-slate-500">
+            {String(Math.round(zoom * 100))}%
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              step(0.1);
+            }}
+            className="rounded-md border border-slate-200 px-2 py-1 text-[12px] text-slate-600 hover:bg-slate-50"
+          >
+            ＋
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }}
+            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+          >
+            复位
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-3 py-1.5 text-[10px] text-slate-500">
+        <span className="flex items-center gap-1">
+          <span className="h-px w-5 bg-slate-400" aria-hidden="true" />
+          真实归属树
+        </span>
+        <span className="flex items-center gap-1 text-slate-400">
+          <span className="h-px w-5 border-t border-dashed border-violet-300" aria-hidden="true" />
+          跨分支引用（未提供）
+        </span>
+        <span className="flex items-center gap-1 text-slate-400">
+          <span className="h-px w-5 border-t border-dashed border-rose-300" aria-hidden="true" />
+          阴性反证（未提供）
+        </span>
+        <span className="ml-auto">节点状态由该分支已登记研究推得，不是 owner 声明的状态</span>
+      </div>
+
+      <div
+        ref={viewport}
+        data-testid="canvas-viewport"
+        onMouseDown={(event) => {
+          drag.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+          setDragging(true);
+        }}
+        onMouseMove={(event) => {
+          const start = drag.current;
+          if (start === null) return;
+          setPan({
+            x: start.panX + event.clientX - start.x,
+            y: start.panY + event.clientY - start.y,
+          });
+        }}
+        onMouseUp={() => {
+          drag.current = null;
+          setDragging(false);
+        }}
+        onMouseLeave={() => {
+          drag.current = null;
+          setDragging(false);
+        }}
+        className={`relative min-h-0 flex-1 overflow-hidden rounded-b-2xl bg-[radial-gradient(#dfe5ee_1.1px,transparent_1.1px)] [background-size:22px_22px] ${
+          dragging ? "cursor-grabbing" : "cursor-grab"
+        }`}
+      >
+        <div
+          style={{
+            width: `${String(graph.width)}px`,
+            height: `${String(graph.height)}px`,
+            transform: `translate(${String(pan.x)}px, ${String(pan.y)}px) scale(${String(zoom)})`,
+            transformOrigin: "0 0",
+          }}
+          className="absolute left-0 top-0"
+        >
+          <svg
+            width={graph.width}
+            height={graph.height}
+            className="absolute left-0 top-0"
+            aria-hidden="true"
+          >
+            {graph.edges.map((edge) => (
+              <path
+                key={`${edge.from}-${edge.to}`}
+                d={edge.path}
+                fill="none"
+                stroke="#cbd5e1"
+                strokeWidth={1.6}
+              />
+            ))}
+          </svg>
+
+          {graph.nodes.map((node) => {
+            const anchor = node.id === "project";
+            const selected = node.id === selectedCellId;
+            return (
+              <div
+                key={node.id}
+                style={{
+                  left: `${String(node.x)}px`,
+                  top: `${String(node.y)}px`,
+                  width: `${String(NODE_W)}px`,
+                  height: `${String(NODE_H)}px`,
+                }}
+                className="absolute"
+              >
+                {anchor ? (
+                  <div className="flex h-full flex-col justify-center rounded-2xl bg-slate-900 px-3 py-2 text-white shadow-lg">
+                    <p className="text-[10px] text-slate-300">项目</p>
+                    <p className="truncate text-[13px] font-medium">{node.label}</p>
+                    <p className="mt-0.5 truncate text-[10px] text-slate-400">{node.subtitle}</p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="canvas-node"
+                    data-cell-id={node.id}
+                    data-badge={node.badge}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelectCell(node.id, node.label);
+                    }}
+                    className={`flex h-full w-full flex-col rounded-xl border bg-white px-2.5 py-2 text-left shadow-sm transition ${
+                      selected
+                        ? "border-indigo-400 ring-2 ring-indigo-200"
+                        : "border-slate-200 hover:border-indigo-300"
+                    }`}
+                  >
+                    <span className="flex items-start justify-between gap-1">
+                      <span className="line-clamp-2 text-[12px] font-medium leading-4 text-slate-800">
+                        {node.label}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] ring-1 ${BADGE_CLASS[node.badge]}`}
+                      >
+                        {BADGE_TEXT[node.badge]}
+                      </span>
+                    </span>
+                    {node.subtitle !== null && node.subtitle !== "" ? (
+                      <span className="mt-1 line-clamp-2 text-[10px] leading-3.5 text-slate-500">
+                        {node.subtitle}
+                      </span>
+                    ) : (
+                      <span className="mt-1 text-[10px] text-slate-400">未登记研究问题</span>
+                    )}
+                    <span className="mt-auto flex items-center gap-2 text-[9px] text-slate-400">
+                      <span>{node.records} 条记录</span>
+                      <span>{node.research} 条研究</span>
+                    </span>
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {tree.branchCount === 0 && (
+          <p className="absolute left-1/2 top-8 -translate-x-1/2 rounded-lg border border-dashed border-slate-300 bg-white/90 px-3 py-2 text-[11px] text-slate-500">
+            这个项目还没有研究分支：初始化项目或在该目录建分支后，归属树会出现在这里。
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
