@@ -39,7 +39,7 @@ pub use core_requests::{
     read_core_requests, state_root, CoreRequest, REQUESTS_DIR, STATE_DIR, STATE_ENV,
 };
 pub use model_probe::{parse_doctor, probe_argv, ProbeReport};
-pub use opid::{operation_id, sha256_hex};
+pub use opid::{operation_id, sha256_hex, turn_operation_id};
 pub use owner::{
     cell_show_argv, cells_argv, discover_argv, init_argv, is_project_not_found, locate_argv,
     parse_cell_detail, parse_cells, parse_discovery, parse_init, parse_locate,
@@ -49,7 +49,7 @@ pub use owner::{
 };
 pub use profile::{ConnectionProfile, ProfileError, Transport};
 pub use receptor::{
-    continue_argv, events_argv, runs_argv, start_argv, validate_loopback_url, validate_scope,
+    continue_argv, events_argv, receipt_argv, runs_argv, start_argv, validate_loopback_url, validate_scope,
     ReceptorError, BH_RECEPTOR,
 };
 pub use reconcile::{AckOutcome, OwnerProof, ReconcileDialog, ReconcileState};

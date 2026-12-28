@@ -28,6 +28,19 @@ pub fn operation_id(scope: &str, parts: &[&str]) -> String {
     Uuid::new_v5(&OPERATION_NAMESPACE, name.as_bytes()).to_string()
 }
 
+/// One logical submission, not its text, route or conversation. Reusing this ID
+/// with a changed body must reach the same Ledger key and fail its fingerprint check.
+/// # Errors
+/// Rejects non-canonical UUIDv4 submission IDs.
+pub fn turn_operation_id(submission_id: &str) -> Result<String, &'static str> {
+    let id = Uuid::parse_str(submission_id).map_err(|_| "invalid submission UUID")?;
+    if id.get_version_num() != 4 || id.get_variant() != uuid::Variant::RFC4122
+        || id.to_string() != submission_id {
+        return Err("submission UUID must be canonical v4");
+    }
+    Ok(operation_id("receptor.submission.v2", &[submission_id]))
+}
+
 /// Lowercase hex SHA-256 of a byte slice (evidence digests, drift bars).
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -64,6 +77,16 @@ mod tests {
             operation_id("run", &["a-b", "c"]),
             operation_id("run", &["a", "b-c"])
         );
+    }
+
+    #[test]
+    fn turn_ids_bind_intent_not_text_or_route() {
+        let a = "51dd6853-5aa5-4fa8-80c6-83d4b5772dfb";
+        let b = "50ef481f-0c79-4d79-a5fc-3476997a2425";
+        assert_eq!(turn_operation_id(a), turn_operation_id(a));
+        assert_ne!(turn_operation_id(a), turn_operation_id(b));
+        assert!(turn_operation_id("check").is_err());
+        assert!(turn_operation_id("51dd6853-5aa5-5fa8-80c6-83d4b5772dfb").is_err());
     }
 
     #[test]

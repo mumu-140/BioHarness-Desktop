@@ -11,10 +11,12 @@ import {
   continueTurn,
   listRuns,
   readRunEvents,
+  recoverTurn,
   startLocalReceptor,
   startTurn,
   toBridgeError,
   type StartReceipt,
+  type IntakeReceipt,
 } from "./ipc.js";
 import {
   busyConversationMessage,
@@ -27,6 +29,8 @@ import {
   transcriptRows,
   type RunPoll,
 } from "./researchRun.js";
+
+import { SubmissionGate } from "./submission.js";
 
 const POLL_WAIT_MS = 8000;
 const POLL_ROUNDS = 24;
@@ -67,6 +71,8 @@ export function ResearchRunPanel({
   const [poll, setPoll] = useState<RunPoll | null>(null);
   const [receipt, setReceipt] = useState<StartReceipt | null>(null);
   const mounted = useRef(true);
+  const gate = useRef(new SubmissionGate());
+  const [recovered, setRecovered] = useState<IntakeReceipt | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -81,6 +87,7 @@ export function ResearchRunPanel({
     setReceipt(null);
     setPhase("idle");
     setError(null);
+    setRecovered(null);
   }, [question]);
 
   const follow = async (url: string, tokenFile: string, runId: string): Promise<void> => {
@@ -113,7 +120,7 @@ export function ResearchRunPanel({
     }
   };
 
-  const runTurn = async (kind: "start" | "continue", text: string): Promise<void> => {
+  const runTurn = async (kind: "start" | "continue", text: string, clickCount: number): Promise<void> => {
     if (cellId === null) {
       setError("这条研究没有登记到分支：先把它登记进一个 Cell，再开始一轮");
       return;
@@ -122,9 +129,12 @@ export function ResearchRunPanel({
       setError("先写清楚这一轮要问什么");
       return;
     }
+    const submissionId = gate.current.begin(clickCount);
+    if (submissionId === null) return;
     setError(null);
     setPoll(null);
     setReceipt(null);
+    setRecovered(null);
     setPhase("busy");
     try {
       setLabel(kind === "start" ? "正在确保本机 Receptor 就绪…" : "正在读取这一支的对话…");
@@ -140,6 +150,7 @@ export function ResearchRunPanel({
           url,
           tokenFile,
           userMessage: text,
+          submissionId,
           mode: "research",
           projectRoot: root,
           cellId,
@@ -164,7 +175,7 @@ export function ResearchRunPanel({
       }
       setLabel(`正在把这一句发进 ${latest.conversation_id}…`);
       const raw = JSON.parse(
-        await continueTurn(rawProfile, url, tokenFile, latest.conversation_id, text),
+        await continueTurn(rawProfile, url, tokenFile, latest.conversation_id, text, submissionId),
       ) as StartReceipt;
       if (raw.ok === false) {
         throw raw.error ?? "owner 拒绝续跑，但没有给出原因";
@@ -181,9 +192,30 @@ export function ResearchRunPanel({
         setPhase("idle");
       }
     } finally {
+      gate.current.end();
       if (mounted.current) {
         setLabel("");
       }
+    }
+  };
+
+  const recover = async (retry: boolean, clickCount: number): Promise<void> => {
+    if (gate.current.begin(clickCount) === null) return;
+    setPhase("busy");
+    setError(null);
+    try {
+      const service = await startLocalReceptor(rawProfile, root);
+      if (!service.running || service.url === undefined || service.tokenFile === undefined) {
+        throw "本机 Receptor 未就绪，无法核对原提交";
+      }
+      const result = await recoverTurn(rawProfile, service.url, service.tokenFile, retry ? message : null,
+        retry ? recovered?.submission_key ?? null : null);
+      if (mounted.current) setRecovered(result);
+    } catch (caught: unknown) {
+      if (mounted.current) setError(toBridgeError(caught).message);
+    } finally {
+      gate.current.end();
+      if (mounted.current) setPhase("idle");
     }
   };
 
@@ -211,7 +243,7 @@ export function ResearchRunPanel({
         <button
           type="button"
           disabled={busy || cellId === null}
-          onClick={() => void runTurn("start", message)}
+          onClick={(event) => void runTurn("start", message, event.detail)}
           className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
           开始新问题
@@ -219,20 +251,40 @@ export function ResearchRunPanel({
         <button
           type="button"
           disabled={busy || cellId === null}
-          onClick={() => {
+          onClick={(event) => {
+            if (event.detail > 1) return;
             // Continue needs a message of its own: the branch's question is already recorded,
             // so the composer offers Core's own next step instead of replaying it.
             const next = message.trim() === "" ? draftContinuePrompt(action) : message;
             setMessage(next);
-            void runTurn("continue", next);
+            void runTurn("continue", next, event.detail);
           }}
           className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 transition hover:border-slate-300 disabled:cursor-not-allowed disabled:text-slate-300"
         >
           继续研究
         </button>
+        <button type="button" disabled={busy} onClick={(event) => void recover(false, event.detail)}
+          className="bh-btn">
+          查询上一提交回执
+        </button>
+        {recovered?.intake_state === "ABSENT" && (
+          <button type="button" disabled={busy || message.trim() === ""} onClick={(event) => void recover(true, event.detail)}
+            className="bh-btn">
+            使用原目标、当前原文重试同一次提交
+          </button>
+        )}
         {label !== "" && <span className="text-[10px] text-slate-500">{label}</span>}
       </div>
 
+      {recovered !== null && (
+        <p className="mt-2 break-all text-xs text-slate-600">
+          Owner 上一提交（非当前研究归属推断）：{recovered.intake_state}
+          {recovered.run_id !== undefined && ` · ${recovered.run_id}`}
+          {recovered.conversation_id !== undefined && ` · ${recovered.conversation_id}`}
+          {recovered.run_state !== undefined && ` · 执行 ${recovered.run_state}`}
+          {recovered.context !== undefined && ` · 原目标 ${JSON.stringify(recovered.context)}`}
+        </p>
+      )}
       {cellId === null && (
         <p className="mt-2 text-[10px] leading-5 text-amber-700">
           这条研究还没有登记到分支：没有 Cell 就没有写归属，这一块先不发起。
@@ -251,7 +303,7 @@ export function ResearchRunPanel({
             {receipt?.conversation_id !== undefined && (
               <code className="font-mono text-slate-400">{receipt.conversation_id}</code>
             )}
-            {receipt?.duplicate === true && <span>（重复点击，同一轮）</span>}
+            {receipt?.duplicate === true && <span>（同一次提交的原回执）</span>}
           </p>
           {layers !== null && (
             <p className="flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -287,7 +339,7 @@ export function ResearchRunPanel({
           )}
           {phase === "stalled" && (
             <p className="text-[10px] leading-5 text-amber-700">
-              这一轮读到时限即停：宿主上的运行不受影响，重新点一次可以接着读。
+              这一轮读到时限即停：宿主上的运行不受影响。请查询回执或在执行追踪中读取事件，不要重新提交。
             </p>
           )}
         </div>

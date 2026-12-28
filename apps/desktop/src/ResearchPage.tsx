@@ -232,6 +232,7 @@ export function ResearchPage({
       )}
 
       <ResearchRunPanel
+        key={JSON.stringify([root, cellId, request.requestId])}
         rawProfile={rawProfile}
         root={root}
         cellId={cellId}

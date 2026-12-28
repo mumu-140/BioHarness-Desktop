@@ -14,6 +14,7 @@
 //! pool", not "awaitable business logic".
 
 pub mod runner;
+mod turn_intake;
 
 use std::io::Write;
 
@@ -21,12 +22,12 @@ use tauri::Manager;
 
 use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv,
-    continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, init_argv,
+    core_now_argv, discover_argv, ensure_advisor, events_argv, init_argv,
     is_project_not_found, locate_argv, model_config, parse_cell_detail, parse_cells,
     parse_core_now, parse_discovery, parse_doctor, parse_init, parse_locate, parse_record_document,
     pick_port, plan_sidecar_with_direct, probe_argv, pump_stream, read_core_requests,
     read_model_config, record_read_argv, request_link_argv, runs_argv, serves_same_scope,
-    start_argv, wait_until_listening, write_model_config, BindingSet, ConnectionProfile,
+    wait_until_listening, write_model_config, BindingSet, ConnectionProfile,
     CoreNowOutcome, Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus,
     SshHop, Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
@@ -570,20 +571,21 @@ fn extract_json(payload: &str) -> String {
 /// This is the other half of "resumable from the UI": the listing says which conversation
 /// was cut off, and this sends the next turn into that same conversation. The owner refuses
 /// an empty message on purpose — resuming must never replay a side-effecting prior turn, so
-/// the caller has to say something new. The idempotency key is derived from
-/// (conversation, message), which makes a double click a duplicate ACK instead of a second
-/// turn.
+/// the caller has to supply actual text. A new logical submission has a new ID;
+/// a retry uses the same ID and exact payload.
 ///
 /// # Errors
 /// Returns validation, transport and owner refusals verbatim; a body that is not JSON is
 /// refused rather than passed to the renderer as an accepted turn.
 #[tauri::command(async)]
 fn continue_turn(
+    app: tauri::AppHandle,
     raw_profile: String,
     url: String,
     token_file: String,
     conversation_id: String,
     user_message: String,
+    submission_id: String,
 ) -> Result<String, String> {
     if user_message.trim().is_empty() {
         return Err("续跑必须附带新的用户输入，不接受空消息重放上一轮".to_owned());
@@ -591,28 +593,12 @@ fn continue_turn(
     if user_message.chars().count() > 20_000 {
         return Err("续跑输入超过 20000 字符".to_owned());
     }
-    let key = desktop_bridge::operation_id("receptor.continue", &[&conversation_id, &user_message]);
-    let owner_args = continue_argv(&url, &token_file, &conversation_id, &key)
-        .map_err(|error| error.to_string())?;
     let profile = profile_from(&raw_profile)?;
-    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
     let body = serde_json::json!({
         "conversation_id": conversation_id,
         "user_message": user_message,
-    })
-    .to_string();
-
-    let budget = std::time::Duration::from_secs(180);
-    let output = runner::run_program_with_stdin(&argv, &body, budget)?;
-    if output.timed_out {
-        return Err(
-            "续跑请求 180 秒内没有得到 owner 的受理回执；检查 owner 状态后再决定是否重试"
-                .to_owned(),
-        );
-    }
-    let receipt: serde_json::Value =
-        serde_json::from_str(&output.stdout).map_err(|_| owner_refusal(&output.stdout))?;
-    serde_json::to_string(&receipt).map_err(|error| error.to_string())
+    });
+    turn_intake::submit(&app, &profile, &url, &token_file, &submission_id, &body)
 }
 
 /// One readable line for an owner call that did not answer with a receipt.
@@ -675,13 +661,14 @@ fn owner_http_status(raw: &str) -> Option<String> {
 /// Returns validation, transport and owner refusals verbatim; a receipt that is not JSON is
 /// refused rather than shown as an accepted turn.
 #[tauri::command(async)]
-fn start_turn(raw_profile: String, request: String) -> Result<String, String> {
+fn start_turn(app: tauri::AppHandle, raw_profile: String, request: String) -> Result<String, String> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct StartRequest {
         url: String,
         token_file: String,
         user_message: String,
+        submission_id: String,
         mode: String,
         route: Option<String>,
         project_root: Option<String>,
@@ -729,19 +716,7 @@ fn start_turn(raw_profile: String, request: String) -> Result<String, String> {
         }
     };
 
-    let key = desktop_bridge::operation_id(
-        "receptor.start",
-        &[
-            &mode,
-            scope.as_ref().map_or("", |(root, _)| root.as_str()),
-            scope.as_ref().map_or("", |(_, cell)| cell.as_str()),
-            &user_message,
-        ],
-    );
-    let owner_args =
-        start_argv(&request.url, &request.token_file, &key).map_err(|error| error.to_string())?;
     let profile = profile_from(&raw_profile)?;
-    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
 
     let mut body = serde_json::json!({
         "user_message": user_message,
@@ -753,17 +728,22 @@ fn start_turn(raw_profile: String, request: String) -> Result<String, String> {
         body["cell_id"] = serde_json::Value::String(cell.clone());
     }
 
-    let budget = std::time::Duration::from_secs(180);
-    let output = runner::run_program_with_stdin(&argv, &body.to_string(), budget)?;
-    if output.timed_out {
-        return Err(
-            "180 秒内没有得到 owner 的受理回执；先去「执行追踪」确认这一轮是否已经起来，再决定是否重试"
-                .to_owned(),
-        );
-    }
-    let receipt: serde_json::Value =
-        serde_json::from_str(&output.stdout).map_err(|_| owner_refusal(&output.stdout))?;
-    serde_json::to_string(&receipt).map_err(|error| error.to_string())
+    turn_intake::submit(&app, &profile, &request.url, &request.token_file,
+        &request.submission_id, &body)
+}
+
+/// Read the precise previous intake; explicitly retry only its unchanged payload.
+#[tauri::command(async)]
+fn recover_turn(
+    app: tauri::AppHandle,
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    retry_message: Option<String>,
+    expected_key: Option<String>,
+) -> Result<String, String> {
+    let profile = profile_from(&raw_profile)?;
+    turn_intake::recover(&app, &profile, &url, &token_file, retry_message, expected_key)
 }
 
 /// List this host's runs for one Cell — the only honest way a relaunched app finds a session.
@@ -1509,6 +1489,7 @@ pub fn run() {
             list_runs,
             continue_turn,
             start_turn,
+            recover_turn,
             local_probe,
             bundled_engine,
             app_info,
