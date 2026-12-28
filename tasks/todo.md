@@ -715,7 +715,7 @@ The Windows click pass was possible because that machine was never locked. macOS
 - `App.tsx`：顶栏 `对话工作台 / 分屏联动 / 研究画布`，两栏 = 0.2.0 形态，三栏 = 加右栏。旧「研究分支」折叠块由左栏树取代。
 - 版本号 0.3.0（前端包 / `Cargo.toml` / `tauri.conf.json` / `Cargo.lock`）。
 - 门禁：`pnpm gate` 全绿（desktop 单测 54，新增 `projectTree.test.ts` 7 条）；CI 四 job pass。
-- 证据：`/Users/lili/bh-gui/evidence/v030a`（两栏 / 三栏 / 右栏项目文件 / 详情页 + 右栏当前研究），桩 IPC 无头 Chromium，1680×1050。
+- 证据：本机 `evidence/v030a`（两栏 / 三栏 / 右栏项目文件 / 详情页 + 右栏当前研究），桩 IPC 无头 Chromium，1680×1050，不入库。
 
 **这一轮明确没做**
 
