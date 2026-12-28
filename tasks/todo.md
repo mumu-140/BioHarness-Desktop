@@ -774,16 +774,17 @@ The Windows click pass was possible because that machine was never locked. macOS
 - 门禁 `pnpm gate` 全绿（desktop 单测 64 条 / 9 个文件：8 个旧 + canvasLayout 6 + theme 4）；CI 四 job pass。
 - macOS：`scripts/package-macos.sh --skip-engine`，tauri 内置 `bundle_dmg` 因 Finder -1712 超时不用，脚本改用 `hdiutil create -format UDZO` 手搓。产物 `BioHarness_0.3.0_arm64.dmg`（140,957,714 B，sha256 `efa80f43272c891fb4418c62383fdc59e97cb16996abacff64fb74cef77e20e2`）。
 - macOS 装机：`ditto` 覆盖 `/Applications/BioHarness.app`，Plist 0.3.0，载荷 `Contents/Resources/engine/bh-engine` 五个 CLI 齐全，终端直启 stderr 首行 `bundled_engine -> Some(".../engine/bh-engine")`、进程存活。锁屏状态下 `screencapture` 只能拍到壁纸，点击级截图待解锁后补。
-- Windows：`scripts/package-windows.ps1 -SkipEngine` 尚未跑成 —— 打包机 agent 后端整段无响应（shell / 文件读写 / CU 全部超时），待重启后补包与静默装机复验。
+- Windows：`scripts/package-windows.ps1 -SkipEngine`（载荷复用 0.2.0 的 `src-tauri/engine/bh-engine`，本轮改动全是前端与版本号，无 Rust / 引擎变更）。产物 `BioHarness_0.3.0_x64-setup.exe`（135,620,550 B，sha256 `300BBD72CE00F2395DA25027B8B688A5C7ED39C9BEFA542C8296EFA6EF281F82`，payload digest `6b140eb72d2623fe`/1295 文件）。
+- Windows 装机：`/S /D=` 静默装到安装目录，`ProductVersion` 0.3.0，载荷四个 CLI 齐全；启动后窗口标题「BioHarness 科研工作台」，首屏横幅「已使用安装包内置引擎 …\engine\bh-engine」，底栏 `v0.3.0 · windows/x86_64`。
 - 投递：云盘新文件夹「BioHarness 0.3.0 安装包」folder token `ScwGfDKy1l7AGedwd0KcS0uM6Bp`，已对客户群 `oc_81244d1a610d4263dd2a3be10c0af10c` 授 view。
   - macOS：https://my.feishu.cn/file/ZToDb9oYmoGyyBxKOk3c7wDI6Yi
   - 安装说明：https://my.feishu.cn/file/B8j9bchjIoyH3XxkMPDcEMZp6Vd
-  - Windows：待补。
+  - Windows：https://my.feishu.cn/file/QtYhbSD3ko3hKExryyucF1SY6sf
 - 对接群卡片：待双端齐后发（李梨名义，只发卡片不发文字）。
 
 **还开着**
 
-- [ ] Windows 0.3.0 安装包与静默装机复验（打包机需重启）。
+- [x] Windows 0.3.0 安装包与静默装机复验。
 - [ ] Mac Mini 解锁后补 0.3.0 装机点击级截图。
-- [ ] 对接群 0.3.0 卡片。
+- [ ] 对接群 0.3.0 卡片（文案待确认后发）。
 - [ ] 交付记录文档追加 0.3.0 章节。
