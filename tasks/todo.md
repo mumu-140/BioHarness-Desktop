@@ -729,3 +729,61 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [ ] 0.3.0-c 设置中心按 v7 分节，模型路由先做只读槽位与测试连通。
 - [ ] 0.3.0-d 深色令牌与切换。
 - [x] PR #38 已按「被甲方 v7 原型取代」关闭（comment 8147260037）。
+
+## 2026-12-28 0.3.0-b 研究画布（#51 / PR #52，`833ac7d`）
+
+甲方 v5 的画布是节点图，0.3.0-b 只画 Core 真有的东西：归属树 + 项目锚点。
+
+- `canvasLayout.ts`：`NODE_W=208` / `NODE_H=92` / 列间距 76 / 行间距 26 / 边距 28；`badgeOf` 三态（全 DELIVERED→已完成、有研究→进行中、无→待开始）；`layoutProjectGraph` 出 nodes / edges（贝塞尔 `M..C..`）/ 宽高。宽度按最深层级算，锚点占第 0 列。
+- `CanvasMap.tsx`：`overflow-hidden` viewport + stage 平移缩放；工具栏给项目名、根路径、「显示全部引用·未提供」disabled、缩放 0.5–1.5 步长 0.1、百分比与复位；图例四条（真实归属实线 / 跨分支引用未提供 / 阴性反证未提供 / 推导说明）；点阵网格；拖拽平移；点节点即选该研究。
+- 首帧按可视宽度自适应缩放：量 `viewport.clientWidth - 32`，不够就降到 `max(0.5, usable/graph.width)`，实测落 89%，右侧子分支不再被裁。
+- `App.tsx`：顶栏第三颗「研究画布」与侧栏入口都走 `console + view=canvas`（左树 + 画布）；旧独立 `CanvasArea` 从 App 摘掉，文件留着（`EvidenceArea` / `CellSelection` 还在用）。
+- 单测 `canvasLayout.test.ts` 6 条：空项目只有锚点、节点数 = Cell + 1、行列不重叠、徽标三态、未归属研究只计锚点。
+
+**这一轮明确没做**
+
+- 跨分支引用 / 阴性反证：Core 没有关系数据，画了就是假边，图例里只留「未提供」。
+- 「演示推演」假演示态：不做。甲方原型里的演示动效属于给客户看的示意，不进产品。
+
+## 2026-12-28 0.3.0-c 设置中心（#53 / PR #54，`071c14d`）
+
+按 v7 的两组八节重排 `SettingsArea.tsx`，左分节右内容（`lg:grid-cols-[228px_minmax(0,1fr)]`）。
+
+- 核心运行底座四节读真实值：模型与 API 路由（`model-route`：路由文件 / 当前模型 / 协议 / 地址 / 支持协议）、科研模块（已装载 CLI 走引擎自检 `module-clis` 实测）、项目与扫描根（`recentProjectRoots()` 读最近项目）、Core 与系统诊断（原四个 Panel 原样搬入）。
+- 扩展能力四节（Skills / Workflow / 工具 MCP·CLI / 知识库与记忆）标「待接通」，只放口径说明卡（`settings-placeholder`），不放点了不生效的下拉框。
+- 模型四类场景槽位（科研主对话 / 科学评审顾问 / 记忆向量化 / 原生 SDK 与多模态）写「未提供（需 model-api 0.3.0 路由链与 model-route-check 合同）」，等后端合同到位再通电。
+- 新增 `.bh-settings-nav` / `.bh-settings-group` / `.bh-settings-item[data-active][data-ready]` / `.bh-settings-badge`。
+- 默认分节落 `core`（原型落 `models`）：首次打开先让人看到本机真实自检，而不是一堆未提供的槽位。
+
+## 2026-12-28 0.3.0-d 深色模式（#55 / PR #56，`0a8a21e`）
+
+- `theme.ts`：`readTheme`（localStorage `bh.theme`，异常回落 light）/ `rememberTheme` / `applyTheme`（写 `documentElement.dataset.theme`）。
+- `App.tsx`：顶栏开关 `data-testid="theme-toggle"`、`aria-pressed`，文案「深色模式 / 浅色模式」，选择落盘。
+- `styles.css`：`[data-theme="dark"]` 整套令牌覆盖（ink / line / surface / canvas / brand / ok / warn / danger / side / shadow）；header 玻璃底与提示条底色提成令牌（`--bh-header-bg` / `--bh-header-line` / `--bh-empty-bg`）；侧栏选中项文字改 `--bh-side-ink-max`（原来用 `--bh-surface`，深色下是深字压深底）。
+- 0.2.0 遗留的 Tailwind 原子色统一映射到令牌（未分层规则压过 Tailwind 分层 utilities）：slate 的 300–900 文字、`bg-white`（含 /60 /70 /80 /90）、`bg-slate-50/100/900`、`border-slate-100/200/300`、`divide-slate-200`、amber / emerald / indigo / rose 各档、`.bh-mono`。
+- 单测 `theme.test.ts` 4 条：默认浅色、记住深色、非深色值不误判、`applyTheme` 两方向。
+
+**截图里的两个坑（无头 Chromium）**
+
+- `.bh-stack > *` 的入场动画 `bh-rise`（`both` 填充，opacity 0→1）在 virtual-time 下不推进，整块空白 → 桩里注入「关掉 animation / transition」的样式，只用于预览。
+- 140ms 过渡同理不推进，切深色后按钮停在浅色中间态，`getComputedStyle` 也读到白色 → 判定元素是否真切深色要看 `--bh-surface` 令牌值，不看截图观感。
+
+## 2026-12-28 0.3.0 双端打包与投递
+
+- 版本号统一 0.3.0：`apps/desktop/package.json`、根 `Cargo.toml`、`src-tauri/tauri.conf.json`、`Cargo.lock`（改 Cargo 版本后跑一次 `cargo metadata`）。
+- 门禁 `pnpm gate` 全绿（desktop 单测 64 条 / 9 个文件：8 个旧 + canvasLayout 6 + theme 4）；CI 四 job pass。
+- macOS：`scripts/package-macos.sh --skip-engine`，tauri 内置 `bundle_dmg` 因 Finder -1712 超时不用，脚本改用 `hdiutil create -format UDZO` 手搓。产物 `BioHarness_0.3.0_arm64.dmg`（140,957,714 B，sha256 `efa80f43272c891fb4418c62383fdc59e97cb16996abacff64fb74cef77e20e2`）。
+- macOS 装机：`ditto` 覆盖 `/Applications/BioHarness.app`，Plist 0.3.0，载荷 `Contents/Resources/engine/bh-engine` 五个 CLI 齐全，终端直启 stderr 首行 `bundled_engine -> Some(".../engine/bh-engine")`、进程存活。锁屏状态下 `screencapture` 只能拍到壁纸，点击级截图待解锁后补。
+- Windows：`scripts/package-windows.ps1 -SkipEngine` 尚未跑成 —— 打包机 agent 后端整段无响应（shell / 文件读写 / CU 全部超时），待重启后补包与静默装机复验。
+- 投递：云盘新文件夹「BioHarness 0.3.0 安装包」folder token `ScwGfDKy1l7AGedwd0KcS0uM6Bp`，已对客户群 `oc_81244d1a610d4263dd2a3be10c0af10c` 授 view。
+  - macOS：https://my.feishu.cn/file/ZToDb9oYmoGyyBxKOk3c7wDI6Yi
+  - 安装说明：https://my.feishu.cn/file/B8j9bchjIoyH3XxkMPDcEMZp6Vd
+  - Windows：待补。
+- 对接群卡片：待双端齐后发（李梨名义，只发卡片不发文字）。
+
+**还开着**
+
+- [ ] Windows 0.3.0 安装包与静默装机复验（打包机需重启）。
+- [ ] Mac Mini 解锁后补 0.3.0 装机点击级截图。
+- [ ] 对接群 0.3.0 卡片。
+- [ ] 交付记录文档追加 0.3.0 章节。
