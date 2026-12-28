@@ -788,3 +788,21 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [ ] Mac Mini 解锁后补 0.3.0 装机点击级截图。
 - [ ] 对接群 0.3.0 卡片（文案待确认后发）。
 - [ ] 交付记录文档追加 0.3.0 章节。
+
+## 2026-12-29 v0.4 纠偏总纲与后端稳定接口同步（供协作者接力）
+
+真机走查 `v0.3.0` 发现当前前端偏离 `v7` 工作台原型（0 条研究时无输入框死锁、模型配置藏在「执行追踪」、满屏过期只读文案、双层 9 项调试侧栏、分屏联动未接画布+对话），同时三大后端仓库 `origin/main` 已稳定合入多项可直接消费的新接口。本轮同步并交付以下基线：
+
+- **纠偏方案与分波次任务书**：[`docs/specs/PLAN-v04-workbench-remediation.md`](../docs/specs/PLAN-v04-workbench-remediation.md)（含 6 项偏差定位、v7 逐项对齐矩阵、Wave 1–3 可派单任务及真人端到端验收场景 A/B/C）。
+- **上游稳定基线刷新**：[`docs/COLLABORATOR-HANDOFF.md`](../docs/COLLABORATOR-HANDOFF.md) 与 [`docs/specs/SPEC-owner-contracts.md`](../docs/specs/SPEC-owner-contracts.md) 已同步至 2026-12-28 最新 `origin/main`：
+  - `BioHarness`（Core `0.2.1`）：`9a2067e`（PR #145 跨平台运行与 Windows UTF-8 管道 + PR #147 `owner_hint`）。
+  - `BioHarness-Projects`（`0.1.0`）：`2dbde84`（PR #19 新增 `bh-project file list` / `file read` 整文件 SHA-256 稳定接口与 `bh-project category *` 展示分类接口；Wave 2 直接消费，不自建文件读取器）。
+  - `BioHarness-Modules`：`f2c18e5`（`model-api 0.3.1`、`integration 0.4.11`、`receptor 0.1.0.dev19`、`scientific-review 0.9.3`、`workspace-hub 0.4.4`；同时明确标出 `Modules` PR #257 尚未合入 `main` 与 Desktop PR #57 仍为 Draft）。
+- **已顺手修复的 Windows 路径校验 Bug**：`packages/owner-contracts/src/index.ts` 的 `checkProfile` 对齐 `crates/desktop-bridge/src/path_rules.rs`，支持 Windows 盘符路径（`D:\...`）、UNC 与 verbatim 前缀，并补齐正反单测。
+
+**下一步（协作者按 Wave 接力）**
+
+- [ ] **Wave 1 (P0)**：清理 5 处过期只读文案 → 模型配置与宿主连接迁回设置中心 + 本机 Receptor 按需后台拉起 → 拆除 9 项外侧栏落地 v7 三栏壳层 → 首屏对话工作台直连 `streamRunEvents`，彻底解除 0 研究死锁。
+- [ ] **Wave 2 (P1)**：Rust 薄桥接补 `bh-project file {list,read}` / `cell create` / `category *` 与 `bh-receptor client {interrupt,ledger}` → 左栏多项目+分支+会话流 → 真分屏（画布+对话）→ 右栏项目文件树 + 右侧滑出证据抽屉。
+- [ ] **Wave 3 (P2)**：StyleKit 亮/暗令牌精修 + 全局单浮层快捷键。
+

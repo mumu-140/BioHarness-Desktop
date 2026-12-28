@@ -32,9 +32,46 @@ export type ProfileCheck = ProfileAcceptance | ProfileRejection;
 
 const ID_PATTERN = /^[a-z0-9._-]{1,64}$/;
 const HOST_PATTERN = /^[A-Za-z0-9._-]{1,253}$/;
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
+const DRIVE_ABSOLUTE_PATTERN = /^[A-Za-z]:[\\/]/;
 
 function reject(field: string, message: string): ProfileRejection {
   return { ok: false, field, message };
+}
+
+function isShareAbsolute(rest: string): boolean {
+  const segments = rest.split(/[\\/]/);
+  return (segments[0]?.length ?? 0) > 0 && (segments[1]?.length ?? 0) > 0;
+}
+
+/**
+ * Mirror `crates/desktop-bridge/src/path_rules.rs`: accept POSIX roots (`/opt/...`),
+ * Windows drive roots (`C:\...`, `C:/...`), UNC shares (`\\server\share`), and verbatim
+ * prefixes (`\\?\C:\...`, `\\?\UNC\server\share`).
+ */
+function isAbsolutePath(path: string): boolean {
+  if (path.startsWith("/")) {
+    return true;
+  }
+  if (path.startsWith("\\\\?\\UNC\\")) {
+    return isShareAbsolute(path.slice("\\\\?\\UNC\\".length));
+  }
+  if (path.startsWith("\\\\?\\")) {
+    const rest = path.slice("\\\\?\\".length);
+    return DRIVE_ABSOLUTE_PATTERN.test(rest) || isShareAbsolute(rest);
+  }
+  if (path.startsWith("\\\\")) {
+    return isShareAbsolute(path.slice(2));
+  }
+  return DRIVE_ABSOLUTE_PATTERN.test(path);
+}
+
+function hasParentSegment(path: string): boolean {
+  return path.split(/[\\/]/).includes("..");
+}
+
+function isSafeAbsolutePath(path: string): boolean {
+  return !CONTROL_CHAR_PATTERN.test(path) && isAbsolutePath(path) && !hasParentSegment(path);
 }
 
 /**
@@ -49,13 +86,13 @@ export function checkProfile(draft: ConnectionProfileDraft): ProfileCheck {
   if (name.length === 0) {
     return reject("displayName", "名称不能为空");
   }
-  if (name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) {
+  if (name.length > 120 || CONTROL_CHAR_PATTERN.test(name)) {
     return reject("displayName", "名称不得含控制字符，且不超过 120 字");
   }
   if (draft.transport === "local") {
     const binDir = draft.localBinDir?.trim();
     if (binDir !== undefined && binDir.length > 0) {
-      if (!binDir.startsWith("/") || binDir.split("/").includes("..")) {
+      if (!isSafeAbsolutePath(binDir)) {
         return reject("localBinDir", "本机 CLI 目录必须是绝对路径，且不含 ..");
       }
     }
@@ -71,7 +108,7 @@ export function checkProfile(draft: ConnectionProfileDraft): ProfileCheck {
   }
   const identity = draft.identityFile?.trim();
   if (identity !== undefined && identity.length > 0) {
-    if (!identity.startsWith("/") || identity.split("/").includes("..")) {
+    if (!isSafeAbsolutePath(identity)) {
       return reject("identityFile", "私钥路径必须是绝对路径，且不含 ..");
     }
   }

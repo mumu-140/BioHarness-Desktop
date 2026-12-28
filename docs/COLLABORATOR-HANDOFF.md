@@ -1,22 +1,29 @@
 # Collaborator Handoff & Onboarding Guide (`BioHarness-Desktop`)
 
-Last updated: 2026-12-21
+Last updated: 2026-12-29
 
-This guide summarizes the verified upstream baseline, repository access boundaries, workspace packaging defaults, and recommended first-PR slices so collaborators can start building `BioHarness-Desktop` immediately without ambiguity.
+This guide summarizes the verified upstream baseline, repository access boundaries, workspace packaging defaults, and active remediation / PR slices so collaborators can work on `BioHarness-Desktop` immediately without ambiguity.
 
 ---
 
-## 1. Current Baseline (2026-12-21)
+## 1. Current Baseline (2026-12-29)
 
-* **Repository stage**: Ready for **Task A1 (`D0`)** scaffolding. Architecture decisions (`ADR-001`, `ADR-002`), specs (`docs/specs/*`), quality contract (`CONSTRAINTS.md`), and sanitization gate (`scripts/sanitize-check.sh`) are in place.
-* **Track 0 (`NATIVE_OUTCOME_UNKNOWN` P0 safety gate) — Merged upstream**:
-  * Fixed in `BioHarness-Modules` **PR #241** (merge commit `548a57f1e0ad3289e3de91e8146cb9dd20d20ec0`, 2026-12-18) across `workspace_hub/mcp.py`, `receptor/owners.py`, and fault-injection regression suites (isolated CI: `workspace-hub` 186 passed; `receptor` 258 passed / 2 skipped; boundary & store tests passed).
-  * Track A (`D0`–`D2`) is **unblocked** from Track 0. New adapters (`Direct SSH`, hot-reloaded modules) and Desktop bridge tests must still keep `NATIVE_OUTCOME_UNKNOWN` / `DIRECT_OUTCOME_UNKNOWN` fault-injection coverage active.
-  * Note: Production host cutover is tracked separately from source merge; synthetic sandbox passes never substitute for independent scientific or production acceptance.
-* **Core `G64` (`bioharness-host now` read-only guarantee) — Fixed upstream**:
-  * Fixed in `BioHarness` (Core) **PR #143** (merge commit `d5960cb45cf81f58916fb7ad3e54e88fe54ee621`, 2026-12-11): `FileScienceStore` reads (`__init__`, `session`, missing request queries) no longer create `.bioharness` directories or lock files; writers create required directories only immediately before mutation.
-  * Desktop Bridge still keeps `core_now` ownership pre-checks and `FI-08` (`study-delta-empty-core`) canary regression tests as defense-in-depth against older Core versions or regressions.
-* **Remaining open upstream contract gaps**: `G20` / `O-2` (single-request full history), `CLIENT_SOURCE_CLI` (`bh-receptor client source`), `G42` (Cell derived reference edges), `G40` / `G09`, and `G31` / `G33` / `G51` remain open and must render explicit `UNAVAILABLE (Gap ID)` until closed in their owner repositories.
+* **Repository stage**: `v0.3.0` (`064fb9c`) shipped the Tauri v2 shell, Rust `desktop-bridge`, bundled engine packaging, and initial three-pane / canvas / settings / dark-mode slices, but real-machine verification revealed UX/architecture drift from the `v7` workbench design (see [`docs/specs/PLAN-v04-workbench-remediation.md`](specs/PLAN-v04-workbench-remediation.md) for the prioritized Wave 1–3 remediation checklist).
+* **Core (`BioHarness`, `0.2.1`) — Latest stable `origin/main` (`9a2067e`)**:
+  * Includes **PR #143** (`d5960cb`, `G64` read-only `FileScienceStore` fix), **PR #145** (`9a2067e`, C2 cross-platform runtime: unified `_platform.py`, LF record writes on all OSes, UTF-8 pinned piped stdio for Windows receipts, Windows concurrency & evidence close-boundary stable-field checks), and **PR #147** (`owner_hint` diagnostic propagation).
+  * Desktop Bridge still keeps `core_now` ownership pre-checks and `FI-08` (`study-delta-empty-core`) canary regression tests as defense-in-depth.
+* **Projects (`BioHarness-Projects`, `0.1.0`) — Latest stable `origin/main` (`2dbde84`)**:
+  * Includes **PR #19** (`2dbde84`, C1 Windows atomic store, junction/reparse-point link rejection, UTF-8 piped CLI stdio) and **two stable CLI surface groups now ready for Desktop v0.4**:
+    * **Workspace file browsing & bounded digest-verified reads**: `bh-project --root <R> file list [--path ""] [--limit N] [--offset 0]` (automatically excludes hidden `.bioharness/` and symlinks/junctions) and `bh-project --root <R> file read --path <P> [--max-bytes N] [--offset 0]` (returns whole-file `sha256`, `bytes`, `offset`, `returned_bytes`, `truncated`, `complete`, `next_offset`, `encoding`, plus text/base64 payload). Desktop should consume these owner CLIs directly for the right-rail Project Files tree and Evidence Drawer instead of writing custom filesystem readers in Rust.
+    * **Optional display categories (pure UI grouping, max 2 levels, direct children of entry Cell only)**: `bh-project --root <R> category {list, create, rename, move, assign, unassign, dissolve}`.
+    * Full Cell/T3/Request CLI suite remains stable: `init`, `locate`, `discover`, `project`, `enter`, `check [--deep]`, `operation`, `cell {create, list, show, capabilities}`, `record`, `record-read`, `link`, `request {link, owner}`.
+* **Modules (`BioHarness-Modules`) — Latest stable `origin/main` (`f2c18e5`)**:
+  * Includes **PR #241** (Track 0 `NATIVE_OUTCOME_UNKNOWN` P0 safety gate), **PR #252 / #253 / #255** (`bioharness-receptor 0.1.0.dev19`, `bioharness-module-integration 0.4.11`), **PR #264 / #266 / #268** (`bioharness-module-scientific-review 0.9.3` with Windows trace fix, `owner_hint` propagation, and `bioharness-model-api 0.3.1` ordered fallback-chain support), and **PR #271 / #272 / #273** (Hub catalog isolation for busy/retiring providers, Workspace-Hub Pueue terminal state normalization, and multi-node productization: `bh-mod node {export, bundle, bootstrap, preflight, enroll, execution-authorized, recover}`, `bh {connect, store, setup, config, doctor}`).
+  * Stable `bh-receptor client` actions on `origin/main`: `info`, `start`, `continue`, `interrupt`, `events`, `ledger`, `cell-entry`, `cell-activation`, `cell-candidates` (backed by loopback `/v1/{info, runs/start, runs/continue, runs/{id}, runs/{id}/interrupt, events, ledger, sources, cells/*}`).
+* **In-flight cross-repo dependencies (NOT yet on upstream `origin/main` — do not conflate with stable baseline)**:
+  * **`BioHarness-Modules` PR #257 (`feat/c4-generation-reload`, `OPEN` / Changes requested)**: holds `bh-receptor client ... runs` pagination, Tier 0 Direct SSH transport, Layer 2/3 Cell capability & ToolUniverse filtering, and Hub in-place generation reload. Keep any Desktop usage explicitly tracked against PR #257 until merged.
+  * **`BioHarness-Desktop` PR #57 (`DRAFT`)**: submission-intent vs. idempotent-retry separation, blocked on upstream `GET /v1/intake/receipt` / `bh-receptor client receipt`. Do not merge or ship standalone before the companion Receptor contract lands.
+* **Remaining open upstream contract gaps**: `G20` / `O-2` (single-request full history), `CLIENT_SOURCE_CLI` (`bh-receptor client source`), `G42` (Cell derived reference edges), `G40` / `G09`, `G47` / `G48` (multi-route list/delete/fallback CLI write surface), and `G31` / `G33` / `G51` remain open and must render explicit `UNAVAILABLE (Gap ID)` until closed in their owner repositories.
 
 ---
 
@@ -59,28 +66,34 @@ BioHarness-Desktop/
 
 ## 4. Recommended Pinned Upstream Baseline (`owner-pins.json`)
 
-When creating `packages/local-sandbox/owner-pins.json` (`SPEC-local-sandbox.md` §3.1), pin to these verified upstream `main` commits (as of 2026-12-21; resolve `<org>` to the repository owner organization):
+When creating or updating `packages/local-sandbox/owner-pins.json` (`SPEC-local-sandbox.md` §3.1) or building the bundled engine (`scripts/build-engine.sh` / `scripts/build-engine.ps1`), pin to these verified upstream `origin/main` commits (as of **2026-12-28**; resolve `<org>` to the repository owner organization):
 
-| Package | Upstream Repo | Subdirectory | Pinned Commit SHA | Key Inclusion |
+| Package | Upstream Repo | Subdirectory | Pinned Commit SHA | Version / Key Inclusion |
 | :--- | :--- | :--- | :--- | :--- |
-| `bioharness` | `BioHarness` | _(root)_ | `31e14f6d0f176ae3d0fd51a3b785d9a6924b1104` | Includes PR #143 (`G64` read-only store fix) |
-| `bioharness-projects` | `BioHarness-Projects` | _(root)_ | `cfe9fac860942ef302d07052128dde9024204784` | Frozen Project/Cell identity & CLI quickstart |
-| `bioharness-module-integration[hub,setup]` | `BioHarness-Modules` | `integration` | `35f847943634d21a99663871666f4270293d58e8` | Hub / Manager / Store / Config |
-| `bioharness-model-api` | `BioHarness-Modules` | `shared/model-api` | `35f847943634d21a99663871666f4270293d58e8` | Shared model routing layer |
-| `bioharness-receptor` | `BioHarness-Modules` | `integration/receptor` | `35f847943634d21a99663871666f4270293d58e8` | Includes PR #241 (Track 0 `NATIVE_OUTCOME_UNKNOWN` fix) |
+| `bioharness` | `BioHarness` | _(root)_ | `9a2067e9dd33d6841b48ad0b60aaf9b9843e4aec` | `0.2.1` — PR #143 (`G64` read-only store), PR #145 (C2 cross-platform runtime, UTF-8 piped stdio, Windows concurrency & evidence boundary), PR #147 (`owner_hint`) |
+| `bioharness-projects` | `BioHarness-Projects` | _(root)_ | `2dbde84cdec9a444733875113446f102c1eb4bbd` | `0.1.0` — PR #19 (C1 Windows atomic store, junction guard, UTF-8 stdio, `bh-project file {list,read}` with whole-file SHA-256, `bh-project category *`) |
+| `bioharness-module-integration[hub,setup]` | `BioHarness-Modules` | `integration` | `f2c18e52d14bd4f4711477e7bb66746c04c87ddd` | `0.4.11` — PR #271/#273 (Hub catalog isolation, multi-node `bh-mod node *` & `bh {connect,store,setup,config,doctor}`) |
+| `bioharness-model-api` | `BioHarness-Modules` | `shared/model-api` | `f2c18e52d14bd4f4711477e7bb66746c04c87ddd` | `0.3.1` — Ordered fallback-chain validation/expansion & multi-protocol routing |
+| `bioharness-receptor` | `BioHarness-Modules` | `integration/receptor` | `f2c18e52d14bd4f4711477e7bb66746c04c87ddd` | `0.1.0.dev19` — PR #241 (`NATIVE_OUTCOME_UNKNOWN`), PR #252/#253/#255 (T3 CAS & `client {info,start,continue,interrupt,events,ledger,cell-*}`) |
+| `bioharness-module-scientific-review` | `BioHarness-Modules` | `packages/bioharness-module-scientific-review` | `f2c18e52d14bd4f4711477e7bb66746c04c87ddd` | `0.9.3` — PR #264/#266/#268 (Windows trace fix, `owner_hint`, pins `model-api 0.3.1`) |
+| `bioharness-module-workspace-hub` | `BioHarness-Modules` | `packages/bioharness-module-workspace-hub` | `f2c18e52d14bd4f4711477e7bb66746c04c87ddd` | `0.4.4` — PR #272 (Pueue terminal job normalization & enrollment hardening) |
 
+> **Cross-repo branch note**: `BioHarness-Modules` PR #257 (`feat/c4-generation-reload`, still `OPEN` / Changes requested) carries `bh-receptor client ... runs`, Tier 0 Direct SSH, Layer 2/3 capability filtering, and Hub in-place generation reload. Do not list PR #257 commits as `origin/main` stable pins until merged.
 > **Private upstream note**: `BioHarness`, `BioHarness-Projects`, and `BioHarness-Modules` are currently private repositories. Running `local-sandbox` requires authenticated Git Read access (SSH key or fine-grained read token in local environment only) or offline wheels provided by maintainers. Never commit tokens or credentials into the repository.
 
 ---
 
-## 5. Recommended Reading Order & First PR Slices
+## 5. Recommended Reading Order & Active Remediation PR Slices
 
 1. Read [`AGENTS.md`](../AGENTS.md) and [`CONSTRAINTS.md`](../CONSTRAINTS.md) first (non-negotiable redlines & quality gates).
-2. Read [`tasks/plan.md`](../tasks/plan.md) and [`tasks/todo.md`](../tasks/todo.md) to pick an active slice.
-3. Read only the specs relevant to your active slice:
-   * **Slice 1 (`Task A1 / D0`)**: `docs/specs/CAPABILITY-MAP.md`, `docs/specs/SPEC-owner-contracts.md`, `docs/specs/SPEC-client-verification.md`.
-   * **Slice 2 (`Tasks A2–A3 / D1`)**: `docs/specs/SPEC-desktop-bridge.md`, `docs/specs/SPEC-local-sandbox.md`.
-   * **Slice 3 (`Task A4 / D2`)**: `docs/specs/PRD-DESKTOP.md`, `docs/specs/SPEC-shared-ui.md`, `docs/specs/SPEC-desktop-ui.md`.
+2. Read [`docs/specs/PLAN-v04-workbench-remediation.md`](specs/PLAN-v04-workbench-remediation.md) and [`tasks/todo.md`](../tasks/todo.md) to pick the active v0.4 remediation wave:
+   * **Wave 1 (P0)**: Unblock 0-research first-turn conversation, move model/host config into Settings, collapse 9-item debug sidebar into v7 three-pane shell, remove stale read-only banners.
+   * **Wave 2 (P1)**: Add thin Rust bridge bindings for stable upstream CLIs (`bh-project file {list,read}`, `cell create`, `category *`, `bh-receptor client {interrupt,ledger}`), wire true Split View (Canvas + Chat), real Project Files tree, and slide-over Evidence Drawer.
+   * **Wave 3 (P2)**: StyleKit light/dark tokens + global single-overlay keyboard shortcuts.
+3. Reference specs by slice:
+   * **Contracts & Verification**: `docs/specs/SPEC-owner-contracts.md`, `docs/specs/SPEC-client-verification.md`.
+   * **Bridge & Sandbox**: `docs/specs/SPEC-desktop-bridge.md`, `docs/specs/SPEC-local-sandbox.md`.
+   * **UI & Prototypes**: `docs/specs/PRD-DESKTOP.md`, `docs/specs/SPEC-shared-ui.md`, `docs/specs/SPEC-desktop-ui.md`.
 4. Before every PR:
-   * Run `./scripts/sanitize-check.sh` (must report `0 violations`).
-   * Keep PRs sliced cleanly per task/tab and include the four-tier honest verification block from [`docs/specs/SPEC-client-verification.md`](specs/SPEC-client-verification.md) §4 (never label synthetic sandbox checks as scientific or production acceptance).
+   * Run `pnpm gate` (`sanitize-check` 0 violations, `floor-guard`, `check:boundaries`, `typecheck`, `lint`, `test`) and `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`.
+   * Keep PRs sliced cleanly per task/wave and include the four-tier honest verification block from [`docs/specs/SPEC-client-verification.md`](specs/SPEC-client-verification.md) §4 (never label synthetic sandbox checks as scientific or production acceptance).
