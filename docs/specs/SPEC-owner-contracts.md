@@ -326,16 +326,16 @@ export interface OperationLookupResult {
   result?: unknown;
 }
 
-/** 可选纯展示分类（最多两级，严禁影响科学父子边或 Request 归属） */
+/** 可选纯展示分类（最多两级，严禁影响科学父子边或 Request 归属；对应 `bh-project category *`） */
 export interface DisplayCategory {
-  category_id: string;
+  category_id: CanonicalUuid;
   name: string;
-  parent_category_id: string | null;
+  parent_category_id: CanonicalUuid | null;
 }
 
 export interface DisplayAssignment {
   cell_id: CanonicalUuid;
-  category_id: string;
+  category_id: CanonicalUuid;
 }
 
 export interface ProjectDisplayState {
@@ -343,6 +343,40 @@ export interface ProjectDisplayState {
   project_id: CanonicalUuid;
   categories: DisplayCategory[];
   assignments: DisplayAssignment[];
+}
+
+/** `bh-project --root <R> file list [--path ""] [--limit N] [--offset 0]`（2026-12-26 PR #19 稳定接口） */
+export interface WorkspaceDirEntry {
+  name: string;
+  kind: "dir" | "file";
+  /** 目录为 null，普通文件为字节数；自动跳过隐藏条目（含 `.bioharness/`）及符号链接/junction */
+  bytes: number | null;
+}
+
+export interface WorkspaceDirListing {
+  path: string;
+  entries: WorkspaceDirEntry[];
+  offset: number;
+  truncated: boolean;
+  complete: boolean;
+  next_offset: number | null;
+}
+
+/** `bh-project --root <R> file read --path <P> [--max-bytes N] [--offset 0]`（2026-12-26 PR #19 稳定接口） */
+export interface WorkspaceFileRead {
+  path: string;
+  /** 无论是否分页截断，始终返回整文件 SHA-256 摘要 */
+  sha256: Sha256Hex;
+  bytes: number;
+  offset: number;
+  returned_bytes: number;
+  truncated: boolean;
+  complete: boolean;
+  next_offset: number | null;
+  /** 如 `"utf-8"` 或 `"binary"` */
+  encoding: string;
+  text: string | null;
+  content_base64: string | null;
 }
 ```
 

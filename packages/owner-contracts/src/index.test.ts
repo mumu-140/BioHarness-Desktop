@@ -112,20 +112,47 @@ describe("capability areas", () => {
 });
 
 describe("local transport profiles", () => {
-  it("accepts a local profile with an absolute bin directory", () => {
+  it("accepts a local profile with an absolute bin directory on POSIX or Windows", () => {
+    for (const localBinDir of [
+      "/opt/bioharness/venv/bin",
+      "D:\\apps\\BioHarness\\engine\\bh-engine",
+      "C:/apps/BioHarness/engine/bh-engine",
+      "\\\\server\\share\\bh-engine",
+      "\\\\?\\C:\\apps\\BioHarness\\engine\\bh-engine",
+    ]) {
+      const check = checkProfile({
+        id: "here",
+        displayName: "本机",
+        transport: "local",
+        localBinDir,
+      });
+      expect(check.ok, localBinDir).toBe(true);
+    }
+  });
+
+  it("accepts a Windows absolute identity path for SSH profiles", () => {
     const check = checkProfile({
-      id: "here",
-      displayName: "本机",
-      transport: "local",
-      localBinDir: "/opt/bioharness/venv/bin",
+      id: "srv",
+      displayName: "远端宿主",
+      transport: "ssh",
+      host: "h.example.org",
+      identityFile: "C:\\Users\\user\\.ssh\\id_ed25519",
     });
     expect(check.ok).toBe(true);
   });
 
-  it("refuses a relative or traversing bin directory", () => {
-    for (const localBinDir of ["bin", "/opt/../etc"]) {
+  it("refuses relative, bare-drive, control-char, or traversing bin directories", () => {
+    for (const localBinDir of [
+      "bin",
+      "C:",
+      "C:relative\\bin",
+      "\\\\server",
+      "/opt/../etc",
+      "C:\\opt\\..\\etc",
+      "D:\\apps\\bh\nengine",
+    ]) {
       const check = checkProfile({ id: "here", displayName: "本机", transport: "local", localBinDir });
-      expect(check.ok).toBe(false);
+      expect(check.ok, localBinDir).toBe(false);
       if (!check.ok) {
         expect(check.field).toBe("localBinDir");
       }
