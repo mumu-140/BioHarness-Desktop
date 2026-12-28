@@ -38,6 +38,7 @@ import {
   type KnownProject,
 } from "./projects.js";
 import { SettingsArea } from "./SettingsArea.js";
+import { applyTheme, readTheme, rememberTheme, type Theme } from "./theme.js";
 import { CapabilitiesArea, TraceArea, WorkflowArea } from "./ScienceAreas.js";
 import { SessionResume } from "./SessionResume.js";
 
@@ -105,6 +106,14 @@ type WorkspaceView = "chat" | "split" | "canvas";
 export function App(): ReactElement {
   const [area, setArea] = useState<AreaId>("console");
   const [view, setView] = useState<WorkspaceView>("chat");
+  const [theme, setTheme] = useState<Theme>(() => readTheme());
+
+  // Theme lives on the root element, so the shell, the panels and the ad-hoc areas all switch
+  // together; the choice is remembered per machine.
+  useEffect(() => {
+    applyTheme(theme);
+    rememberTheme(theme);
+  }, [theme]);
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [notice, setNotice] = useState<string | null>(null);
   const [engineDir, setEngineDir] = useState<string | null>(null);
@@ -310,6 +319,15 @@ export function App(): ReactElement {
                 研究画布
               </button>
             </div>
+            <button
+              type="button"
+              className="bh-btn bh-btn--ghost"
+              data-testid="theme-toggle"
+              aria-pressed={theme === "dark"}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? "浅色模式" : "深色模式"}
+            </button>
             <span className="bh-chip" title={active?.surface ?? "local"}>
               {SURFACE_LABEL[active?.surface ?? "local"] ?? "只读 owner"}
             </span>
