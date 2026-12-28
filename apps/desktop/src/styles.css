@@ -70,6 +70,12 @@
   --bh-radius: 12px;
   --bh-radius-sm: 9px;
   --bh-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -22px rgba(15, 23, 42, 0.35);
+
+  /* Glass surfaces: the sticky header and the quiet notice both need a translucent fill,
+     so the value itself is a token and the dark theme swaps it. */
+  --bh-header-bg: rgba(255, 255, 255, 0.78);
+  --bh-header-line: rgba(226, 232, 240, 0.9);
+  --bh-empty-bg: rgba(248, 250, 252, 0.7);
 }
 
 html,
@@ -218,7 +224,7 @@ body {
     rgba(99, 102, 241, 0.1) 62%,
     rgba(99, 102, 241, 0) 100%
   );
-  color: var(--bh-surface);
+  color: var(--bh-side-ink-max);
   box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.32);
 }
 
@@ -294,8 +300,8 @@ body {
   justify-content: space-between;
   gap: 16px;
   padding: 20px 30px 16px;
-  border-bottom: 1px solid rgba(226, 232, 240, 0.9);
-  background: rgba(255, 255, 255, 0.78);
+  border-bottom: 1px solid var(--bh-header-line);
+  background: var(--bh-header-bg);
   backdrop-filter: saturate(150%) blur(10px);
 }
 
@@ -579,7 +585,7 @@ body {
   gap: 10px;
   border: 1px dashed var(--bh-line-dashed);
   border-radius: var(--bh-radius);
-  background: rgba(248, 250, 252, 0.7);
+  background: var(--bh-empty-bg);
   padding: 12px 14px;
   font-size: 12px;
   line-height: 1.6;
@@ -766,4 +772,185 @@ body {
   color: var(--bh-ink-mute);
   font-size: 10.5px;
   font-weight: 500;
+}
+
+/* Dark theme --------------------------------------------------------------
+   One token set swapped on the root: every surface that reads a --bh-* token flips
+   without each component knowing it exists. The sidebar already has its own dark ramp,
+   so it only gets a touch darker to stay distinguishable from the canvas. */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bh-ink: #e6edf7;
+  --bh-ink-soft: #c2ccdb;
+  --bh-ink-mute: #93a1b5;
+  --bh-line: #253044;
+  --bh-line-soft: #1d2637;
+  --bh-surface: #131b28;
+  --bh-canvas: #0b1220;
+  --bh-brand: #8b93ff;
+  --bh-brand-soft: #1d2340;
+  --bh-brand-ink: #c7cbff;
+  --bh-ok: #34d399;
+  --bh-warn: #fbbf24;
+  --bh-danger: #fb7185;
+
+  --bh-ink-strong: #f1f5fb;
+  --bh-ink-2: #c8d2e0;
+  --bh-ink-faint: #7b8ba1;
+  --bh-ink-hint: #64748b;
+  --bh-line-strong: #2c3850;
+  --bh-line-stronger: #3b4a66;
+  --bh-line-dashed: #2a3548;
+
+  --bh-surface-alt: #161f2e;
+  --bh-surface-soft: #1b2434;
+  --bh-surface-quiet: #141c29;
+  --bh-surface-tint: #222c3f;
+  --bh-scroll: #33415a;
+  --bh-scroll-hover: #475870;
+  --bh-dot-idle: #64748b;
+
+  --bh-brand-bright: #a5b4fc;
+  --bh-brand-wash: #2a3256;
+  --bh-brand-deep: #e2e8ff;
+  --bh-brand-ring: #6366f1;
+  --bh-brand-glow: #22d3ee;
+  --bh-brand-grad-a: #6366f1;
+  --bh-brand-grad-hover-a: #7c7ff5;
+  --bh-brand-grad-hover-b: #4f46e5;
+  --bh-glow-a: #16203a;
+  --bh-glow-b: #122a33;
+  --bh-ok-soft: #0f2a22;
+  --bh-ok-ink: #6ee7b7;
+  --bh-warn-soft: #2a2113;
+
+  --bh-side-bg: #070d17;
+  --bh-side-bg-2: #0b1424;
+  --bh-side-bg-3: #080f1b;
+
+  --bh-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 30px -24px rgba(0, 0, 0, 0.9);
+
+  --bh-header-bg: rgba(11, 18, 32, 0.82);
+  --bh-header-line: rgba(37, 48, 68, 0.9);
+  --bh-empty-bg: rgba(20, 28, 41, 0.72);
+}
+
+/* The areas still carry Tailwind atoms from the 0.2.0 shell. Rather than rewrite every
+   component at once, the dark theme maps those atoms onto the tokens above — unlayered
+   rules win over Tailwind's layered utilities, so this is the whole sweep in one place. */
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800 {
+  color: var(--bh-ink-strong);
+}
+
+[data-theme="dark"] .text-slate-700,
+[data-theme="dark"] .text-slate-600 {
+  color: var(--bh-ink-soft);
+}
+
+[data-theme="dark"] .text-slate-500,
+[data-theme="dark"] .text-slate-400,
+[data-theme="dark"] .text-slate-300 {
+  color: var(--bh-ink-mute);
+}
+
+[data-theme="dark"] .bg-white,
+[data-theme="dark"] .bg-white\/60,
+[data-theme="dark"] .bg-white\/70,
+[data-theme="dark"] .bg-white\/80,
+[data-theme="dark"] .bg-white\/90 {
+  background-color: var(--bh-surface);
+}
+
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark"] .bg-slate-50\/60,
+[data-theme="dark"] .bg-slate-50\/70 {
+  background-color: var(--bh-surface-alt);
+}
+
+[data-theme="dark"] .bg-slate-100 {
+  background-color: var(--bh-surface-soft);
+}
+
+[data-theme="dark"] .bg-slate-900 {
+  background-color: #05080f;
+}
+
+[data-theme="dark"] .text-white {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .border-slate-100,
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-300 {
+  border-color: var(--bh-line);
+}
+
+[data-theme="dark"] .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--bh-line);
+}
+
+[data-theme="dark"] .bg-amber-50 {
+  background-color: #2a2113;
+}
+
+[data-theme="dark"] .bg-amber-100 {
+  background-color: #33280f;
+}
+
+[data-theme="dark"] .text-amber-700,
+[data-theme="dark"] .text-amber-800,
+[data-theme="dark"] .text-amber-900 {
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .border-amber-200,
+[data-theme="dark"] .border-amber-300,
+[data-theme="dark"] .border-amber-400 {
+  border-color: #7c5b12;
+}
+
+[data-theme="dark"] .bg-emerald-50 {
+  background-color: #0f2a22;
+}
+
+[data-theme="dark"] .text-emerald-700 {
+  color: #6ee7b7;
+}
+
+[data-theme="dark"] .bg-indigo-50 {
+  background-color: #1d2340;
+}
+
+[data-theme="dark"] .text-indigo-700 {
+  color: #c7cbff;
+}
+
+[data-theme="dark"] .border-indigo-200,
+[data-theme="dark"] .border-indigo-300,
+[data-theme="dark"] .ring-indigo-200 {
+  border-color: #3a4173;
+}
+
+[data-theme="dark"] .bg-rose-50 {
+  background-color: #2c1419;
+}
+
+[data-theme="dark"] .text-rose-800 {
+  color: #fda4af;
+}
+
+[data-theme="dark"] .border-rose-300 {
+  border-color: #7a2635;
+}
+
+[data-theme="dark"] .bg-slate-900 .text-white,
+[data-theme="dark"] .bh-empty-icon {
+  color: inherit;
+}
+
+[data-theme="dark"] .bh-mono {
+  background: var(--bh-surface-tint);
+  color: var(--bh-ink-2);
 }
