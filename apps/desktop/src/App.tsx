@@ -23,7 +23,10 @@ import { Panel, StatusBanner, type LayerReading } from "@bioharness/shared-ui";
 import { BindingsPanel } from "./BindingsPanel.js";
 import { busyLabel, useElapsed } from "./elapsed.js";
 import { CanvasArea, EvidenceArea, type CellSelection } from "./CellAreas.js";
+import { BranchTreeView } from "./BranchTree.js";
 import { ResearchPage } from "./ResearchPage.js";
+import { ResearchRail } from "./ResearchRail.js";
+import { buildProjectTree } from "./projectTree.js";
 import { parsePort, keepPortText } from "./inputs.js";
 import {
   mergeProjects,
@@ -95,8 +98,12 @@ function profileOf(form: FormState): FormState {
   return { ...form, sshPort: parsePort(form.sshPortText) ?? 22 };
 }
 
+/** Which workspace layout the operator is looking at; the mock-up's own three-way switch. */
+type WorkspaceView = "chat" | "split";
+
 export function App(): ReactElement {
   const [area, setArea] = useState<AreaId>("console");
+  const [view, setView] = useState<WorkspaceView>("chat");
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [notice, setNotice] = useState<string | null>(null);
   const [engineDir, setEngineDir] = useState<string | null>(null);
@@ -250,6 +257,45 @@ export function App(): ReactElement {
             <p className="bh-header-sub">{AREA_BLURB[area]}</p>
           </div>
           <div className="bh-header-meta">
+            <div
+              className="flex items-center gap-1 rounded-full border border-slate-200 bg-white p-0.5"
+              data-testid="workspace-view-switch"
+            >
+              {(
+                [
+                  { id: "chat", label: "对话工作台" },
+                  { id: "split", label: "分屏联动" },
+                ] as const
+              ).map((item) => {
+                const on = area === "console" && view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setArea("console");
+                      setView(item.id);
+                    }}
+                    aria-pressed={on}
+                    className={`rounded-full px-2.5 py-1 text-[11px] transition ${
+                      on ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setArea("canvas")}
+                aria-pressed={area === "canvas"}
+                className={`rounded-full px-2.5 py-1 text-[11px] transition ${
+                  area === "canvas" ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100"
+                }`}
+              >
+                研究画布
+              </button>
+            </div>
             <span className="bh-chip" title={active?.surface ?? "local"}>
               {SURFACE_LABEL[active?.surface ?? "local"] ?? "只读 owner"}
             </span>
@@ -345,6 +391,7 @@ export function App(): ReactElement {
         {area === "console" && (
           <ConsoleArea
             rawProfile={toBridgeJson(profile)}
+            view={view}
             root={root}
             onRootChange={setRoot}
             selection={selection}
@@ -648,6 +695,8 @@ const AREA_BLURB: Record<AreaId, string> = {
 
 interface ConsoleProps {
   readonly rawProfile: string;
+  /** `chat` keeps the two columns of the last release; `split` adds the live rail. */
+  readonly view: WorkspaceView;
   readonly root: string;
   readonly onRootChange: (value: string) => void;
   readonly selection: CellSelection | null;
@@ -691,6 +740,7 @@ function basename(path: string): string {
  */
 function ConsoleArea({
   rawProfile,
+  view,
   root,
   onRootChange,
   selection,
@@ -907,6 +957,8 @@ function ConsoleArea({
     openRequest !== null && rows !== null
       ? (rows.find((row) => row.requestId === openRequest) ?? null)
       : null;
+  const tree = data === null ? null : buildProjectTree(data.cells, rows ?? []);
+  const showRail = view === "split" && data !== null;
   const showOnboarding = currentRoot === null && projects.length === 0;
   const initPath = open.kind === "plain" || open.kind === "initBusy" ? open.path : null;
 
@@ -1036,7 +1088,13 @@ function ConsoleArea({
         </div>
       )}
 
-      <div className="mt-5 grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div
+        className={`mt-5 grid gap-4 ${
+          showRail
+            ? "xl:grid-cols-[248px_minmax(0,1fr)_300px]"
+            : "lg:grid-cols-[260px_minmax(0,1fr)]"
+        }`}
+      >
         <aside className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
           <p className="text-[11px] font-semibold text-slate-500">
             项目（{projects.length}）· 最近打开在前
@@ -1083,6 +1141,29 @@ function ConsoleArea({
               扫描告警 {where}：{reason}
             </p>
           ))}
+
+          {tree !== null && (
+            <div className="mt-3 border-t border-slate-200 pt-2">
+              <p className="text-[11px] font-semibold text-slate-500">
+                研究分支与已登记研究 · Cell 只是分支
+              </p>
+              <BranchTreeView
+                tree={tree}
+                selectionCellId={selection?.cellId ?? null}
+                openRequestId={openRequest}
+                onOpenRow={(requestId) => setOpenRequest(requestId)}
+                onSelectCell={(cellId, name) => {
+                  if (data === null) return;
+                  onSelect({ root: data.root, cellId, name });
+                }}
+              />
+              {data !== null && data.branchErrors.length > 0 && (
+                <p className="mt-2 text-[10px] leading-4 text-amber-700">
+                  有 {data.branchErrors.length} 个分支登记读取不全：{data.branchErrors[0]}
+                </p>
+              )}
+            </div>
+          )}
         </aside>
 
         <section className="min-w-0">
@@ -1208,60 +1289,22 @@ function ConsoleArea({
               </div>
               )}
 
-              <details className="rounded-xl border border-slate-200 bg-white px-3.5 py-2">
-                <summary className="cursor-pointer text-[11px] font-semibold text-slate-500">
-                  研究分支（{data.cells.length}）· Cell 是项目内部的小单元
-                </summary>
-                {data.cells.length === 0 && (
-                  <p className="mt-2 text-[11px] text-slate-500">这个项目还没有分支。</p>
-                )}
-                <ul className="mt-2 space-y-1">
-                  {data.cells.map((cell) => {
-                    const active = selection?.cellId === cell.cellId;
-                    return (
-                      <li
-                        key={cell.cellId}
-                        className={`rounded-lg border px-2.5 py-2 ${
-                          active ? "border-indigo-300 bg-indigo-50/60" : "border-slate-200"
-                        }`}
-                      >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <p className="text-[12px] text-slate-800">{cell.name}</p>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <span className="text-[10px] text-slate-400">
-                              记录 {cell.recordCount} 条
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSelect({ root: data.root, cellId: cell.cellId, name: cell.name })
-                              }
-                              className={`rounded-md border px-2 py-0.5 text-[10px] font-medium ${
-                                active
-                                  ? "border-indigo-500 bg-indigo-500 text-white"
-                                  : "border-slate-300 text-slate-600"
-                              }`}
-                            >
-                              {active ? "已选中" : "选中"}
-                            </button>
-                          </div>
-                        </div>
-                        <p className="mt-0.5 text-[10px] text-slate-500">
-                          {cell.question ?? "尚未填写科学问题"}
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {data.branchErrors.length > 0 && (
-                  <p className="mt-2 text-[10px] leading-4 text-amber-700">
-                    有 {data.branchErrors.length} 个分支的登记读取不全：{data.branchErrors[0]}
-                  </p>
-                )}
-              </details>
             </div>
           )}
         </section>
+
+        {showRail && data !== null && tree !== null && (
+          <ResearchRail
+            root={data.root}
+            tree={tree}
+            rows={rows ?? []}
+            openRow={detailRow}
+            selection={
+              selection === null ? null : { cellId: selection.cellId, name: selection.name }
+            }
+            onSelectCell={(cellId, name) => onSelect({ root: data.root, cellId, name })}
+          />
+        )}
       </div>
     </Panel>
   );
