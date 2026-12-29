@@ -23,6 +23,7 @@ import {
 } from "@bioharness/owner-contracts";
 
 import { busyLabel, useElapsed } from "./elapsed.js";
+import type { ToolCard } from "./conversationView.js";
 import { EvidenceDrawer } from "./EvidenceDrawer.js";
 import { ConversationWorkbench } from "./ConversationWorkbench.js";
 import type { CellSelection } from "./CellAreas.js";
@@ -157,6 +158,35 @@ export function App(): ReactElement {
     setSettingsTab(tab);
     setPane("settings");
   }, []);
+
+  // Wave 3 shortcuts: one handler at the shell, so they work from any pane.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!event.metaKey && !event.ctrlKey) {
+        if (event.key === "Escape" && drawerOpen) {
+          setDrawerOpen(false);
+        }
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "b") {
+        event.preventDefault();
+        setLeftOpen((open) => !open);
+      } else if (key === "j") {
+        event.preventDefault();
+        setRightOpen((open) => !open);
+      } else if (key === ",") {
+        event.preventDefault();
+        if (pane === "settings") {
+          setPane("chat");
+        } else {
+          openSettings("models");
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, openSettings, pane]);
 
   const hostState = !tauri ? "preview" : engineDir === null ? "warn" : "ready";
   const hostLabel =
@@ -300,17 +330,15 @@ export function App(): ReactElement {
             rightOpen={rightOpen}
             modelConfigured={modelConfigured}
             onOpenSettings={() => openSettings("models")}
+            drawerOpen={drawerOpen}
+            onOpenDrawer={() => setDrawerOpen(true)}
+            onCloseDrawer={() => setDrawerOpen(false)}
+            transport={form.transport}
+            onOpenChat={() => setPane("chat")}
           />
         )}
       </div>
 
-      <EvidenceDrawer
-        open={drawerOpen}
-        rawProfile={rawProfile}
-        transport={form.transport}
-        selection={selection}
-        onClose={() => setDrawerOpen(false)}
-      />
     </div>
   );
 }
@@ -352,6 +380,13 @@ function basename(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
+interface ConversationRef {
+  readonly id: string;
+  readonly mode: "chat" | "research";
+  readonly label: string;
+  readonly cellId: string | null;
+}
+
 interface WorkbenchProps {
   readonly rawProfile: string;
   readonly view: Exclude<ShellPane, "settings">;
@@ -363,6 +398,12 @@ interface WorkbenchProps {
   readonly rightOpen: boolean;
   readonly modelConfigured: boolean | null;
   readonly onOpenSettings: () => void;
+  readonly drawerOpen: boolean;
+  readonly onOpenDrawer: () => void;
+  readonly onCloseDrawer: () => void;
+  readonly transport: "local" | "ssh";
+  /** Canvas double-click hands the branch to the conversation pane. */
+  readonly onOpenChat: () => void;
 }
 
 /**
@@ -384,6 +425,11 @@ function Workbench({
   rightOpen,
   modelConfigured,
   onOpenSettings,
+  drawerOpen,
+  onOpenDrawer,
+  onCloseDrawer,
+  transport,
+  onOpenChat,
 }: WorkbenchProps): ReactElement {
   const [projects, setProjects] = useState<readonly KnownProject[]>(() =>
     mergeProjects(recentProjectRoots(), []),
@@ -403,7 +449,13 @@ function Workbench({
   const [pendingEntry, setPendingEntry] = useState<string | null>(null);
   const [openRequest, setOpenRequest] = useState<string | null>(null);
   const [chatMode, setChatMode] = useState(false);
+  const [conversations, setConversations] = useState<readonly ConversationRef[]>([]);
+  const [activeConversation, setActiveConversation] = useState<string | null>(null);
+  const [tools, setTools] = useState<readonly ToolCard[]>([]);
+  const [previewFile, setPreviewFile] = useState<string | null>(null);
   const token = useRef(0);
+
+  const activeCellRef = useRef<{ cellId: string; name: string } | null>(null);
 
   const openSeconds = useElapsed(open.kind === "checking" || open.kind === "initBusy");
   const loadSeconds = useElapsed(dataLoading);
@@ -588,6 +640,7 @@ function Workbench({
   const initPath = open.kind === "plain" || open.kind === "initBusy" ? open.path : null;
   const activeCell = selection !== null && selection.root === (data?.root ?? "") ? selection : null;
   const unbound = rows?.find((row) => row.cellId === null) ?? null;
+  activeCellRef.current = activeCell === null ? null : { cellId: activeCell.cellId, name: activeCell.name };
 
   const archive = useCallback(
     async (requestId: string): Promise<string> => {
@@ -602,8 +655,36 @@ function Workbench({
   const startChat = useCallback(() => {
     setChatMode(true);
     setOpenRequest(null);
+    setActiveConversation(null);
+    setTools([]);
     onSelect(null);
   }, [onSelect]);
+
+  const openConversation = useCallback((conversationId: string) => {
+    const found = conversations.find((item) => item.id === conversationId);
+    setActiveConversation(conversationId);
+    setChatMode(found === undefined || found.mode === "chat");
+    setOpenRequest(null);
+  }, [conversations]);
+
+  const noteConversation = useCallback(
+    (conversationId: string) => {
+      setConversations((previous) => {
+        if (previous.some((item) => item.id === conversationId)) return previous;
+        return [
+          {
+            id: conversationId,
+            mode: (chatMode ? "chat" : "research") as "chat" | "research",
+            label: chatMode ? "普通会话" : (activeCellRef.current?.name ?? "研究会话"),
+            cellId: chatMode ? null : (activeCellRef.current?.cellId ?? null),
+          },
+          ...previous,
+        ].slice(0, 20);
+      });
+      setActiveConversation(conversationId);
+    },
+    [chatMode],
+  );
 
   const selectCell = useCallback(
     (rootPath: string, cellId: string, name: string) => {
@@ -646,6 +727,13 @@ function Workbench({
           onScan={() => void scan()}
           scanErrors={scanErrors}
           loading={dataLoading}
+          sessions={conversations.map((item) => ({
+            id: item.id,
+            label: item.label,
+            mode: item.mode,
+            active: item.id === activeConversation,
+          }))}
+          onOpenSession={openConversation}
         />
       )}
 
@@ -771,9 +859,14 @@ function Workbench({
                 projectName={basename(data.root)}
                 tree={tree}
                 selectedCellId={activeCell?.cellId ?? null}
-                onSelectCell={(cellId, name) => {
+                  onSelectCell={(cellId, name) => {
                   if (data === null) return;
                   selectCell(data.root, cellId, name);
+                }}
+                onOpenCell={(cellId, name) => {
+                  if (data === null) return;
+                  selectCell(data.root, cellId, name);
+                  onOpenChat();
                 }}
               />
             </div>
@@ -793,6 +886,11 @@ function Workbench({
                     if (data === null) return;
                     selectCell(data.root, cellId, name);
                   }}
+                  onOpenCell={(cellId, name) => {
+                    if (data === null) return;
+                    selectCell(data.root, cellId, name);
+                    onOpenChat();
+                  }}
                 />
               ) : (
                 <p className="bh-loading">画布随 Project 打开。</p>
@@ -811,6 +909,9 @@ function Workbench({
               modelConfigured={modelConfigured}
               onOpenSettings={onOpenSettings}
               resetKey={`${data?.root ?? ""}:${chatMode ? "chat" : (activeCell?.cellId ?? "none")}`}
+              conversationId={activeConversation}
+              onConversation={noteConversation}
+              onTools={setTools}
             />
           </div>
         ) : (
@@ -827,20 +928,42 @@ function Workbench({
             modelConfigured={modelConfigured}
             onOpenSettings={onOpenSettings}
             resetKey={`${data?.root ?? ""}:${chatMode ? "chat" : (activeCell?.cellId ?? "none")}`}
+            conversationId={activeConversation}
+            onConversation={noteConversation}
+            onTools={setTools}
           />
         )}
       </main>
 
       {rightOpen && view !== "canvas" && data !== null && tree !== null && (
         <ResearchRail
+          rawProfile={rawProfile}
           root={data.root}
           tree={tree}
           rows={rows ?? []}
           openRow={detailRow}
           selection={activeCell === null ? null : { cellId: activeCell.cellId, name: activeCell.name }}
           onSelectCell={(cellId, name) => selectCell(data.root, cellId, name)}
+          tools={tools}
+          onPreviewFile={(path) => {
+            setPreviewFile(path);
+            onOpenDrawer();
+          }}
         />
       )}
+
+      <EvidenceDrawer
+        open={drawerOpen}
+        rawProfile={rawProfile}
+        transport={transport}
+        selection={activeCell}
+        root={data?.root ?? null}
+        file={previewFile}
+        onClose={() => {
+          setPreviewFile(null);
+          onCloseDrawer();
+        }}
+      />
     </div>
   );
 }

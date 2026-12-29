@@ -21,14 +21,15 @@ use tauri::Manager;
 
 use desktop_bridge::{
     authorize_remote_dispatch, build_local_argv, build_ssh_argv, cell_show_argv, cells_argv,
-    continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, init_argv,
-    is_project_not_found, locate_argv, model_config, parse_cell_detail, parse_cells,
-    parse_core_now, parse_discovery, parse_doctor, parse_init, parse_locate, parse_record_document,
-    pick_port, plan_sidecar_with_direct, probe_argv, pump_stream, read_core_requests,
-    read_model_config, record_read_argv, request_link_argv, runs_argv, serves_same_scope,
-    start_argv, wait_until_listening, write_model_config, BindingSet, ConnectionProfile,
-    CoreNowOutcome, Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus,
-    SshHop, Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
+    continue_argv, core_now_argv, discover_argv, ensure_advisor, events_argv, file_list_argv,
+    file_read_argv, init_argv, interrupt_argv, is_project_not_found, ledger_argv, locate_argv,
+    model_config, parse_cell_detail, parse_cells, parse_core_now, parse_discovery, parse_doctor,
+    parse_file_list, parse_file_read, parse_init, parse_locate, parse_record_document, pick_port,
+    plan_sidecar_with_direct, probe_argv, pump_stream, read_core_requests, read_model_config,
+    record_read_argv, request_link_argv, runs_argv, serves_same_scope, start_argv,
+    wait_until_listening, write_model_config, BindingSet, ConnectionProfile, CoreNowOutcome,
+    Decoder, HostPlatform, LayerStatus, RemoteExecutionBinding, ScientificStatus, SshHop,
+    Transport, ALLOWED_REMOTE_PROGRAMS, BH_HOST, BH_PROJECT, BH_RECEPTOR, ROUTES_ENV,
 };
 
 use std::path::{Path, PathBuf};
@@ -464,6 +465,112 @@ fn read_record(
         let document = parse_record_document(stdout).map_err(|error| error.to_string())?;
         serde_json::to_string(&document).map_err(|error| error.to_string())
     })
+}
+
+/// `bh-project file list` — one page of real workspace entries (read-only).
+///
+/// The owner hides `.bioharness/` and refuses symlinks/junctions on its own; the shell never
+/// walks the tree itself, so what the rail shows is exactly what the owner is willing to hand
+/// out.
+///
+/// # Errors
+/// Validation, transport and contract errors, each verbatim.
+#[tauri::command(async)]
+fn project_file_list(
+    raw_profile: String,
+    root: String,
+    path: Option<String>,
+    limit: Option<u32>,
+    offset: Option<u32>,
+) -> Result<String, String> {
+    let args = file_list_argv(
+        &root,
+        path.as_deref(),
+        limit.unwrap_or(200),
+        offset.unwrap_or(0),
+    )
+    .map_err(|error| error.to_string())?;
+    run_owner_read(&raw_profile, args, |stdout| {
+        let listed = parse_file_list(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&listed).map_err(|error| error.to_string())
+    })
+}
+
+/// `bh-project file read` — one file with the whole-file digest the owner computed.
+///
+/// # Errors
+/// Validation, transport and contract errors, each verbatim.
+#[tauri::command(async)]
+fn project_file_read(
+    raw_profile: String,
+    root: String,
+    path: String,
+    max_bytes: Option<u32>,
+    offset: Option<u32>,
+) -> Result<String, String> {
+    let args = file_read_argv(
+        &root,
+        &path,
+        max_bytes.unwrap_or(262_144),
+        offset.unwrap_or(0),
+    )
+    .map_err(|error| error.to_string())?;
+    run_owner_read(&raw_profile, args, |stdout| {
+        let read = parse_file_read(stdout).map_err(|error| error.to_string())?;
+        serde_json::to_string(&read).map_err(|error| error.to_string())
+    })
+}
+
+/// `bh-receptor client … interrupt` — ask the owner to cancel one run.
+///
+/// The shell never kills a process to stop a turn: the owner decides, rewrites the run state
+/// and the stream then ends with its own `run.ended` reason.
+///
+/// # Errors
+/// Profile/argv rejection or transport failure; an owner refusal is returned verbatim.
+#[tauri::command(async)]
+fn receptor_interrupt(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    run_id: String,
+) -> Result<String, String> {
+    let profile = profile_from(&raw_profile)?;
+    let owner_args =
+        interrupt_argv(&url, &token_file, &run_id).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
+    let output = runner::run_program_raw(&argv)?;
+    if !output.succeeded {
+        let refusal = if output.stdout.trim().is_empty() {
+            output.stderr.trim().to_owned()
+        } else {
+            output.stdout.trim().to_owned()
+        };
+        return Err(format!("中断被拒绝：{refusal}"));
+    }
+    Ok(output.stdout)
+}
+
+/// `bh-receptor client … ledger` — one conversation's durable history.
+///
+/// # Errors
+/// Profile/argv rejection, transport failure, or a non-JSON reply.
+#[tauri::command(async)]
+fn conversation_ledger(
+    raw_profile: String,
+    url: String,
+    token_file: String,
+    conversation_id: String,
+) -> Result<String, String> {
+    let profile = profile_from(&raw_profile)?;
+    let owner_args =
+        ledger_argv(&url, &token_file, &conversation_id).map_err(|error| error.to_string())?;
+    let argv = owner_argv(&profile, BH_RECEPTOR, &owner_args)?;
+    let budget = std::time::Duration::from_secs(60);
+    let output = runner::run_program_bounded(&argv, budget)?;
+    let ledger: serde_json::Value = serde_json::from_str(&output.stdout)
+        .map_err(|error| format!("会话历史不是 JSON：{error}"))?;
+    serde_json::to_string(&ledger).map_err(|error| error.to_string())
 }
 
 /// `bh-project request link <cell_id> <request_id>` — register a Request into its Cell.
@@ -1504,6 +1611,10 @@ pub fn run() {
             link_request,
             core_requests,
             core_now,
+            project_file_list,
+            project_file_read,
+            receptor_interrupt,
+            conversation_ledger,
             read_run_events,
             stream_run_events,
             list_runs,

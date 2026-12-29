@@ -1130,3 +1130,323 @@ mod project_open_tests {
         assert!(matches!(parse_init(raw), Err(OwnerError::Shape(_))));
     }
 }
+
+// ---------------------------------------------------------------------------
+// Task 2.1 — `bh-project file list` / `file read` (Wave 2 read-only bridge).
+//
+// The shell never walks a workspace itself: the owner already refuses `.bioharness/`,
+// symlinks and junctions in its own `file list`, and it is the one that computes the
+// whole-file digest. Everything here is argv construction plus a conservative parser.
+// ---------------------------------------------------------------------------
+
+/// Upper bound for one `file list` page. Larger pages are clamped, never silently accepted.
+pub const MAX_FILE_LIST_LIMIT: u32 = 500;
+
+/// Upper bound for one `file read` payload (1 MiB). Larger requests are clamped.
+pub const MAX_FILE_READ_BYTES: u32 = 1_048_576;
+
+/// One entry of a `bh-project file list` page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFileEntry {
+    pub name: String,
+    /// `dir` or `file` — the owner's own vocabulary, never re-derived here.
+    pub kind: String,
+    /// `None` when the owner did not report a size (directories).
+    pub bytes: Option<u64>,
+}
+
+/// One `bh-project file list` page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFileList {
+    /// The directory that was listed, relative to the Project root (`.` for the root itself).
+    pub path: String,
+    pub entries: Vec<ProjectFileEntry>,
+    pub truncated: bool,
+}
+
+/// One `bh-project file read` payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFileRead {
+    pub path: String,
+    /// Whole-file SHA-256 as the owner computed it (not the digest of the returned slice).
+    pub sha256: String,
+    pub bytes: u64,
+    /// True when `--max-bytes` cut the body: the digest still covers the whole file.
+    pub truncated: bool,
+    pub encoding: Option<String>,
+    pub text: String,
+}
+
+#[derive(Deserialize)]
+struct RawFileList {
+    path: String,
+    #[serde(default)]
+    entries: Vec<RawFileEntry>,
+    #[serde(default)]
+    truncated: bool,
+}
+
+#[derive(Deserialize)]
+struct RawFileEntry {
+    name: String,
+    kind: String,
+    #[serde(default)]
+    bytes: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct RawFileRead {
+    path: String,
+    sha256: String,
+    bytes: u64,
+    #[serde(default)]
+    truncated: bool,
+    #[serde(default)]
+    encoding: Option<String>,
+    #[serde(default)]
+    text: String,
+}
+
+/// Validate a Project-relative path before it reaches an argv.
+///
+/// Absolute paths, `~`, drive letters and any `..` segment are refused: the owner would
+/// happily resolve them, and a path that escapes the root is not a file browser entry.
+///
+/// # Errors
+/// [`OwnerError::InvalidIdentifier`] when the path is empty, absolute or escaping.
+pub fn validate_file_path(path: &str) -> Result<String, OwnerError> {
+    let raw = path.trim();
+    if raw.is_empty() {
+        return Err(OwnerError::InvalidIdentifier {
+            field: "文件路径".to_owned(),
+            detail: "不能为空（项目根写 \".\"）".to_owned(),
+        });
+    }
+    if raw.chars().any(char::is_control) {
+        return Err(OwnerError::InvalidIdentifier {
+            field: "文件路径".to_owned(),
+            detail: "不能包含控制字符".to_owned(),
+        });
+    }
+    if raw.starts_with('/') || raw.starts_with('~') || raw.starts_with('\\') {
+        return Err(OwnerError::InvalidIdentifier {
+            field: "文件路径".to_owned(),
+            detail: "必须是项目内相对路径".to_owned(),
+        });
+    }
+    let drive =
+        raw.len() > 1 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':';
+    if drive {
+        return Err(OwnerError::InvalidIdentifier {
+            field: "文件路径".to_owned(),
+            detail: "不能是盘符绝对路径".to_owned(),
+        });
+    }
+    if raw.split(['/', '\\']).any(|segment| segment == "..") {
+        return Err(OwnerError::InvalidIdentifier {
+            field: "文件路径".to_owned(),
+            detail: "不能包含 .. 段".to_owned(),
+        });
+    }
+    Ok(raw.to_owned())
+}
+
+/// argv for `bh-project --root <root> file list [--path <P>] [--limit N] [--offset N]`.
+///
+/// # Errors
+/// Propagates [`validate_root`] and [`validate_file_path`].
+pub fn file_list_argv(
+    root: &str,
+    path: Option<&str>,
+    limit: u32,
+    offset: u32,
+) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    let limit = limit.clamp(1, MAX_FILE_LIST_LIMIT);
+    let mut argv = vec![
+        "--root".to_owned(),
+        root,
+        "file".to_owned(),
+        "list".to_owned(),
+        "--limit".to_owned(),
+        limit.to_string(),
+        "--offset".to_owned(),
+        offset.to_string(),
+    ];
+    if let Some(path) = path {
+        let path = validate_file_path(path)?;
+        argv.push("--path".to_owned());
+        argv.push(path);
+    }
+    Ok(argv)
+}
+
+/// argv for `bh-project --root <root> file read --path <P> [--max-bytes N] [--offset N]`.
+///
+/// # Errors
+/// Propagates [`validate_root`] and [`validate_file_path`].
+pub fn file_read_argv(
+    root: &str,
+    path: &str,
+    max_bytes: u32,
+    offset: u32,
+) -> Result<Vec<String>, OwnerError> {
+    let root = validate_root(root)?;
+    let path = validate_file_path(path)?;
+    Ok(vec![
+        "--root".to_owned(),
+        root,
+        "file".to_owned(),
+        "read".to_owned(),
+        "--path".to_owned(),
+        path,
+        "--max-bytes".to_owned(),
+        max_bytes.clamp(1, MAX_FILE_READ_BYTES).to_string(),
+        "--offset".to_owned(),
+        offset.to_string(),
+    ])
+}
+
+/// Parse `bh-project file list` output.
+///
+/// # Errors
+/// Malformed JSON, an entry without a name, or a `kind` outside the owner's vocabulary.
+pub fn parse_file_list(stdout: &str) -> Result<ProjectFileList, OwnerError> {
+    let raw: RawFileList = serde_json::from_str(stdout.trim())
+        .map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    let mut entries = Vec::with_capacity(raw.entries.len());
+    for item in raw.entries {
+        if item.name.trim().is_empty() {
+            return Err(OwnerError::Shape("文件条目缺少 name".to_owned()));
+        }
+        if item.kind != "dir" && item.kind != "file" {
+            return Err(OwnerError::Shape(format!(
+                "未知的文件类型 {}（只认 dir / file）",
+                item.kind
+            )));
+        }
+        entries.push(ProjectFileEntry {
+            name: item.name,
+            kind: item.kind,
+            bytes: item.bytes,
+        });
+    }
+    Ok(ProjectFileList {
+        path: raw.path,
+        entries,
+        truncated: raw.truncated,
+    })
+}
+
+/// Parse `bh-project file read` output.
+///
+/// # Errors
+/// Malformed JSON or a digest that is not 64 hex characters (the owner computes it, so a
+/// short digest means the payload is broken, not that the file changed).
+pub fn parse_file_read(stdout: &str) -> Result<ProjectFileRead, OwnerError> {
+    let raw: RawFileRead = serde_json::from_str(stdout.trim())
+        .map_err(|error| OwnerError::MalformedJson(error.to_string()))?;
+    let digest = raw.sha256.trim().to_ascii_lowercase();
+    if digest.len() != 64 || !digest.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(OwnerError::Shape(
+            "file read 的 sha256 不是 64 位十六进制".to_owned(),
+        ));
+    }
+    Ok(ProjectFileRead {
+        path: raw.path,
+        sha256: digest,
+        bytes: raw.bytes,
+        truncated: raw.truncated,
+        encoding: raw.encoding,
+        text: raw.text,
+    })
+}
+
+#[cfg(test)]
+mod file_bridge_tests {
+    use super::*;
+
+    #[test]
+    fn file_list_argv_clamps_and_keeps_the_relative_path() {
+        let argv = file_list_argv("/abs/root", Some("data"), 9_999, 20).expect("valid");
+        assert_eq!(
+            argv,
+            vec![
+                "--root",
+                "/abs/root",
+                "file",
+                "list",
+                "--limit",
+                "500",
+                "--offset",
+                "20",
+                "--path",
+                "data"
+            ]
+        );
+    }
+
+    #[test]
+    fn file_path_refuses_escapes_and_absolute_forms() {
+        for bad in [
+            "../etc/passwd",
+            "/etc/passwd",
+            "~/secret",
+            "C:\\win",
+            "a/../../b",
+        ] {
+            assert!(
+                matches!(
+                    validate_file_path(bad),
+                    Err(OwnerError::InvalidIdentifier { .. })
+                ),
+                "{bad} 应被拒绝"
+            );
+        }
+        assert_eq!(validate_file_path(".").expect("root"), ".");
+        assert_eq!(
+            validate_file_path("data/blob.bin").expect("nested"),
+            "data/blob.bin"
+        );
+    }
+
+    #[test]
+    fn file_read_argv_caps_max_bytes() {
+        let argv = file_read_argv("/abs/root", "note.txt", 9_999_999, 0).expect("valid");
+        assert!(argv.contains(&"1048576".to_owned()));
+        assert!(argv.contains(&"note.txt".to_owned()));
+    }
+
+    #[test]
+    fn parses_a_file_listing_and_refuses_unknown_kinds() {
+        let listed = parse_file_list(
+            r#"{"path": ".", "entries": [{"name": "data", "kind": "dir", "bytes": null},
+                {"name": "note.txt", "kind": "file", "bytes": 6}], "truncated": false}"#,
+        )
+        .expect("valid");
+        assert_eq!(listed.entries.len(), 2);
+        assert_eq!(listed.entries[0].bytes, None);
+        assert!(
+            parse_file_list(r#"{"path": ".", "entries": [{"name": "x", "kind": "link"}]}"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn parses_a_file_read_and_refuses_a_short_digest() {
+        let read = parse_file_read(
+            r#"{"path": "note.txt", "sha256": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+                "bytes": 6, "truncated": false, "text": "hello\n"}"#,
+        )
+        .expect("valid");
+        assert_eq!(read.bytes, 6);
+        assert!(read.encoding.is_none());
+        assert!(parse_file_read(
+            r#"{"path": "x", "sha256": "abc", "bytes": 1, "truncated": false, "text": ""}"#
+        )
+        .is_err());
+    }
+}

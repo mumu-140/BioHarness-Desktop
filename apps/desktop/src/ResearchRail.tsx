@@ -1,32 +1,46 @@
-import { useState, type ReactElement } from "react";
+//! 右栏：研究实况 / 项目文件 / 执行与工具。
+//!
+//! 三个页签都只重述 owner 给的事实：研究实况来自 Cells 与请求登记，项目文件来自
+//! `bh-project file list`（owner 自己隐藏 `.bioharness/`、拒绝符号链接），执行与工具来自
+//! 当前会话的 `tool.call` / `tool.result` 投影。没有数据就是没有数据，不留空格子。
 
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+
+import type { ToolCard } from "./conversationView.js";
+import { busyLabel, useElapsed } from "./elapsed.js";
+import { projectFileList, toBridgeError, type ProjectFileEntry } from "./ipc.js";
 import type { ProjectTree } from "./projectTree.js";
 import { flattenTree } from "./projectTree.js";
 import type { ResearchRow } from "./projects.js";
 
-type RailTab = "live" | "files";
+type RailTab = "live" | "files" | "tools";
 
 interface RailProps {
+  readonly rawProfile: string;
   readonly root: string;
   readonly tree: ProjectTree;
   readonly rows: readonly ResearchRow[];
   readonly openRow: ResearchRow | null;
   readonly selection: { readonly cellId: string; readonly name: string } | null;
   readonly onSelectCell: (cellId: string, name: string) => void;
+  readonly tools: readonly ToolCard[];
+  readonly onPreviewFile: (path: string) => void;
 }
 
 /**
  * The right column of the workbench. Every field here is read from what the owner already
- * reported; where the mock-up shows something the owner does not yet hand over (file browser,
- * tool calls, compute devices) the tab says so instead of drawing an empty box.
+ * reported; where the owner hands nothing over the tab says so instead of drawing an empty box.
  */
 export function ResearchRail({
+  rawProfile,
   root,
   tree,
   rows,
   openRow,
   selection,
   onSelectCell,
+  tools,
+  onPreviewFile,
 }: RailProps): ReactElement {
   const [tab, setTab] = useState<RailTab>("live");
   const flat = flattenTree(tree.roots);
@@ -35,23 +49,19 @@ export function ResearchRail({
   const latest = rows[0]?.updatedAt ?? null;
 
   return (
-    <aside
-      data-testid="research-rail"
-      className="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white/80 shadow-[var(--bh-shadow-card)]"
-    >
-      <div className="flex items-center gap-1 border-b border-slate-100 px-2 py-1.5">
+    <aside className="bh-rail" data-testid="research-rail">
+      <div className="bh-rail-head">
         <RailTabButton active={tab === "live"} onClick={() => setTab("live")} label="研究实况" />
         <RailTabButton active={tab === "files"} onClick={() => setTab("files")} label="项目文件" />
-        <span
-          title="调用工具与算力设备等 owner 侧接口到位后再接入"
-          className="ml-auto rounded px-1.5 py-0.5 text-[10px] text-slate-400"
-        >
-          调用工具 · 待接入
-        </span>
+        <RailTabButton
+          active={tab === "tools"}
+          onClick={() => setTab("tools")}
+          label={tools.length === 0 ? "执行与工具" : `执行与工具 · ${tools.length}`}
+        />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
-        {tab === "live" ? (
+      <div className="bh-rail-body">
+        {tab === "live" && (
           <LiveTab
             root={root}
             tree={tree}
@@ -61,9 +71,11 @@ export function ResearchRail({
             selection={selection}
             onSelectCell={onSelectCell}
           />
-        ) : (
-          <FilesTab root={root} flat={flat} rows={rows} />
         )}
+        {tab === "files" && (
+          <FilesTab rawProfile={rawProfile} root={root} onPreviewFile={onPreviewFile} />
+        )}
+        {tab === "tools" && <ToolsTab tools={tools} />}
       </div>
     </aside>
   );
@@ -79,22 +91,22 @@ function RailTabButton({
   readonly label: string;
 }): ReactElement {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-md px-2 py-1 text-[11px] ${
-        active ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-100"
-      }`}
-    >
+    <button type="button" className="bh-rail-tab" data-active={active ? "true" : "false"} onClick={onClick}>
       {label}
     </button>
   );
 }
 
-function Section({ title, children }: { readonly title: string; readonly children: ReactElement }): ReactElement {
+function Section({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}): ReactElement {
   return (
-    <section className="mb-4">
-      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">{title}</p>
+    <section className="bh-rail-section">
+      <p className="bh-rail-title">{title}</p>
       {children}
     </section>
   );
@@ -121,19 +133,15 @@ function LiveTab({
     <div>
       <Section title="当前研究">
         {openRow === null ? (
-          <p className="text-[11px] leading-5 text-slate-400">
-            还没有打开具体研究。从左侧分支或中区列表选一项。
-          </p>
+          <p className="bh-rail-empty">还没有打开具体研究。从左侧分支或中区列表选一项。</p>
         ) : (
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-2 py-1.5">
-            <p className="text-[12px] font-medium leading-5 text-slate-800">
-              {openRow.question ?? openRow.requestId}
-            </p>
-            <p className="mt-0.5 truncate text-[10px] text-slate-500">
+          <div className="bh-rail-card">
+            <p className="bh-rail-strong">{openRow.question ?? openRow.requestId}</p>
+            <p className="bh-rail-meta">
               {openRow.status ?? "状态未读到"}
               {openRow.cellName === null ? "" : ` · ${openRow.cellName}`}
             </p>
-            <p className="mt-0.5 text-[10px] text-slate-400">
+            <p className="bh-rail-meta">
               {openRow.updatedAt === null ? "最近更新未读到" : `更新于 ${openRow.updatedAt}`}
             </p>
           </div>
@@ -142,22 +150,16 @@ function LiveTab({
 
       <Section title="分支">
         {selection === null ? (
-          <p className="text-[11px] leading-5 text-slate-400">未选中分支。</p>
+          <p className="bh-rail-empty">未选中分支。</p>
         ) : (
-          <button
-            type="button"
-            onClick={() => onSelectCell(selection.cellId, selection.name)}
-            className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-left hover:border-indigo-200 hover:bg-indigo-50/40"
-          >
-            <p className="truncate text-[12px] text-slate-800">{selection.name}</p>
+          <button type="button" className="bh-rail-card bh-rail-card--link" onClick={() => onSelectCell(selection.cellId, selection.name)}>
+            <p className="bh-rail-strong">{selection.name}</p>
             {selected !== null && selected.question !== null && selected.question !== "" ? (
-              <p className="mt-0.5 line-clamp-3 text-[10px] leading-4 text-slate-500">
-                {selected.question}
-              </p>
+              <p className="bh-rail-question">{selected.question}</p>
             ) : (
-              <p className="mt-0.5 text-[10px] text-slate-400">这个分支没有登记研究问题。</p>
+              <p className="bh-rail-meta">这个分支没有登记研究问题。</p>
             )}
-            <p className="mt-1 text-[10px] text-slate-400">
+            <p className="bh-rail-meta">
               登记研究 {selected?.recordCount ?? 0} 条 · 子分支 {selected?.children.length ?? 0}
             </p>
           </button>
@@ -165,67 +167,159 @@ function LiveTab({
       </Section>
 
       <Section title="项目">
-        <div className="rounded-lg border border-slate-200 px-2 py-1.5">
-          <p className="text-[11px] leading-4 text-slate-600 [overflow-wrap:anywhere]">{root}</p>
-          <p className="mt-1 text-[10px] text-slate-400">
+        <div className="bh-rail-card">
+          <p className="bh-rail-path">{root}</p>
+          <p className="bh-rail-meta">
             分支 {tree.branchCount} · 研究 {tree.rowCount}
             {tree.unattributed.length === 0 ? "" : ` · 未登记 ${tree.unattributed.length}`}
           </p>
-          <p className="mt-0.5 text-[10px] text-slate-400">
-            {latest === null ? "最近更新未读到" : `最近更新 ${latest}`}
-          </p>
+          <p className="bh-rail-meta">{latest === null ? "最近更新未读到" : `最近更新 ${latest}`}</p>
         </div>
       </Section>
 
-      <p className="text-[10px] leading-4 text-slate-400">
+      <p className="bh-rail-note">
         科学任务轮次、核心证据、结论与局限在中区详情页；这一栏只放一眼能看的状态。
       </p>
     </div>
   );
 }
 
+function parentOf(path: string): string {
+  if (path === "." || path === "") {
+    return ".";
+  }
+  const parts = path.split("/").filter((part) => part !== "");
+  if (parts.length <= 1) {
+    return ".";
+  }
+  return parts.slice(0, -1).join("/");
+}
+
+function joinPath(dir: string, name: string): string {
+  return dir === "." || dir === "" ? name : `${dir}/${name}`;
+}
+
 function FilesTab({
+  rawProfile,
   root,
-  flat,
-  rows,
+  onPreviewFile,
 }: {
+  readonly rawProfile: string;
   readonly root: string;
-  readonly flat: ReturnType<typeof flattenTree>;
-  readonly rows: readonly ResearchRow[];
+  readonly onPreviewFile: (path: string) => void;
 }): ReactElement {
-  const withRecords = flat.filter((item) => item.node.recordCount > 0);
+  const [path, setPath] = useState(".");
+  const [entries, setEntries] = useState<readonly ProjectFileEntry[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const seconds = useElapsed(loading);
+
+  useEffect(() => {
+    setPath(".");
+  }, [root]);
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const listed = await projectFileList(rawProfile, root, path === "." ? null : path);
+        if (!live) return;
+        setEntries(listed.entries);
+        setTruncated(listed.truncated);
+      } catch (caught: unknown) {
+        if (!live) return;
+        setEntries(null);
+        setError(toBridgeError(caught).message);
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [path, rawProfile, root]);
+
   return (
     <div>
-      <Section title="项目根">
-        <p className="rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] leading-4 text-slate-600 [overflow-wrap:anywhere]">
-          {root}
-        </p>
+      <Section title="位置">
+        <div className="bh-rail-tree-head">
+          <button type="button" className="bh-rail-up" onClick={() => setPath(parentOf(path))} disabled={path === "."}>
+            ↑ 上一级
+          </button>
+          <code className="bh-rail-path">{path === "." ? "项目根" : path}</code>
+        </div>
+        <p className="bh-rail-note">只显示 owner 允许读的内容：`.bioharness/` 与符号链接由 owner 自己隐藏。</p>
       </Section>
 
-      <Section title="分支记录">
-        {withRecords.length === 0 ? (
-          <p className="text-[11px] leading-5 text-slate-400">这个项目还没有记录。</p>
-        ) : (
-          <ul className="space-y-1">
-            {withRecords.map(({ node, depth }) => (
-              <li
-                key={node.cellId}
-                className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
-                style={{ marginLeft: `${Math.min(depth, 4) * 8}px` }}
-              >
-                <span className="truncate">{node.name}</span>
-                <span className="shrink-0 text-[10px] text-slate-400">{node.recordCount} 条</span>
+      <Section title={loading ? busyLabel("读取目录…", seconds) : "目录"}>
+        {error !== null && <p className="bh-rail-warn">{error}</p>}
+        {entries !== null && entries.length === 0 && <p className="bh-rail-empty">这个目录是空的。</p>}
+        {entries !== null && entries.length > 0 && (
+          <ul className="bh-rail-files">
+            {entries.map((entry) => (
+              <li key={entry.name}>
+                <button
+                  type="button"
+                  className="bh-rail-file"
+                  data-kind={entry.kind}
+                  data-testid="rail-file-row"
+                  onClick={() => {
+                    const next = joinPath(path, entry.name);
+                    if (entry.kind === "dir") {
+                      setPath(next);
+                    } else {
+                      onPreviewFile(next);
+                    }
+                  }}
+                >
+                  <span className="bh-rail-file-glyph" aria-hidden="true">
+                    {entry.kind === "dir" ? "▸" : "·"}
+                  </span>
+                  <span className="bh-rail-file-name">{entry.name}</span>
+                  {entry.bytes !== null && <span className="bh-rail-file-size">{entry.bytes} B</span>}
+                </button>
               </li>
             ))}
           </ul>
         )}
+        {truncated && <p className="bh-rail-note">这一页被 owner 截断：还有更多条目，下一版加分页。</p>}
       </Section>
+    </div>
+  );
+}
 
-      <Section title="研究条目">
-        <p className="text-[10px] leading-4 text-slate-400">
-          项目里已登记的研究共 {rows.length} 条；文件浏览与证据抽屉要等证据接口在本栏直接可用后再接入，
-          现在证据在中区详情页里看。
-        </p>
+function ToolsTab({ tools }: { readonly tools: readonly ToolCard[] }): ReactElement {
+  if (tools.length === 0) {
+    return (
+      <div>
+        <Section title="执行与工具">
+          <p className="bh-rail-empty">
+            这一支会话还没有工具调用。科研轮次里工具会以 `tool.call` / `tool.result` 出现，这里逐条列。
+          </p>
+        </Section>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <Section title={`工具轨迹（${tools.length}）`}>
+        <ul className="bh-rail-files">
+          {tools.map((card) => (
+            <li key={card.callId}>
+              <div className="bh-rail-tool" data-state={card.ok === null ? "pending" : card.ok ? "ok" : "error"}>
+                <p className="bh-rail-strong">{card.tool}</p>
+                <p className="bh-rail-meta">
+                  {card.server} · {card.ok === null ? "调用中" : card.ok ? "OK" : "ERROR"}
+                  {card.state === null ? "" : ` · ${card.state}`}
+                </p>
+                {card.resultRef !== null && <p className="bh-rail-meta">{card.resultRef}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
       </Section>
     </div>
   );

@@ -5,6 +5,7 @@ import {
   applyFrame,
   endingLine,
   layersOfConversation,
+  replayLedger,
   stalledReason,
   type ConversationState,
 } from "./conversationView.js";
@@ -139,5 +140,54 @@ describe("applyFrame", () => {
     expect(stalledReason(state, true)).toContain("读到时限即停");
     expect(stalledReason(state, false)).toContain("可续传");
     expect(stalledReason(seed(frame(1, "run.started"), frame(2, "run.ended", { reason: "FINISHED", request_open: "true" })), true)).toBeNull();
+  });
+});
+
+function event(seq: number, type: string, data: Record<string, unknown> = {}, runId = RUN) {
+  return { seq, ts: "2026-12-29T00:00:00Z", conversation_id: CONV, run_id: runId, type, data };
+}
+
+function ledgerDoc(events: unknown[], runs: unknown[] = [{ id: RUN, state: "FINISHED" }]) {
+  return JSON.stringify({
+    conversation: {
+      id: CONV,
+      mode: "chat",
+      project_root: null,
+      cell_id: null,
+      native_session: "s-1",
+    },
+    runs,
+    operations: [],
+    events,
+  });
+}
+
+describe("replayLedger", () => {
+  it("rebuilds two runs into one transcript and keeps the last ending", () => {
+    const replayed = replayLedger(
+      ledgerDoc([
+        event(1, "run.started"),
+        event(2, "user.message", { text: "第一问" }),
+        event(3, "run.ended", { reason: "FINISHED", request_open: "true" }),
+        event(1, "run.started", {}, "run-2"),
+        event(2, "user.message", { text: "第二问" }, "run-2"),
+        event(3, "assistant.message", { text: "第二答" }, "run-2"),
+        event(4, "run.ended", { reason: "INTERRUPTED", request_open: null }, "run-2"),
+      ]),
+    );
+    expect(replayed).not.toBeNull();
+    const state = replayed!.state;
+    expect(state.messages.map((item) => item.text)).toEqual(["第一问", "第二问", "第二答"]);
+    // `seq` restarts per run: the second run's `seq 1` must not be dropped as a duplicate.
+    expect(state.runId).toBe("run-2");
+    expect(state.ending?.reason).toBe("INTERRUPTED");
+    expect(state.ending?.requestOpen).toBeNull();
+    expect(replayed!.summary.runCount).toBe(1);
+    expect(replayed!.summary.eventCount).toBe(7);
+  });
+
+  it("refuses a document that is not a Ledger at all", () => {
+    expect(replayLedger("not json")).toBeNull();
+    expect(replayLedger(JSON.stringify({ runs: [] }))).toBeNull();
   });
 });

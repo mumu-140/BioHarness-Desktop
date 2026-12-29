@@ -448,3 +448,89 @@ export function stalledReason(state: ConversationState, timedOut: boolean): stri
     ? "读到时限即停：宿主上的运行不受影响，重新读一次可以接着看"
     : "连接已断开（可续传）：没有收到 run.ended，就不会当作成功";
 }
+
+/** What a replayed Ledger says about the conversation itself (not about the science). */
+export interface LedgerSummary {
+  readonly conversationId: string;
+  readonly mode: string | null;
+  readonly projectRoot: string | null;
+  readonly cellId: string | null;
+  /** Last run's own state, verbatim (`FINISHED` / `INTERRUPTED` / …). */
+  readonly lastRunState: string | null;
+  readonly runCount: number;
+  readonly eventCount: number;
+}
+
+/** One replayed conversation: the transcript plus the Ledger's own facts. */
+export interface LedgerReplay {
+  readonly state: ConversationState;
+  readonly summary: LedgerSummary;
+}
+
+/**
+ * Rebuild a conversation from the owner's Ledger (`bh-receptor client … ledger`).
+ *
+ * A conversation holds several runs, and `seq` restarts per run, so the replay resets the
+ * per-run cursor whenever `run_id` changes while keeping the accumulated transcript. That is
+ * the same rule the live stream uses, only with the Ledger's ordering instead of arrival.
+ *
+ * Returns `null` when the document is not a Ledger at all: an unreadable history is an error
+ * the caller must show, never an empty transcript pretending the session was new.
+ */
+export function replayLedger(raw: unknown): LedgerReplay | null {
+  let body = raw;
+  if (typeof raw === "string") {
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  const document = asRecord(body);
+  if (document === null) {
+    return null;
+  }
+  const conversation = asRecord(document["conversation"]);
+  const conversationId = conversation === null ? null : asId(conversation["id"]);
+  if (conversation === null || conversationId === null) {
+    return null;
+  }
+  const events = Array.isArray(document["events"]) ? document["events"] : [];
+  const runs = Array.isArray(document["runs"]) ? document["runs"] : [];
+
+  let state: ConversationState = { ...EMPTY_CONVERSATION, conversationId };
+  let currentRun: string | null = null;
+  let eventCount = 0;
+  for (const item of events) {
+    const record = asRecord(item);
+    if (record === null) {
+      continue;
+    }
+    const runId = asId(record["run_id"]);
+    if (runId !== null && runId !== currentRun) {
+      currentRun = runId;
+      // A new turn: its own `seq` space and its own ending, the transcript stays.
+      state = { ...state, runId, lastSeq: 0, ending: null, error: null, modelPending: false };
+    }
+    const type = asText(record["type"]);
+    if (type === null || type === "") {
+      continue;
+    }
+    state = applyFrame(state, { event: type, data: JSON.stringify(record) });
+    eventCount += 1;
+  }
+
+  const lastRun = asRecord(runs.at(-1));
+  return {
+    state,
+    summary: {
+      conversationId,
+      mode: asText(conversation["mode"]),
+      projectRoot: asId(conversation["project_root"]),
+      cellId: asId(conversation["cell_id"]),
+      lastRunState: lastRun === null ? null : asText(lastRun["state"]),
+      runCount: runs.length,
+      eventCount,
+    },
+  };
+}

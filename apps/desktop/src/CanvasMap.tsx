@@ -9,6 +9,8 @@ interface CanvasProps {
   readonly tree: ProjectTree;
   readonly selectedCellId: string | null;
   readonly onSelectCell: (cellId: string, name: string) => void;
+  /** Double-click hands the node to the conversation pane; single click only links the selection. */
+  readonly onOpenCell?: (cellId: string, name: string) => void;
 }
 
 const BADGE_TEXT: Record<NodeBadge, string> = {
@@ -34,6 +36,7 @@ export function CanvasMap({
   tree,
   selectedCellId,
   onSelectCell,
+  onOpenCell,
 }: CanvasProps): ReactElement {
   const graph = useMemo(() => layoutProjectGraph(tree, projectName), [projectName, tree]);
   const [zoom, setZoom] = useState(1);
@@ -207,6 +210,10 @@ export function CanvasMap({
                     onClick={(event) => {
                       event.stopPropagation();
                       onSelectCell(node.id, node.label);
+                    }}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation();
+                      onOpenCell?.(node.id, node.label);
                     }}
                     className={`flex h-full w-full flex-col rounded-xl border bg-white px-2.5 py-2 text-left shadow-sm transition ${
                       selected

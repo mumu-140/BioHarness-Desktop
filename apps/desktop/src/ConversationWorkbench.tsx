@@ -18,6 +18,7 @@ import {
   applyFrame,
   endingLine,
   layersOfConversation,
+  replayLedger,
   stalledReason,
   type ChatMessage,
   type ConversationState,
@@ -26,7 +27,9 @@ import {
 import { busyLabel, useElapsed } from "./elapsed.js";
 import {
   continueTurn,
+  conversationLedger,
   localReceptorStatus,
+  receptorInterrupt,
   startLocalReceptor,
   startTurn,
   streamRunEvents,
@@ -56,6 +59,12 @@ export interface ConversationWorkbenchProps {
   readonly onOpenSettings: () => void;
   /** A different Project/branch needs a fresh transcript. */
   readonly resetKey: string;
+  /** Reopen this conversation from the Ledger (left-rail session switch), or `null` for a new one. */
+  readonly conversationId?: string | null;
+  /** Report the conversation id a turn actually opened, so the left rail can list it. */
+  readonly onConversation?: (conversationId: string) => void;
+  /** Report tool cards upward for the right rail's 执行与工具 tab. */
+  readonly onTools?: (tools: readonly ToolCard[]) => void;
 }
 
 type Phase = "idle" | "starting" | "following" | "ended" | "stalled";
@@ -120,6 +129,9 @@ export function ConversationWorkbench({
   modelConfigured,
   onOpenSettings,
   resetKey,
+  conversationId = null,
+  onConversation,
+  onTools,
 }: ConversationWorkbenchProps): ReactElement {
   const [convo, setConvo] = useState<ConversationState>(EMPTY_CONVERSATION);
   const [draft, setDraft] = useState("");
@@ -129,6 +141,8 @@ export function ConversationWorkbench({
   const [service, setService] = useState<LocalReceptorStatus | null>(null);
   const [archiveNote, setArchiveNote] = useState<string | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
+  const [interruptBusy, setInterruptBusy] = useState(false);
+  const [ledgerNote, setLedgerNote] = useState<string | null>(null);
   const mounted = useRef(true);
   const busy = phase === "starting" || phase === "following";
   const seconds = useElapsed(busy);
@@ -162,6 +176,46 @@ export function ConversationWorkbench({
         // No shell state to adopt (preview build): the first send starts one instead.
       });
   }, []);
+
+  // Switching sessions replays the owner's own history instead of trusting a stale transcript.
+  useEffect(() => {
+    if (conversationId === null) {
+      return;
+    }
+    if (conversationId === convo.conversationId) {
+      return;
+    }
+    let live = true;
+    setLedgerNote("正在从 Ledger 还原这一支会话…");
+    void (async () => {
+      try {
+        const status = service ?? (await localReceptorStatus().catch(() => null));
+        if (status === null || status.running !== true || status.url === undefined || status.tokenFile === undefined) {
+          if (live) setLedgerNote("本机 Receptor 没在运行：先发一句把服务拉起来，再切回来读历史。");
+          return;
+        }
+        const raw = await conversationLedger(rawProfile, status.url, status.tokenFile, conversationId);
+        const replayed = replayLedger(raw);
+        if (!live) return;
+        if (replayed === null) {
+          setLedgerNote("Ledger 返回的文档读不懂，历史未还原（不当成空会话）。");
+          return;
+        }
+        setConvo(replayed.state);
+        setPhase("idle");
+        setLedgerNote(`已从 Ledger 还原：${replayed.summary.runCount} 轮 · ${replayed.summary.eventCount} 帧`);
+      } catch (caught: unknown) {
+        if (live) setLedgerNote(`还原会话失败：${toBridgeError(caught).message}`);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [conversationId, convo.conversationId, rawProfile, service]);
+
+  useEffect(() => {
+    onTools?.(convo.tools);
+  }, [convo.tools, onTools]);
 
   const ensureService = useCallback(
     async (workspace: string): Promise<{ url: string; tokenFile: string }> => {
@@ -247,6 +301,9 @@ export function ConversationWorkbench({
           throw new Error("owner 受理了但没有返回 run id，读不到这一轮的收尾");
         }
         setConvo((current) => ({ ...current, runId: started.run_id ?? null, conversationId: started.conversation_id ?? null }));
+        if (started.conversation_id !== undefined && started.conversation_id !== "") {
+          onConversation?.(started.conversation_id);
+        }
         await follow(url, tokenFile, started.run_id);
         return;
       }
@@ -271,7 +328,7 @@ export function ConversationWorkbench({
       setLabel("");
       setDraft(text);
     }
-  }, [cellId, convo, draft, ensureService, follow, rawProfile, root]);
+  }, [cellId, convo, draft, ensureService, follow, onConversation, rawProfile, root]);
 
   const archive = useCallback(async () => {
     if (unbound === null) return;
@@ -285,6 +342,24 @@ export function ConversationWorkbench({
       if (mounted.current) setArchiveBusy(false);
     }
   }, [onArchive, unbound]);
+
+  const interrupt = useCallback(async () => {
+    if (convo.runId === null) return;
+    const status = service ?? (await localReceptorStatus().catch(() => null));
+    if (status === null || status.running !== true || status.url === undefined || status.tokenFile === undefined) {
+      setError("本机 Receptor 不在运行：没有可中断的轮次");
+      return;
+    }
+    setInterruptBusy(true);
+    try {
+      await receptorInterrupt(rawProfile, status.url, status.tokenFile, convo.runId);
+      setLabel("已请求中断：等 owner 自己收尾，不当作已停止");
+    } catch (caught: unknown) {
+      setError(`中断失败：${toBridgeError(caught).message}`);
+    } finally {
+      if (mounted.current) setInterruptBusy(false);
+    }
+  }, [convo.runId, rawProfile, service]);
 
   const layers = layersOfConversation(convo);
   const stalled = stalledReason(convo, phase === "stalled");
@@ -391,12 +466,20 @@ export function ConversationWorkbench({
           className="bh-composer-input"
           data-testid="chat-composer"
           value={draft}
-          placeholder={root === null ? "先打开项目文件夹…" : "写清这一轮要问什么（Cmd/Ctrl + Enter 发送）"}
+          placeholder={
+            root === null
+              ? "先打开项目文件夹…"
+              : "写清这一轮要问什么（Cmd/Ctrl + Enter 发送，Cmd/Ctrl + . 中断）"
+          }
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
               void send();
+            }
+            if (event.key === "." && (event.metaKey || event.ctrlKey) && phase === "following") {
+              event.preventDefault();
+              void interrupt();
             }
           }}
         />
@@ -407,6 +490,17 @@ export function ConversationWorkbench({
           <span className="bh-composer-hint">
             {label === "" ? (busy ? busyLabel("处理中…", seconds) : "") : busyLabel(label, seconds)}
           </span>
+          {phase === "following" && (
+            <button
+              type="button"
+              className="bh-btn"
+              data-testid="chat-interrupt"
+              disabled={interruptBusy}
+              onClick={() => void interrupt()}
+            >
+              {interruptBusy ? "中断中…" : "中断"}
+            </button>
+          )}
           <button
             type="submit"
             className="bh-btn bh-btn--primary"
@@ -418,6 +512,7 @@ export function ConversationWorkbench({
         </div>
       </form>
 
+      {ledgerNote !== null && <p className="bh-chat-stalled">{ledgerNote}</p>}
       {error !== null && <p className="bh-chat-error">{error}</p>}
     </section>
   );

@@ -32,6 +32,14 @@ export interface SidebarWorkspaceProps {
   readonly scanErrors: readonly (readonly [string, string])[];
   readonly loading: boolean;
   readonly onCollapse?: () => void;
+  /** Conversations opened in this run, newest first (`ledger` is the source of their history). */
+  readonly sessions?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly mode: "chat" | "research";
+    readonly active: boolean;
+  }[];
+  readonly onOpenSession?: (conversationId: string) => void;
 }
 
 function shortPath(path: string): string {
@@ -60,6 +68,8 @@ export function SidebarWorkspace({
   scanErrors,
   loading,
   onCollapse,
+  sessions = [],
+  onOpenSession,
 }: SidebarWorkspaceProps): ReactElement {
   const [query, setQuery] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
@@ -214,6 +224,32 @@ export function SidebarWorkspace({
                   </li>
                 );
               })}
+            </ul>
+          )}
+          {sessions.length > 0 && onOpenSession !== undefined && (
+            <ul className="bh-sessions bh-sessions--runtime">
+              {sessions.map((session) => (
+                <li key={session.id}>
+                  <button
+                    type="button"
+                    className="bh-session"
+                    data-testid="sidebar-session-row"
+                    data-active={session.active ? "true" : "false"}
+                    onClick={() => onOpenSession(session.id)}
+                  >
+                    <span
+                      className={`bh-session-bar ${session.mode === "research" ? "bh-session-bar--research" : "bh-session-bar--plain"}`}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0">
+                      <span className="bh-session-title">{session.label}</span>
+                      <span className="bh-session-meta">
+                        {session.mode === "research" ? "科研会话" : "普通会话"} · 点开从 Ledger 还原
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
           {onCollapse !== undefined && (

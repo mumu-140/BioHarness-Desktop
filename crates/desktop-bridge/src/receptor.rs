@@ -549,3 +549,78 @@ mod tests {
         ));
     }
 }
+
+/// argv for `bh-receptor client … interrupt --run-id <id>`.
+///
+/// Interrupt is the only way the shell may stop a live turn: it asks the owner to cancel, it
+/// never kills a process. The run id goes through the same validator as `events`.
+///
+/// # Errors
+/// Propagates URL/token validation and rejects a run id that is not a plain token.
+pub fn interrupt_argv(
+    url: &str,
+    token_file: &str,
+    run_id: &str,
+) -> Result<Vec<String>, ReceptorError> {
+    let url = validate_loopback_url(url)?;
+    let token_file = validate_token_file(token_file)?;
+    let run = validate_run_id(run_id)?;
+    Ok(vec![
+        "client".to_owned(),
+        "--url".to_owned(),
+        url,
+        "--token-file".to_owned(),
+        token_file,
+        "--run-id".to_owned(),
+        run,
+        "interrupt".to_owned(),
+    ])
+}
+
+/// argv for `bh-receptor client … ledger --conversation-id <id>`.
+///
+/// The Ledger is the only durable record of a conversation: switching back to a session
+/// replays it instead of trusting whatever the renderer still remembers.
+///
+/// # Errors
+/// Propagates URL/token validation and rejects a conversation id that is not a plain token.
+pub fn ledger_argv(
+    url: &str,
+    token_file: &str,
+    conversation_id: &str,
+) -> Result<Vec<String>, ReceptorError> {
+    let url = validate_loopback_url(url)?;
+    let token_file = validate_token_file(token_file)?;
+    let conversation = validate_tokenish(conversation_id, "conversation id")?;
+    Ok(vec![
+        "client".to_owned(),
+        "--url".to_owned(),
+        url,
+        "--token-file".to_owned(),
+        token_file,
+        "--conversation-id".to_owned(),
+        conversation,
+        "ledger".to_owned(),
+    ])
+}
+
+#[cfg(test)]
+mod interrupt_ledger_tests {
+    use super::*;
+
+    #[test]
+    fn interrupt_argv_carries_the_run_and_no_shell_string() {
+        let argv = interrupt_argv("http://127.0.0.1:8943", "/tmp/token", "run-1").expect("valid");
+        assert_eq!(argv.last().expect("command"), "interrupt");
+        assert!(argv.contains(&"run-1".to_owned()));
+        assert!(interrupt_argv("http://127.0.0.1:8943", "/tmp/token", "run 1").is_err());
+    }
+
+    #[test]
+    fn ledger_argv_carries_the_conversation() {
+        let argv = ledger_argv("http://127.0.0.1:8943", "/tmp/token", "conv-1").expect("valid");
+        assert_eq!(argv.last().expect("command"), "ledger");
+        assert!(argv.contains(&"conv-1".to_owned()));
+        assert!(ledger_argv("http://127.0.0.1:8943", "/tmp/token", "").is_err());
+    }
+}
