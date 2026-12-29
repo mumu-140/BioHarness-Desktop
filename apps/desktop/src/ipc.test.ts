@@ -57,7 +57,7 @@ describe("会话恢复 IPC outside the desktop shell", () => {
 
   it("refuses to fake a continuation", async () => {
     await expect(
-      continueTurn("{}", "http://127.0.0.1:8197", "/srv/token", "conv-1", "再来一轮"),
+      continueTurn("{}", "http://127.0.0.1:8197", "/srv/token", "conv-1", "再来一轮", "51dd6853-5aa5-4fa8-80c6-83d4b5772dfb"),
     ).rejects.toBe("当前在浏览器里预览：续跑会话需要桌面壳");
   });
 });

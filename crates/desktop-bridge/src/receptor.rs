@@ -303,6 +303,20 @@ pub fn start_argv(
     ])
 }
 
+/// Read the receipt for exactly one submission, never dispatch an intake.
+/// # Errors
+/// Propagates URL, token-file and key validation.
+pub fn receipt_argv(
+    url: &str,
+    token_file: &str,
+    idempotency_key: &str,
+) -> Result<Vec<String>, ReceptorError> {
+    let mut argv = start_argv(url, token_file, idempotency_key)?;
+    let _ = argv.pop();
+    argv.push("receipt".to_owned());
+    Ok(argv)
+}
+
 /// A short opaque token that may travel on a command line.
 fn validate_tokenish(value: &str, label: &str) -> Result<String, ReceptorError> {
     // Judge the value as given: trimming first would accept "conv\n" as "conv" and hide a
@@ -329,7 +343,8 @@ fn validate_tokenish(value: &str, label: &str) -> Result<String, ReceptorError> 
 #[cfg(test)]
 mod tests {
     use super::{
-        continue_argv, events_argv, runs_argv, start_argv, validate_loopback_url, ReceptorError,
+        continue_argv, events_argv, receipt_argv, runs_argv, start_argv, validate_loopback_url,
+        ReceptorError,
     };
 
     #[test]
@@ -508,6 +523,14 @@ mod tests {
             .position(|part| part == "--idempotency-key")
             .expect("key flag");
         assert_eq!(argv[key_at + 1], "3f2a5c4b7d90-1c1a-4c6d");
+    }
+
+    #[test]
+    fn receipt_is_read_only_and_uses_the_exact_key() {
+        let argv = receipt_argv("http://127.0.0.1:8765", "/tmp/token", "key-a").unwrap();
+        assert_eq!(argv.last().map(String::as_str), Some("receipt"));
+        assert!(argv.windows(2).any(|pair| pair[0] == "--idempotency-key" && pair[1] == "key-a"));
+        assert!(receipt_argv("http://127.0.0.1:8765", "/tmp/token", "bad\nkey").is_err());
     }
 
     #[test]

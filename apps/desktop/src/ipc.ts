@@ -298,8 +298,7 @@ export async function listRuns(
  * Continue an interrupted session with a genuinely new message (`bh-receptor client … continue`).
  *
  * The owner refuses an empty message: resuming must never replay a side-effecting turn. The
- * bridge derives a stable idempotency key from (conversation, message), so clicking twice
- * yields a duplicate ACK, not a second turn.
+ * caller supplies a unique logical submission ID; only an exact retry reuses it.
  */
 export async function continueTurn(
   rawProfile: string,
@@ -307,6 +306,7 @@ export async function continueTurn(
   tokenFile: string,
   conversationId: string,
   userMessage: string,
+  submissionId: string,
 ): Promise<string> {
   if (!isTauriRuntime()) {
     throw "当前在浏览器里预览：续跑会话需要桌面壳";
@@ -317,15 +317,14 @@ export async function continueTurn(
     tokenFile,
     conversationId,
     userMessage,
+    submissionId,
   });
 }
 
 /**
  * The owner's receipt for a turn this client just opened (`bh-receptor client … start`).
  *
- * `duplicate` is how a double click stays honest: the same message on the same scope derives
- * the same idempotency key, so the second click returns this receipt again instead of opening
- * a second run.
+ * `duplicate` means an exact prior submission receipt, not a repeated message.
  */
 export interface StartReceipt {
   readonly ok?: boolean;
@@ -334,12 +333,14 @@ export interface StartReceipt {
   readonly conversation_id?: string;
   readonly state?: string;
   readonly duplicate?: boolean;
+  readonly run_state?: string;
 }
 
 export interface StartTurnRequest {
   readonly url: string;
   readonly tokenFile: string;
   readonly userMessage: string;
+  readonly submissionId: string;
   /** `research` binds Core and Projects to the given scope; `chat` must not carry one. */
   readonly mode: "chat" | "research";
   readonly route?: string;
@@ -372,6 +373,31 @@ export async function startTurn(
     throw receipt.error ?? "owner 拒绝开始这一轮，但没有给出原因";
   }
   return receipt;
+}
+
+/** Exact owner receipt recovery. ABSENT is not a licence to create a fresh ID. */
+export interface IntakeReceipt extends StartReceipt {
+  readonly intake_state: "NONE" | "ABSENT" | "PENDING" | "FAILED" | "STARTED";
+  readonly context?: Readonly<Record<string, string>>;
+  readonly submission_key?: string;
+}
+
+export async function recoverTurn(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  retryMessage: string | null = null,
+  expectedKey: string | null = null,
+): Promise<IntakeReceipt> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：恢复回执需要桌面壳";
+  }
+  const raw = await invoke<string>("recover_turn", { rawProfile, url, tokenFile, retryMessage, expectedKey });
+  const parsed = JSON.parse(raw) as IntakeReceipt;
+  if (!["NONE", "ABSENT", "PENDING", "FAILED", "STARTED"].includes(parsed.intake_state)) {
+    throw "owner 提交回执状态不可识别";
+  }
+  return parsed;
 }
 
 /** Read one run's Receptor event stream, bounded by `waitMs` (read-only, resumable). */

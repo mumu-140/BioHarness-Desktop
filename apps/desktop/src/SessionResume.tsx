@@ -5,9 +5,11 @@
  * 标成 INTERRUPTED，并允许两件事：回看它的事件流（可续传），以及在该会话上继续一轮
  * 真正的新输入。重放旧轮次是被明确拒绝的——owner 侧不接受空消息。
  */
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
-import { continueTurn, listRuns, toBridgeError, type RunListing } from "./ipc.js";
+import { continueTurn, listRuns, recoverTurn, toBridgeError, type RunListing,
+  type IntakeReceipt } from "./ipc.js";
+import { SubmissionGate } from "./submission.js";
 
 interface SessionResumeProps {
   readonly rawProfile: string;
@@ -46,6 +48,8 @@ export function SessionResume({
   const [draft, setDraft] = useState("");
   const [target, setTarget] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
+  const [recovered, setRecovered] = useState<IntakeReceipt | null>(null);
+  const gate = useRef(new SubmissionGate());
 
   const ready = projectRoot !== null && cellId !== null && tokenFile.trim().length > 0;
 
@@ -69,6 +73,7 @@ export function SessionResume({
 
   // 换 Cell 或换 Receptor 后重新问一次；不自动轮询，避免把「看历史」变成后台流量。
   useEffect(() => {
+    setRecovered(null);
     if (!ready) {
       setRuns(null);
       setTotal(0);
@@ -77,24 +82,43 @@ export function SessionResume({
     void load();
   }, [ready, load]);
 
-  const resume = useCallback(async () => {
+  const resume = useCallback(async (clickCount: number) => {
     if (target === null || draft.trim().length === 0) {
       return;
     }
+    const submissionId = gate.current.begin(clickCount);
+    if (submissionId === null) return;
     setBusy(true);
     setError(null);
     setReceipt(null);
+    setRecovered(null);
     try {
-      const answer = await continueTurn(rawProfile, url, tokenFile, target, draft);
+      const answer = await continueTurn(rawProfile, url, tokenFile, target, draft, submissionId);
       setReceipt(answer);
       setDraft("");
       await load();
     } catch (caught) {
       setError(toBridgeError(caught).message);
     } finally {
+      gate.current.end();
       setBusy(false);
     }
   }, [target, draft, rawProfile, url, tokenFile, load]);
+
+  const recover = async (retry: boolean, clickCount: number): Promise<void> => {
+    if (gate.current.begin(clickCount) === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setRecovered(await recoverTurn(rawProfile, url, tokenFile, retry ? draft : null,
+        retry ? recovered?.submission_key ?? null : null));
+    } catch (caught: unknown) {
+      setError(toBridgeError(caught).message);
+    } finally {
+      gate.current.end();
+      setBusy(false);
+    }
+  };
 
   if (projectRoot === null || cellId === null) {
     return (
@@ -125,11 +149,34 @@ export function SessionResume({
         >
           {busy ? "读取中…" : "刷新运行记录"}
         </button>
+        <button type="button" disabled={busy} onClick={(event) => void recover(false, event.detail)} className="bh-btn">
+          查询上一提交回执
+        </button>
         <span className="text-[11px] text-slate-500">
           {runs === null ? "尚未读取" : `${cellId} 共 ${total} 次运行，列出最近 ${runs.length} 次`}
         </span>
         {error !== null && <span className="text-xs text-amber-700">{error}</span>}
       </div>
+
+      {recovered !== null && (
+        <div className="mt-2 break-all text-xs text-slate-600">
+          Owner 上一提交：{recovered.intake_state}
+          {recovered.run_id !== undefined && ` · ${recovered.run_id}`}
+          {recovered.conversation_id !== undefined && ` · ${recovered.conversation_id}`}
+          {recovered.run_state !== undefined && ` · 执行 ${recovered.run_state}`}
+          {recovered.context !== undefined && ` · 原目标 ${JSON.stringify(recovered.context)}`}
+          {recovered.intake_state === "ABSENT" && (
+            <div>
+              <input className="bh-input" value={draft} placeholder="重新输入原提交的完整消息"
+                onChange={(event) => setDraft(event.target.value)} />
+              <button type="button" disabled={busy || draft.trim() === ""} className="bh-btn"
+                onClick={(event) => void recover(true, event.detail)}>
+                使用原目标重试同一次提交
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {interrupted.length > 0 && (
         <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -197,7 +244,7 @@ export function SessionResume({
           <div className="mt-2 flex items-center gap-3">
             <button
               type="button"
-              onClick={() => void resume()}
+              onClick={(event) => void resume(event.detail)}
               disabled={busy || draft.trim().length === 0}
               className="bh-btn bh-btn--primary disabled:opacity-50"
             >
