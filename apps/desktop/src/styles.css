@@ -1119,6 +1119,10 @@ body {
   grid-template-columns: minmax(0, 1fr) 328px;
 }
 
+.bh-workbench[data-left="closed"][data-right="closed"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .bh-workspace {
   display: flex;
   min-height: 0;

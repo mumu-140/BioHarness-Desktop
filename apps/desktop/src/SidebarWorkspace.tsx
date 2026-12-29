@@ -84,6 +84,12 @@ export function SidebarWorkspace({
     );
   }, [query, rows]);
 
+  // Requests that never reached a branch have no place in the tree; they live in「会话」instead.
+  const unboundRows = useMemo(
+    () => (filteredRows === null ? null : filteredRows.filter((row) => row.cellId === null)),
+    [filteredRows],
+  );
+
   return (
     <aside className="bh-workspace" data-testid="sidebar-workspace">
       <div className="bh-workspace-actions">
@@ -187,43 +193,29 @@ export function SidebarWorkspace({
 
         <section className="bh-workspace-section">
           <p className="bh-workspace-title">
-            研究会话{chatMode ? "（当前是普通对话）" : ""}
+            会话{chatMode ? "（当前是普通对话）" : ""}
             {loading ? " · 读取中" : ""}
           </p>
-          {filteredRows === null && <p className="bh-workspace-empty">研究列表未读取。</p>}
-          {filteredRows !== null && filteredRows.length === 0 && (
-            <p className="bh-workspace-empty">
-              {query.trim() === ""
-                ? "这一支还没有已登记研究：在对话工作台里提问，Core 记录后会出现在这里。"
-                : "没有匹配的研究。"}
-            </p>
-          )}
-          {filteredRows !== null && filteredRows.length > 0 && (
+          {unboundRows !== null && unboundRows.length > 0 && (
             <ul className="bh-sessions">
-              {filteredRows.map((row) => {
-                const attributed = row.cellId !== null;
-                return (
-                  <li key={row.requestId}>
-                    <button
-                      type="button"
-                      className="bh-session"
-                      data-testid="console-research-row"
-                      data-attributed={attributed ? "true" : "false"}
-                      data-active={row.requestId === openRequestId ? "true" : "false"}
-                      onClick={() => onOpenRow(row.requestId)}
-                    >
-                      <span className={`bh-session-bar ${attributed ? "bh-session-bar--research" : "bh-session-bar--plain"}`} aria-hidden="true" />
-                      <span className="min-w-0">
-                        <span className="bh-session-title">{row.question ?? row.requestId}</span>
-                        <span className="bh-session-meta">
-                          {row.status ?? "状态未给出"}
-                          {attributed ? ` · ${row.cellName ?? row.cellId}` : " · 未登记到分支"}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
+              {unboundRows.map((row) => (
+                <li key={row.requestId}>
+                  <button
+                    type="button"
+                    className="bh-session"
+                    data-testid="console-research-row"
+                    data-attributed="false"
+                    data-active={row.requestId === openRequestId ? "true" : "false"}
+                    onClick={() => onOpenRow(row.requestId)}
+                  >
+                    <span className="bh-session-bar bh-session-bar--plain" aria-hidden="true" />
+                    <span className="min-w-0">
+                      <span className="bh-session-title">{row.question ?? row.requestId}</span>
+                      <span className="bh-session-meta">{row.status ?? "状态未给出"} · 未登记到分支</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
           {sessions.length > 0 && onOpenSession !== undefined && (

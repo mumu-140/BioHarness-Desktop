@@ -361,8 +361,31 @@ export function ConversationWorkbench({
     }
   }, [convo.runId, rawProfile, service]);
 
+  // A read window that ran out is not a failed run: the owner keeps going. "接着读" reopens the
+  // same run's stream instead of starting a new turn, so nothing is re-sent.
+  const resume = useCallback(async () => {
+    if (convo.runId === null) return;
+    if (root === null) {
+      setError("这一轮没有归属项目：先打开项目文件夹，再接着读");
+      return;
+    }
+    setError(null);
+    setPhase("starting");
+    try {
+      const { url, tokenFile } = await ensureService(root);
+      await follow(url, tokenFile, convo.runId);
+    } catch (caught: unknown) {
+      if (!mounted.current) return;
+      setError(`接着读失败：${toBridgeError(caught).message}`);
+      setPhase("stalled");
+      setLabel("");
+    }
+  }, [convo.runId, ensureService, follow, root]);
+
   const layers = layersOfConversation(convo);
   const stalled = stalledReason(convo, phase === "stalled");
+  const canResume = phase === "stalled" && convo.runId !== null;
+  const canInterrupt = (phase === "following" || phase === "stalled") && convo.runId !== null;
 
   return (
     <section className="bh-chat" data-testid="conversation-workbench">
@@ -490,7 +513,17 @@ export function ConversationWorkbench({
           <span className="bh-composer-hint">
             {label === "" ? (busy ? busyLabel("处理中…", seconds) : "") : busyLabel(label, seconds)}
           </span>
-          {phase === "following" && (
+          {canResume && (
+            <button
+              type="button"
+              className="bh-btn"
+              data-testid="chat-resume"
+              onClick={() => void resume()}
+            >
+              接着读这一轮
+            </button>
+          )}
+          {canInterrupt && (
             <button
               type="button"
               className="bh-btn"

@@ -445,7 +445,7 @@ export function stalledReason(state: ConversationState, timedOut: boolean): stri
     return null;
   }
   return timedOut
-    ? "读到时限即停：宿主上的运行不受影响，重新读一次可以接着看"
+    ? "读到时限即停：宿主上的运行不受影响，点「接着读这一轮」可以接着看"
     : "连接已断开（可续传）：没有收到 run.ended，就不会当作成功";
 }
 
