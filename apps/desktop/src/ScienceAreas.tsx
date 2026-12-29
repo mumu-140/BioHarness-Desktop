@@ -35,23 +35,14 @@ import {
 } from "@bioharness/shared-ui";
 
 import { NoSelection, useCellDetail, type AreaProps } from "./CellAreas.js";
-import { followWorkspace } from "./inputs.js";
 import {
   coreNow,
   coreRequests,
   linkRequest,
-  localModelConfig,
   readRunEvents,
   localReceptorStatus,
-  saveLocalModelConfig,
-  testLocalModelConfig,
-  startLocalReceptor,
-  stopLocalReceptor,
   streamRunEvents,
   toBridgeError,
-  type LocalModelConfig,
-  type LocalReceptorStatus,
-  type ModelProbeResult,
 } from "./ipc.js";
 
 /** Convert Core's answer into the four-banner signals we can actually justify. */
@@ -376,7 +367,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
   );
 }
 
-export function TraceArea({ rawProfile, transport, selection }: AreaProps): ReactElement {
+export function TraceArea({ rawProfile, selection }: Pick<AreaProps, "rawProfile" | "selection">): ReactElement {
   const [url, setUrl] = useState("http://127.0.0.1:8197");
   const [tokenFile, setTokenFile] = useState("");
   const [runId, setRunId] = useState("");
@@ -386,158 +377,20 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<{ active: boolean; timedOut: boolean } | null>(null);
 
-  // Local service controls. Kept in this panel because this is the only place that needs a
-  // running Receptor, and filling the two inputs below is the whole point of starting one.
-  const [modelForm, setModelForm] = useState({
-    baseUrl: "",
-    model: "",
-    apiKey: "",
-    protocol: "openai",
-  });
-  const [config, setConfig] = useState<LocalModelConfig | null>(null);
-  // Kept apart from `serviceError`: a failed probe is a statement about the values in the
-  // form, not about the service that is already saved and running.
-  const [probe, setProbe] = useState<ModelProbeResult | null>(null);
-  const [probeBusy, setProbeBusy] = useState(false);
-  const [service, setService] = useState<LocalReceptorStatus | null>(null);
-  const [serviceError, setServiceError] = useState<string | null>(null);
-  const [serviceBusy, setServiceBusy] = useState(false);
-  const [workspace, setWorkspace] = useState(selection?.root ?? "");
-  // Once the operator edits the path it is theirs; until then it must follow the Cell, or the
-  // service gets started against whichever workspace happened to be selected at mount time.
-  const [workspaceDirty, setWorkspaceDirty] = useState(false);
-
+  // v0.4 起模型与宿主配置都在设置中心；执行追踪只保留「高级原始事件流 / 手动 ID 排障」。
+  // 地址与 token 文件由壳层给，不再要求用户抄：手上已有的 Receptor 会被自动采用。
   const readSeconds = useElapsed(busy);
-  const probeSeconds = useElapsed(probeBusy);
-  const serviceSeconds = useElapsed(serviceBusy);
 
   useEffect(() => {
-    setWorkspace((current) => followWorkspace(workspaceDirty, selection?.root, current));
-  }, [selection?.root, workspaceDirty]);
-
-  useEffect(() => {
-    if (transport !== "local") {
-      return;
-    }
-    let cancelled = false;
-    void localModelConfig()
-      .then((next) => {
-        if (!cancelled) {
-          setConfig(next);
-          // An installed route keeps the protocol it was written with; an empty form starts
-          // from whatever is on disk instead of silently offering to rewrite it as `openai`.
-          if (next.protocol !== undefined && next.protocol !== "") {
-            setModelForm((prev) => ({ ...prev, protocol: next.protocol ?? "openai" }));
-          }
-        }
-      })
-      .catch((caught: unknown) => {
-        if (!cancelled) {
-          setServiceError(toBridgeError(caught).message);
-        }
-      });
-    // The shell may already own a Receptor from an earlier visit to this page. Adopt it, so a
-    // running service stays visible and stoppable instead of turning into an orphan process.
     void localReceptorStatus()
       .then((status) => {
-        if (cancelled || status.running !== true) {
-          return;
-        }
-        setService(status);
+        if (status.running !== true) return;
         if (status.url !== undefined) setUrl(status.url);
         if (status.tokenFile !== undefined) setTokenFile(status.tokenFile);
-        if (status.workspace !== undefined && status.workspace !== "") {
-          // The service's workspace is a fact, not a suggestion: do not let the Cell follow
-          // effect overwrite what the running process actually serves.
-          setWorkspaceDirty(true);
-          setWorkspace(status.workspace);
-        }
       })
       .catch(() => {
-        // No shell, no service: nothing to adopt.
+        // 没有壳层状态可采纳：下面两个输入框仍然可以手填。
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [transport]);
-
-  const saveModel = useCallback(async () => {
-    setServiceBusy(true);
-    setServiceError(null);
-    try {
-      setConfig(
-        await saveLocalModelConfig(
-          modelForm.baseUrl,
-          modelForm.model,
-          modelForm.apiKey,
-          modelForm.protocol,
-        ),
-      );
-      setModelForm({ baseUrl: "", model: "", apiKey: "", protocol: modelForm.protocol });
-    } catch (caught) {
-      setServiceError(toBridgeError(caught).message);
-    } finally {
-      setServiceBusy(false);
-    }
-  }, [modelForm]);
-
-  const probeModel = useCallback(async () => {
-    setProbeBusy(true);
-    setProbe(null);
-    try {
-      setProbe(
-        await testLocalModelConfig(
-          rawProfile,
-          modelForm.baseUrl,
-          modelForm.model,
-          modelForm.apiKey,
-          modelForm.protocol,
-        ),
-      );
-    } catch (caught) {
-      // A transport-level refusal (no engine, bad profile) has no engine verdict to show, so
-      // it is reported as a failed probe with the shell's own words.
-      setProbe({
-        ok: false,
-        status: "PROBLEM",
-        detail: toBridgeError(caught).message,
-        elapsedMs: 0,
-      });
-    } finally {
-      setProbeBusy(false);
-    }
-  }, [modelForm, rawProfile]);
-
-  const startService = useCallback(async () => {
-    setServiceBusy(true);
-    setServiceError(null);
-    try {
-      const next = await startLocalReceptor(rawProfile, workspace.trim());
-      setService(next);
-      // The address and token file come from the shell, never from a guess.
-      if (next.url !== undefined) {
-        setUrl(next.url);
-      }
-      if (next.tokenFile !== undefined) {
-        setTokenFile(next.tokenFile);
-      }
-    } catch (caught) {
-      setServiceError(toBridgeError(caught).message);
-    } finally {
-      setServiceBusy(false);
-    }
-  }, [rawProfile, workspace]);
-
-  const stopService = useCallback(async () => {
-    setServiceBusy(true);
-    setServiceError(null);
-    try {
-      setService(await stopLocalReceptor());
-    } catch (caught) {
-      setServiceError(toBridgeError(caught).message);
-    } finally {
-      setServiceBusy(false);
-    }
   }, []);
 
   const load = useCallback(async () => {
@@ -617,151 +470,6 @@ export function TraceArea({ rawProfile, transport, selection }: AreaProps): Reac
       title={selection === null ? "执行追踪" : `执行追踪 · ${selection.name}`}
       state={stream === null ? "idle" : "ready"}
     >
-      {transport === "local" && (
-        <div className="mb-4 max-w-3xl space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3">
-          <p className="text-xs text-slate-600">
-            本机科研服务：模型路由与 Receptor 都由桌面壳管。模型 key 只写进应用配置目录
-            （目录 0700 / 文件 0600），不落进研究工作区。
-          </p>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="bh-label">
-              模型地址（https；本机或内网可用 http）
-              <input
-                className="mt-1 w-full bh-input"
-                placeholder="https://api.example.com/v1"
-                value={modelForm.baseUrl}
-                onChange={(event) =>
-                  setModelForm((prev) => ({ ...prev, baseUrl: event.target.value }))
-                }
-              />
-            </label>
-            <label className="bh-label">
-              模型名
-              <input
-                className="mt-1 w-full bh-input"
-                placeholder="gpt-4o-mini"
-                value={modelForm.model}
-                onChange={(event) =>
-                  setModelForm((prev) => ({ ...prev, model: event.target.value }))
-                }
-              />
-            </label>
-            <label className="bh-label">
-              API key（只写不读）
-              <input
-                type="password"
-                className="mt-1 w-full bh-input"
-                value={modelForm.apiKey}
-                onChange={(event) =>
-                  setModelForm((prev) => ({ ...prev, apiKey: event.target.value }))
-                }
-              />
-            </label>
-            <label className="bh-label">
-              协议
-              <select
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                value={modelForm.protocol}
-                onChange={(event) =>
-                  setModelForm((prev) => ({ ...prev, protocol: event.target.value }))
-                }
-              >
-                {(config?.protocols ?? ["openai", "openai-responses", "anthropic", "google"]).map(
-                  (protocol) => (
-                    <option key={protocol} value={protocol}>
-                      {protocol}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void saveModel()}
-              disabled={serviceBusy}
-              className="bh-btn disabled:opacity-50"
-            >
-              保存模型配置
-            </button>
-            <button
-              type="button"
-              onClick={() => void probeModel()}
-              disabled={probeBusy}
-              className="bh-btn disabled:opacity-50"
-            >
-              {probeBusy ? busyLabel("测试中…（真实调用一次模型）", probeSeconds) : "测试连接"}
-            </button>
-            {config !== null && (
-              <span className="text-[11px] text-slate-500">
-                {config.configured
-                  ? `已配置：${config.model} @ ${config.baseUrl}${
-                      config.protocol === undefined ? "" : `（${config.protocol}）`
-                    }`
-                  : "尚未配置模型"}{" "}
-                · {config.routesFile}
-              </span>
-            )}
-          </div>
-          {probe !== null && (
-            <p
-              className={
-                probe.ok
-                  ? "text-[11px] leading-relaxed text-emerald-700"
-                  : "text-[11px] leading-relaxed text-rose-700"
-              }
-            >
-              {probe.ok ? "连接通过" : "连接失败"}（{probe.elapsedMs} ms）：{probe.detail}
-              {probe.fix === undefined || probe.fix === null || probe.fix === ""
-                ? ""
-                : ` · 建议：${probe.fix}`}
-              {probe.otherProblems !== undefined && probe.otherProblems.length > 0
-                ? ` · 另有 ${probe.otherProblems.length} 项与模型无关的检查未通过`
-                : ""}
-            </p>
-          )}
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="min-w-64 text-xs text-slate-500">
-              工作区（owner 根目录，脚本会在此建 .bioharness/）
-              <input
-                className="mt-1 w-full bh-input"
-                placeholder="/home/user/research"
-                value={workspace}
-                onChange={(event) => {
-                  setWorkspaceDirty(true);
-                  setWorkspace(event.target.value);
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => void startService()}
-              disabled={serviceBusy || workspace.trim() === ""}
-              className="bh-btn bh-btn--primary disabled:opacity-50"
-            >
-              {serviceBusy ? busyLabel("处理中…", serviceSeconds) : "启动本机 Receptor"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void stopService()}
-              disabled={serviceBusy || service?.running !== true}
-              className="bh-btn disabled:opacity-50"
-            >
-              停止
-            </button>
-            {service?.running === true && (
-              <span className="text-[11px] text-emerald-700">
-                {service.url} · token 文件已填好（{service.tokenFile}）
-              </span>
-            )}
-            {serviceError !== null && (
-              <span className="text-xs text-amber-700">{serviceError}</span>
-            )}
-          </div>
-        </div>
-      )}
-
       <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
         <label className="bh-label">
           Receptor 地址（仅 loopback）
