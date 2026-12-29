@@ -1190,7 +1190,10 @@ fn open_log_dir(app: tauri::AppHandle) -> Result<String, String> {
 
 /// A running local Receptor, owned by the shell so nothing is left behind.
 struct Sidecar {
-    child: std::process::Child,
+    /// `Some` when this shell spawned it; `None` when it was adopted from a previous session
+    /// (a Receptor that outlived the window still holds the ledger, so starting a second one
+    /// for the same workspace can only fail).
+    child: Option<std::process::Child>,
     url: String,
     token_file: String,
     port: u16,
@@ -1202,6 +1205,104 @@ struct Sidecar {
 /// Registry for the single local Receptor this shell may run.
 #[derive(Default)]
 struct SidecarState(Mutex<Option<Sidecar>>);
+
+/// Where the address of the last Receptor started for a workspace is remembered.
+const RECEPTOR_STATE: &str = "receptor.state.json";
+
+/// Reuse the Receptor already serving this scope, or release the one this shell owns so the
+/// requested workspace can be served instead.
+///
+/// Reuse is only honest for the same workspace *and* the same dispatch scope: handing out another
+/// workspace's address and token would silently serve the wrong Cell root. Switching Projects is
+/// a normal move, so an owned service is stopped rather than refused; a service adopted after a
+/// restart cannot be stopped from here, and saying so is better than pretending the switch worked.
+fn reuse_or_release(
+    app: &tauri::AppHandle,
+    state: &tauri::State<SidecarState>,
+    workspace: &str,
+    direct: Option<&std::path::Path>,
+) -> Result<Option<String>, String> {
+    let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    let Some(running) = guard.as_ref() else {
+        return Ok(None);
+    };
+    if serves_same_scope(
+        std::path::Path::new(&running.workspace),
+        running.direct.as_deref(),
+        std::path::Path::new(workspace),
+        direct,
+    ) {
+        return Ok(Some(
+            serde_json::json!({
+                "running": true,
+                "url": running.url,
+                "tokenFile": running.token_file,
+                "port": running.port,
+                "workspace": running.workspace,
+                "reused": true,
+            })
+            .to_string(),
+        ));
+    }
+    if running.child.is_none() {
+        return Err(format!(
+            "本机 Receptor 正在服务另一个项目：{}（{}）。它不是本应用这次启动的，无法自动停：先退出该进程，再切回这个项目。",
+            running.workspace, running.url
+        ));
+    }
+    if let Some(mut previous) = guard.take() {
+        if let Some(child) = previous.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+    if let Ok(dir) = model_config_dir(app) {
+        let _ = std::fs::remove_file(dir.join(RECEPTOR_STATE));
+    }
+    Ok(None)
+}
+
+/// Adopt the Receptor remembered on disk when it is still listening for this same scope.
+///
+/// A Receptor outlives the window and keeps the ledger's single-owner lock; spawning a second
+/// one for the same workspace can only fail, so the honest move is to reuse the live address.
+fn adopt_running_receptor(
+    dir: &std::path::Path,
+    workspace: &str,
+    direct: Option<&std::path::Path>,
+) -> Option<Sidecar> {
+    let text = std::fs::read_to_string(dir.join(RECEPTOR_STATE)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let port = u16::try_from(value.get("port")?.as_u64()?).ok()?;
+    let url = value.get("url")?.as_str()?.to_owned();
+    let token_file = value.get("tokenFile")?.as_str()?.to_owned();
+    let saved_workspace = value.get("workspace")?.as_str()?.to_owned();
+    let saved_direct = value
+        .get("direct")
+        .and_then(|item| item.as_str())
+        .map(PathBuf::from);
+    if !serves_same_scope(
+        std::path::Path::new(&saved_workspace),
+        saved_direct.as_deref(),
+        std::path::Path::new(workspace),
+        direct,
+    ) {
+        return None;
+    }
+    if !std::path::Path::new(&token_file).is_file() {
+        return None;
+    }
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(400)).ok()?;
+    Some(Sidecar {
+        child: None,
+        url,
+        token_file,
+        port,
+        workspace: saved_workspace,
+        direct: saved_direct,
+    })
+}
 
 /// Where the model route file and API key live for this install.
 ///
@@ -1450,31 +1551,26 @@ fn start_receptor(
         return Err("尚未配置模型：请先填写模型地址、模型名和 API key".to_owned());
     }
 
+    if let Some(payload) = reuse_or_release(&app, state, &workspace, direct.as_deref())? {
+        return Ok(payload);
+    }
     let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
-    if let Some(running) = guard.as_ref() {
-        // Reuse is only honest for the same workspace *and* the same dispatch scope: handing
-        // out another workspace's address and token would silently serve the wrong Cell root.
-        let same = serves_same_scope(
-            std::path::Path::new(&running.workspace),
-            running.direct.as_deref(),
-            std::path::Path::new(&workspace),
-            direct.as_deref(),
-        );
-        if !same {
-            return Err(format!(
-                "本机 Receptor 已在服务另一个工作区：{}（{}）。换工作区或换绑定前，先在「执行追踪」里点「停止」，再重新启动。",
-                running.workspace, running.url
-            ));
-        }
-        return Ok(serde_json::json!({
+
+    // A Receptor this window did not spawn may still be serving this workspace: it outlives the
+    // window and keeps the ledger lock, so a second `serve` can only fail. Adopt its address.
+    if let Some(adopted) = adopt_running_receptor(&dir, &workspace, direct.as_deref()) {
+        let payload = serde_json::json!({
             "running": true,
-            "url": running.url,
-            "tokenFile": running.token_file,
-            "port": running.port,
-            "workspace": running.workspace,
+            "url": adopted.url,
+            "tokenFile": adopted.token_file,
+            "port": adopted.port,
+            "workspace": adopted.workspace,
             "reused": true,
+            "adopted": true,
         })
-        .to_string());
+        .to_string();
+        *guard = Some(adopted);
+        return Ok(payload);
     }
 
     let workspace_path = std::path::Path::new(&workspace);
@@ -1519,6 +1615,19 @@ fn start_receptor(
         return Err(format!("{error}（日志：{}）", log_path.display()));
     }
 
+    let token_file = plan.token_file.to_string_lossy().to_string();
+    // Remember the address so a window that restarts can adopt this service instead of
+    // starting a second one against a ledger that already has an owner.
+    let remembered = serde_json::json!({
+        "url": plan.url,
+        "port": plan.port,
+        "tokenFile": token_file,
+        "workspace": workspace,
+        "direct": direct.as_ref().map(|path| path.to_string_lossy()),
+    })
+    .to_string();
+    let _ = std::fs::write(dir.join(RECEPTOR_STATE), remembered);
+
     let payload = serde_json::json!({
         "running": true,
         "url": plan.url,
@@ -1533,9 +1642,9 @@ fn start_receptor(
     })
     .to_string();
     *guard = Some(Sidecar {
-        child,
+        child: Some(child),
         url: plan.url,
-        token_file: plan.token_file.to_string_lossy().to_string(),
+        token_file,
         port: plan.port,
         workspace,
         direct,
@@ -1548,13 +1657,26 @@ fn start_receptor(
 /// # Errors
 /// Returns the state-lock error; a child that already exited is not an error.
 #[tauri::command(async)]
-fn local_receptor_stop(state: tauri::State<SidecarState>) -> Result<String, String> {
+fn local_receptor_stop(
+    app: tauri::AppHandle,
+    state: tauri::State<SidecarState>,
+) -> Result<String, String> {
     let mut guard = state.0.lock().map_err(|_| "本机状态锁不可用".to_owned())?;
+    let mut owned = true;
     if let Some(mut running) = guard.take() {
-        let _ = running.child.kill();
-        let _ = running.child.wait();
+        match running.child.as_mut() {
+            Some(child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            // Adopted after a restart: this window may hand it back but cannot kill it.
+            None => owned = false,
+        }
     }
-    Ok(serde_json::json!({ "running": false }).to_string())
+    if let Ok(dir) = model_config_dir(&app) {
+        let _ = std::fs::remove_file(dir.join(RECEPTOR_STATE));
+    }
+    Ok(serde_json::json!({ "running": false, "stopped": owned }).to_string())
 }
 
 /// Report the local Receptor state without starting anything.
@@ -1641,8 +1763,10 @@ pub fn run() {
         if matches!(event, tauri::RunEvent::Exit) {
             if let Ok(mut guard) = handle.state::<SidecarState>().0.lock() {
                 if let Some(mut running) = guard.take() {
-                    let _ = running.child.kill();
-                    let _ = running.child.wait();
+                    if let Some(child) = running.child.as_mut() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
                 }
             }
         }
