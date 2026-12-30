@@ -69,12 +69,12 @@ export function CanvasMap({
           <span className="truncate">{projectName}</span>
         </span>
         <span className="truncate text-[11px] text-[var(--bh-ink-faint)]">{root}</span>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <button
             type="button"
             disabled
             title="跨分支引用与阴性反证要 Core 给出关系数据，这一版只有真实归属树"
-            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-hint)]"
+            className="max-w-[168px] truncate rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] whitespace-nowrap text-[var(--bh-ink-hint)]"
           >
             显示全部引用 · 未提供
           </button>
@@ -83,11 +83,11 @@ export function CanvasMap({
             onClick={() => {
               step(-0.1);
             }}
-            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[12px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
+            className="shrink-0 whitespace-nowrap rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[12px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           >
             －
           </button>
-          <span className="w-10 text-center text-[11px] text-[var(--bh-ink-mute)]">
+          <span className="w-10 shrink-0 text-center text-[11px] text-[var(--bh-ink-mute)]">
             {String(Math.round(zoom * 100))}%
           </span>
           <button
@@ -95,7 +95,7 @@ export function CanvasMap({
             onClick={() => {
               step(0.1);
             }}
-            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[12px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
+            className="shrink-0 whitespace-nowrap rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[12px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           >
             ＋
           </button>
@@ -105,7 +105,7 @@ export function CanvasMap({
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
-            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
+            className="shrink-0 whitespace-nowrap rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           >
             复位
           </button>
