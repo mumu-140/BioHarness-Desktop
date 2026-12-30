@@ -7,7 +7,7 @@
 //! 原「科学工作流 / 对话 / 执行追踪 / 证据 / 能力目录」五个调试页不再占一级导航：研究实况进
 //! 右栏，原始事件流折叠进「设置 → Core 与系统诊断」，其余能力跟着上下文走。
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 import {
   locationOf,
@@ -38,7 +38,11 @@ import {
   mergeProjects,
   recentProjectRoots,
   rememberProject,
-  researchRows,
+  verifiedResearchRows,
+  projectDataForRefresh,
+  selectEntryCell,
+  sessionsForProject,
+  workbenchScopeKey,
   type BranchRef,
   type KnownProject,
   type ResearchRow,
@@ -59,7 +63,6 @@ import {
   localReceptorStatus,
   locateRoot,
   pickFolder,
-  stopLocalReceptor,
   toBridgeError,
   type AppInfo,
   type LocalReceptorStatus,
@@ -84,7 +87,6 @@ export function App(): ReactElement {
   const [root, setRoot] = useState(() => recentProjectRoots()[0] ?? "");
   const [selection, setSelection] = useState<CellSelection | null>(null);
   const [orphan, setOrphan] = useState<LocalReceptorStatus | null>(null);
-  const [orphanBusy, setOrphanBusy] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
@@ -142,18 +144,6 @@ export function App(): ReactElement {
     };
   }, []);
 
-  const stopOrphan = useCallback(async () => {
-    setOrphanBusy(true);
-    try {
-      await stopLocalReceptor();
-      setOrphan(null);
-    } catch {
-      // The settings page owns the diagnostics; a failed stop must not fake success here.
-    } finally {
-      setOrphanBusy(false);
-    }
-  }, []);
-
   const openSettings = useCallback((tab: SettingsTab = "models") => {
     setSettingsTab(tab);
     setPane("settings");
@@ -188,9 +178,9 @@ export function App(): ReactElement {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen, openSettings, pane]);
 
-  const hostState = !tauri ? "preview" : engineDir === null ? "warn" : "ready";
+  const hostState = !tauri ? "preview" : form.transport === "ssh" || engineDir === null ? "warn" : "ready";
   const hostLabel =
-    hostState === "preview" ? "浏览器预览 · 无桥接" : hostState === "warn" ? "引擎未内置" : "本机引擎就绪";
+    hostState === "preview" ? "浏览器预览 · 无桥接" : form.transport === "ssh" ? "远程宿主 · 待附着" : hostState === "warn" ? "引擎未内置" : "本机引擎已内置";
 
   return (
     <div className="bh-shell">
@@ -267,7 +257,7 @@ export function App(): ReactElement {
         </div>
       </header>
 
-      {(orphan !== null || (tauri && engineDir === null)) && (
+      {form.transport === "local" && (orphan !== null || (tauri && engineDir === null)) && (
         <div className="bh-shellbar">
           {tauri && engineDir === null && (
             <span className="bh-shellbar-line">
@@ -285,11 +275,11 @@ export function App(): ReactElement {
               <span className="bh-empty-icon" aria-hidden="true">
                 !
               </span>
-              上一次退出留下了一个仍在运行的本机 Receptor：
+              启动时读取到一个本机 Receptor 记录（当前模式与归属待核验）：
               <code className="bh-mono">{orphan.url}</code>
               {orphan.workspace === undefined ? "" : `（工作区 ${orphan.workspace}）`}
-              <button type="button" className="bh-btn bh-btn--ghost shrink-0" onClick={() => void stopOrphan()} disabled={orphanBusy}>
-                {orphanBusy ? "停止中…" : "停止它"}
+              <button type="button" className="bh-btn bh-btn--ghost shrink-0" onClick={() => openSettings("core")}>
+                查看运行状态
               </button>
             </span>
           )}
@@ -310,10 +300,12 @@ export function App(): ReactElement {
               onConfiguredChange={setModelConfigured}
             />
           </div>
-        ) : (
+        ) : null}
+        {/* Keep one Workbench alive when Settings has focus. The view is not the session. */}
+        <div className="bh-workbench-host" hidden={pane === "settings"}>
           <Workbench
             rawProfile={rawProfile}
-            view={pane}
+            view={pane === "settings" ? "chat" : pane}
             root={root}
             onRootChange={setRoot}
             selection={selection}
@@ -328,7 +320,7 @@ export function App(): ReactElement {
             transport={form.transport}
             onOpenChat={() => setPane("chat")}
           />
-        )}
+        </div>
       </div>
 
     </div>
@@ -364,9 +356,6 @@ type OpenState =
   | { readonly kind: "plain"; readonly path: string }
   | { readonly kind: "initBusy"; readonly path: string };
 
-/** How many branches the workbench reads in full to attribute requests. */
-const BRANCH_DETAIL_LIMIT = 12;
-
 function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter((part) => part.length > 0);
   return parts[parts.length - 1] ?? path;
@@ -374,6 +363,7 @@ function basename(path: string): string {
 
 interface ConversationRef {
   readonly id: string;
+  readonly root: string;
   readonly mode: "chat" | "research";
   readonly label: string;
   readonly cellId: string | null;
@@ -424,7 +414,7 @@ function Workbench({
   onOpenChat,
 }: WorkbenchProps): ReactElement {
   const [projects, setProjects] = useState<readonly KnownProject[]>(() =>
-    mergeProjects(recentProjectRoots(), []),
+    mergeProjects(transport === "local" ? recentProjectRoots() : [], []),
   );
   const [currentRoot, setCurrentRoot] = useState<string | null>(null);
   const [data, setData] = useState<ProjectData | null>(null);
@@ -438,72 +428,112 @@ function Workbench({
   const [initScope, setInitScope] = useState("");
   const [initError, setInitError] = useState<string | null>(null);
   const [scanErrors, setScanErrors] = useState<readonly (readonly [string, string])[]>([]);
-  const [pendingEntry, setPendingEntry] = useState<string | null>(null);
+  const [pendingEntry, setPendingEntry] = useState<{ root: string; id: string } | null>(null);
   const [openRequest, setOpenRequest] = useState<string | null>(null);
   const [chatMode, setChatMode] = useState(false);
+  const [chatGeneration, setChatGeneration] = useState(0);
   const [conversations, setConversations] = useState<readonly ConversationRef[]>([]);
   const [activeConversation, setActiveConversation] = useState<string | null>(null);
   const [tools, setTools] = useState<readonly ToolCard[]>([]);
   const [previewFile, setPreviewFile] = useState<string | null>(null);
   const token = useRef(0);
+  const hostScope = useRef(rawProfile);
+  const hostGeneration = useRef(0);
+  const currentRootRef = useRef<string | null>(null);
 
-  const activeCellRef = useRef<{ cellId: string; name: string } | null>(null);
+  // A changed profile is a changed owner. Invalidate the old loads before painting
+  // and never send local recent paths or a prior selection to a remote profile.
+  useLayoutEffect(() => {
+    if (hostScope.current === rawProfile) return;
+    hostScope.current = rawProfile;
+    ++hostGeneration.current;
+    ++token.current;
+    currentRootRef.current = null;
+    setCurrentRoot(null);
+    setData(null);
+    setDataError(null);
+    setDataLoading(false);
+    setOpen({ kind: "idle" });
+    setOpenError(null);
+    setInitError(null);
+    setPendingEntry(null);
+    setOpenRequest(null);
+    setChatMode(false);
+    setActiveConversation(null);
+    setConversations([]);
+    setTools([]);
+    setPreviewFile(null);
+    setScanErrors([]);
+    onSelect(null);
+    const recent = transport === "local" ? recentProjectRoots() : [];
+    setProjects(mergeProjects(recent, []));
+    onRootChange(recent[0] ?? "");
+  }, [rawProfile, transport, onRootChange, onSelect]);
 
   const openSeconds = useElapsed(open.kind === "checking" || open.kind === "initBusy");
   const loadSeconds = useElapsed(dataLoading);
 
   const remember = useCallback((projectRoot: string, store: string, origin: "recent" | "scan") => {
-    const recent = rememberProject(projectRoot);
+    if (hostScope.current !== rawProfile) return;
+    const recent = transport === "local" ? rememberProject(projectRoot) : [];
     setProjects((previous) => {
       const rest = previous.filter((item) => item.root !== projectRoot);
-      const carried = mergeProjects(recent, []).slice(1);
+      const carried = mergeProjects(recent, []).filter((item) => item.root !== projectRoot);
       return [{ root: projectRoot, store, origin }, ...rest, ...carried]
-        .filter((item, index, all) => all.findIndex((candidate) => candidate.root === item.root) === index)
-        .slice(0, 20);
+        .filter((item, index, all) => all.findIndex((candidate) => candidate.root === item.root) === index);
     });
-  }, []);
+  }, [rawProfile, transport]);
 
   const loadProject = useCallback(
     async (projectRoot: string) => {
+      if (hostScope.current !== rawProfile) return;
       const mine = ++token.current;
+      if (currentRootRef.current !== projectRoot) {
+        currentRootRef.current = projectRoot;
+        setOpenRequest(null);
+        setActiveConversation(null);
+        setChatMode(false);
+        setTools([]);
+        setPreviewFile(null);
+        onSelect(null);
+      }
       setCurrentRoot(projectRoot);
-      setData(null);
-      setOpenRequest(null);
+      setData((previous) => projectDataForRefresh(previous, projectRoot));
       setDataError(null);
       setDataLoading(true);
       try {
-        const [cellsRaw, requestsRaw] = await Promise.all([
+        const [cellsResult, requestsResult] = await Promise.allSettled([
           listCells(rawProfile, projectRoot),
-          coreRequests(rawProfile, projectRoot).catch((caught: unknown) => {
-            throw new Error(toBridgeError(caught).message);
-          }),
+          coreRequests(rawProfile, projectRoot),
         ]);
-        const cells = parseCellViews(cellsRaw);
+        if (mine !== token.current) return;
+        if (cellsResult.status === "rejected") throw new Error(toBridgeError(cellsResult.reason).message);
+        const cells = parseCellViews(cellsResult.value);
         let requests: readonly CoreRequestView[] | null = null;
         let requestsError: string | null = null;
         try {
-          requests = parseCoreRequests(requestsRaw);
+          if (requestsResult.status === "rejected") throw new Error(toBridgeError(requestsResult.reason).message);
+          requests = parseCoreRequests(requestsResult.value);
         } catch (caught) {
           requestsError = toBridgeError(caught).message;
         }
         const branchErrors: string[] = [];
         const branches: BranchRef[] = [];
-        const limited = cells.slice(0, BRANCH_DETAIL_LIMIT);
-        const details = await Promise.all(
-          limited.map(async (cell) => {
-            try {
-              return parseCellDetail(await cellDetail(rawProfile, projectRoot, cell.cellId));
-            } catch (caught) {
-              branchErrors.push(`${cell.name}：${toBridgeError(caught).message}`);
-              return null;
+        // Read every owner Cell detail without flooding remote hosts. Missing details
+        // cannot establish that a Request has no branch.
+        for (const cell of cells) {
+          if (mine !== token.current) return;
+          try {
+            const detail = parseCellDetail(await cellDetail(rawProfile, projectRoot, cell.cellId));
+            if (mine !== token.current) return;
+            if (detail.cellId !== cell.cellId || detail.projectId !== cell.projectId) {
+              throw new Error("Cell detail 的 owner 身份不匹配");
             }
-          }),
-        );
-        details.forEach((detail, index) => {
-          const cell = limited[index];
-          if (detail === null || cell === undefined) return;
-          branches.push({ cellId: cell.cellId, name: cell.name, requestIds: detail.requestIds });
-        });
+            branches.push({ cellId: cell.cellId, name: cell.name, requestIds: detail.requestIds });
+          } catch (caught) {
+            branchErrors.push(`${cell.name}：${toBridgeError(caught).message}`);
+          }
+        }
         if (mine !== token.current) return;
         setData({ root: projectRoot, cells, branches, requests, requestsError, branchErrors });
         setDataLoading(false);
@@ -513,7 +543,7 @@ function Workbench({
         setDataLoading(false);
       }
     },
-    [rawProfile],
+    [rawProfile, onSelect],
   );
 
   const scan = useCallback(async () => {
@@ -523,10 +553,12 @@ function Workbench({
     }
     setOpenError(null);
     setScanErrors([]);
+    const generation = hostGeneration.current;
     try {
       const found = parseDiscoveryView(await discoverProjects(rawProfile, root));
+      if (generation !== hostGeneration.current) return;
       setProjects((previous) => {
-        const recent = recentProjectRoots();
+        const recent = transport === "local" ? recentProjectRoots() : [];
         const merged = [...mergeProjects(recent, found.projects)];
         for (const item of previous) {
           if (!merged.some((candidate) => candidate.root === item.root)) merged.push(item);
@@ -538,32 +570,34 @@ function Workbench({
         setOpenError("这个目录下没有发现 Project：可以打开一个具体项目文件夹，或把这里初始化成 Project");
       }
     } catch (caught) {
-      setOpenError(toBridgeError(caught).message);
+      if (generation === hostGeneration.current) setOpenError(toBridgeError(caught).message);
     }
-  }, [rawProfile, root]);
+  }, [rawProfile, root, transport]);
 
-  // Read the most recent Project once, so a restart lands on the work the operator had open.
+  // Only local profiles may restore a local recent root. Remote discovery requires
+  // an explicit owner-side path, never the local folder picker or localStorage.
   useEffect(() => {
+    if (transport !== "local") return;
     const first = recentProjectRoots()[0];
-    if (first !== undefined) {
-      void loadProject(first);
-    }
-    // Intentionally once: the recent list is read at mount, not on every render.
-  }, []);
+    if (first !== undefined) void loadProject(first);
+  }, [loadProject, transport]);
 
-  // A Project always has a context: its entry branch (`cells[0]`), even with 0 registered research.
+  // Projects enforces a complete single tree rooted at its authoritative entry Cell.
+  // A missing/ambiguous tree does not silently turn research into ordinary chat.
   useEffect(() => {
     if (data === null || chatMode) return;
-    if (selection !== null && selection.root === data.root) return;
-    const cell = data.cells[0];
-    if (cell === undefined) return;
+    if (selection !== null && selection.root === data.root && data.cells.some((cell) => cell.cellId === selection.cellId)) return;
+    const cell = selectEntryCell(data.cells);
+    if (cell === null) return;
     onSelect({ root: data.root, cellId: cell.cellId, name: cell.name });
   }, [chatMode, data, onSelect, selection]);
 
   // After `init`, the entry branch the owner created is selected as soon as its Cell shows up.
   useEffect(() => {
     if (pendingEntry === null || data === null) return;
-    const cell = data.cells.find((candidate) => candidate.cellId === pendingEntry);
+    const cell = pendingEntry.root === data.root
+      ? data.cells.find((candidate) => candidate.cellId === pendingEntry.id)
+      : undefined;
     setPendingEntry(null);
     if (cell !== undefined) {
       setChatMode(false);
@@ -574,17 +608,23 @@ function Workbench({
   const openFolder = useCallback(async () => {
     setOpenError(null);
     setInitError(null);
+    if (transport !== "local") {
+      setOpenError("远程宿主需通过扫描输入已授权的远程目录；不能将本机目录转发至 SSH。");
+      return;
+    }
+    const generation = hostGeneration.current;
     let path: string | null = null;
     try {
       path = await pickFolder();
     } catch (caught) {
-      setOpenError(toBridgeError(caught).message);
+      if (generation === hostGeneration.current) setOpenError(toBridgeError(caught).message);
       return;
     }
-    if (path === null) return;
+    if (path === null || generation !== hostGeneration.current) return;
     setOpen({ kind: "checking", label: path });
     try {
       const located = locationOf(parseLocateAnswer(await locateRoot(rawProfile, path)));
+      if (generation !== hostGeneration.current) return;
       if (located.kind === "project") {
         setOpen({ kind: "idle" });
         onRootChange(located.root);
@@ -598,53 +638,63 @@ function Workbench({
       setInitPurpose("");
       setInitScope("");
     } catch (caught) {
+      if (generation !== hostGeneration.current) return;
       setOpen({ kind: "idle" });
       setOpenError(toBridgeError(caught).message);
     }
-  }, [loadProject, onRootChange, rawProfile, remember]);
+  }, [loadProject, onRootChange, rawProfile, remember, transport]);
 
   const createProject = useCallback(async () => {
-    if (open.kind !== "plain") return;
+    if (open.kind !== "plain" || transport !== "local" || hostScope.current !== rawProfile) return;
     const path = open.path;
+    const generation = hostGeneration.current;
     setOpen({ kind: "initBusy", path });
     setInitError(null);
     try {
       const created = parseProjectInit(
         await initProject(rawProfile, path, initName, initQuestion, initPurpose, initScope),
       );
+      if (generation !== hostGeneration.current) return;
       setOpen({ kind: "idle" });
       remember(created.workspaceRoot, "unknown", "recent");
       onRootChange(created.workspaceRoot);
-      setPendingEntry(created.entryCellId);
+      setPendingEntry({ root: created.workspaceRoot, id: created.entryCellId });
       await loadProject(created.workspaceRoot);
     } catch (caught) {
+      if (generation !== hostGeneration.current) return;
       setOpen({ kind: "plain", path });
       setInitError(toBridgeError(caught).message);
     }
-  }, [initName, initPurpose, initQuestion, initScope, loadProject, onRootChange, open, rawProfile, remember]);
+  }, [initName, initPurpose, initQuestion, initScope, loadProject, onRootChange, open, rawProfile, remember, transport]);
 
   const rows: readonly ResearchRow[] | null =
-    data !== null && data.requests !== null ? researchRows(data.requests, data.branches) : null;
+    data === null ? null : verifiedResearchRows(data.cells, data.branches, data.requests);
   const detailRow =
     openRequest !== null && rows !== null ? (rows.find((row) => row.requestId === openRequest) ?? null) : null;
-  const tree: ProjectTree | null = data === null ? null : buildProjectTree(data.cells, rows ?? []);
+  const tree: ProjectTree | null = data === null || rows === null ? null : buildProjectTree(data.cells, rows);
   const initPath = open.kind === "plain" || open.kind === "initBusy" ? open.path : null;
-  const activeCell = selection !== null && selection.root === (data?.root ?? "") ? selection : null;
+  const activeCell = selection !== null && selection.root === data?.root && data.cells.some((cell) => cell.cellId === selection.cellId) ? selection : null;
   const unbound = rows?.find((row) => row.cellId === null) ?? null;
-  activeCellRef.current = activeCell === null ? null : { cellId: activeCell.cellId, name: activeCell.name };
+  const projectSessions = sessionsForProject(conversations, data?.root ?? null);
+  const mode = chatMode ? "chat" : "research";
 
   const archive = useCallback(
     async (requestId: string): Promise<string> => {
-      if (data === null || activeCell === null) throw new Error("先选一个研究分支，归档需要一个归属");
+      if (data === null || activeCell === null || dataLoading || dataError !== null || rows === null ||
+          !rows.some((row) => row.requestId === requestId && row.cellId === null)) {
+        throw new Error("当前项目或 Request 归属尚未核验，暂停归档");
+      }
+      const generation = hostGeneration.current;
       await linkRequest(rawProfile, data.root, activeCell.cellId, requestId);
-      await loadProject(data.root);
+      if (generation === hostGeneration.current && currentRootRef.current === data.root) await loadProject(data.root);
       return `已把 ${requestId} 归档到「${activeCell.name}」`;
     },
-    [activeCell, data, loadProject, rawProfile],
+    [activeCell, data, dataError, dataLoading, loadProject, rawProfile, rows],
   );
 
   const startChat = useCallback(() => {
     setChatMode(true);
+    setChatGeneration((value) => value + 1);
     setOpenRequest(null);
     setActiveConversation(null);
     setTools([]);
@@ -652,44 +702,63 @@ function Workbench({
   }, [onSelect]);
 
   const openConversation = useCallback((conversationId: string) => {
-    const found = conversations.find((item) => item.id === conversationId);
+    if (data === null) return;
+    const found = sessionsForProject(conversations, data.root).find((item) => item.id === conversationId);
+    if (found === undefined) return;
+    if (found.mode === "research") {
+      const cell = data.cells.find((item) => item.cellId === found.cellId);
+      if (cell === undefined) {
+        setOpenError("会话归属的分支尚未核验，不能在当前分支接管。");
+        return;
+      }
+      onSelect({ root: data.root, cellId: cell.cellId, name: cell.name });
+    } else {
+      onSelect(null);
+    }
     setActiveConversation(conversationId);
-    setChatMode(found === undefined || found.mode === "chat");
+    setChatMode(found.mode === "chat");
     setOpenRequest(null);
-  }, [conversations]);
+    setTools([]);
+  }, [conversations, data, onSelect]);
 
   const noteConversation = useCallback(
     (conversationId: string) => {
+      if (data === null || hostScope.current !== rawProfile || currentRootRef.current !== data.root) return;
+      if (mode === "research" && activeCell === null) return;
       setConversations((previous) => {
-        if (previous.some((item) => item.id === conversationId)) return previous;
-        return [
-          {
-            id: conversationId,
-            mode: (chatMode ? "chat" : "research") as "chat" | "research",
-            label: chatMode ? "普通会话" : (activeCellRef.current?.name ?? "研究会话"),
-            cellId: chatMode ? null : (activeCellRef.current?.cellId ?? null),
-          },
-          ...previous,
-        ].slice(0, 20);
+        if (previous.some((item) => item.id === conversationId && item.root === data.root)) return previous;
+        return [{
+          id: conversationId,
+          root: data.root,
+          mode,
+          label: mode === "chat" ? "普通会话" : (activeCell?.name ?? "研究会话"),
+          cellId: mode === "chat" ? null : activeCell?.cellId ?? null,
+        }, ...previous];
       });
       setActiveConversation(conversationId);
     },
-    [chatMode],
+    [activeCell, data, mode, rawProfile],
   );
 
   const selectCell = useCallback(
     (rootPath: string, cellId: string, name: string) => {
+      if (currentRootRef.current !== rootPath) return;
+      if (chatMode || activeCell?.cellId !== cellId || activeCell.root !== rootPath) {
+        setActiveConversation(null);
+        setTools([]);
+      }
       setChatMode(false);
+      setOpenRequest(null);
       onSelect({ root: rootPath, cellId, name });
     },
-    [onSelect],
+    [activeCell, chatMode, onSelect],
   );
 
   return (
     <div
       className="bh-workbench"
       data-left={leftOpen ? "open" : "closed"}
-      data-right={rightOpen && data !== null && view !== "canvas" ? "open" : "closed"}
+      data-right={rightOpen && tree !== null && view !== "canvas" ? "open" : "closed"}
     >
       {leftOpen && (
         <SidebarWorkspace
@@ -702,13 +771,13 @@ function Workbench({
           }}
           onPickFolder={() => void openFolder()}
           pickBusy={open.kind === "checking" || open.kind === "initBusy"}
+          pickUnavailable={transport === "ssh" ? "远程宿主请扫描已授权的远程目录" : undefined}
           tree={tree}
           rows={rows}
           selectionCellId={activeCell?.cellId ?? null}
           openRequestId={openRequest}
           onOpenRow={(requestId) => {
             setOpenRequest(requestId);
-            setChatMode(false);
           }}
           onSelectCell={(cellId, name) => {
             if (data === null) return;
@@ -722,7 +791,7 @@ function Workbench({
           onScan={() => void scan()}
           scanErrors={scanErrors}
           loading={dataLoading}
-          sessions={conversations.map((item) => ({
+          sessions={projectSessions.map((item) => ({
             id: item.id,
             label: item.label,
             mode: item.mode,
@@ -814,8 +883,11 @@ function Workbench({
 
         {currentRoot !== null && dataLoading && <p className="bh-loading">{busyLabel("读取项目…", loadSeconds)}</p>}
         {dataError !== null && <p className="bh-warn">{dataError}</p>}
+        {data !== null && rows === null && (
+          <p className="bh-warn">研究登记或归属尚未核验（UNKNOWN）：{data.requestsError ?? "Cell 登记不完整或不一致"}。保留已读取的项目范围；研究列表、画布、右栏与归档待核验，不计为零条研究。</p>
+        )}
 
-        {detailRow !== null && data !== null ? (
+        {detailRow !== null && data !== null && (
           <div className="bh-detail-wrap">
             <button type="button" className="bh-btn bh-btn--ghost" onClick={() => setOpenRequest(null)}>
               ← 回到对话工作台
@@ -831,34 +903,14 @@ function Workbench({
                 setOpenRequest(null);
                 if (detailRow.cellId === null) return;
                 selectCell(data.root, detailRow.cellId, detailRow.cellName ?? "研究分支");
+                onOpenChat();
               }}
             />
           </div>
-        ) : view === "canvas" ? (
-          data !== null && tree !== null ? (
-            <div className="bh-pane bh-pane--canvas">
-              <CanvasMap
-                root={data.root}
-                projectName={basename(data.root)}
-                tree={tree}
-                selectedCellId={activeCell?.cellId ?? null}
-                  onSelectCell={(cellId, name) => {
-                  if (data === null) return;
-                  selectCell(data.root, cellId, name);
-                }}
-                onOpenCell={(cellId, name) => {
-                  if (data === null) return;
-                  selectCell(data.root, cellId, name);
-                  onOpenChat();
-                }}
-              />
-            </div>
-          ) : (
-            <p className="bh-loading">打开一个 Project 后，这里显示它的研究画布。</p>
-          )
-        ) : view === "split" ? (
-          <div className="bh-split">
-            <div className="bh-pane bh-pane--canvas">
+        )}
+        <div className={view === "split" ? "bh-workbench-content bh-split" : "bh-workbench-content"} hidden={detailRow !== null}>
+          {view !== "chat" && (
+            <div className="bh-pane bh-pane--canvas" key="canvas">
               {data !== null && tree !== null ? (
                 <CanvasMap
                   root={data.root}
@@ -866,8 +918,7 @@ function Workbench({
                   tree={tree}
                   selectedCellId={activeCell?.cellId ?? null}
                   onSelectCell={(cellId, name) => {
-                    if (data === null) return;
-                    selectCell(data.root, cellId, name);
+                    if (data !== null) selectCell(data.root, cellId, name);
                   }}
                   onOpenCell={(cellId, name) => {
                     if (data === null) return;
@@ -876,46 +927,34 @@ function Workbench({
                   }}
                 />
               ) : (
-                <p className="bh-loading">画布随 Project 打开。</p>
+                <p className="bh-loading">{data === null ? "打开一个 Project 后，这里显示它的研究画布。" : "研究登记尚未核验，暂不绘制画布。"}</p>
               )}
             </div>
+          )}
+          {/* Stable parent/key: switching chat/split/canvas/detail must not remount the composer. */}
+          <div className="bh-conversation-slot" key="conversation" hidden={view === "canvas"}>
             <ConversationWorkbench
               rawProfile={rawProfile}
+              transport={transport}
+              mode={mode}
+              scopeFresh={!dataLoading && dataError === null && data !== null && selectEntryCell(data.cells) !== null && (mode === "chat" || activeCell !== null)}
               root={data?.root ?? null}
-              cellId={chatMode ? null : (activeCell?.cellId ?? null)}
-              cellName={chatMode ? null : (activeCell?.name ?? null)}
-              unbound={unbound === null ? null : { requestId: unbound.requestId, question: unbound.question }}
+              cellId={mode === "chat" ? null : (activeCell?.cellId ?? null)}
+              cellName={mode === "chat" ? null : (activeCell?.name ?? null)}
+              unbound={mode === "research" && unbound !== null ? { requestId: unbound.requestId, question: unbound.question } : null}
               onArchive={archive}
               onTurnEnd={() => {
-                if (data !== null) void loadProject(data.root);
+                if (data !== null && hostScope.current === rawProfile && currentRootRef.current === data.root) void loadProject(data.root);
               }}
-              modelConfigured={modelConfigured}
+              modelConfigured={transport === "local" ? modelConfigured : null}
               onOpenSettings={onOpenSettings}
-              resetKey={`${data?.root ?? ""}:${chatMode ? "chat" : (activeCell?.cellId ?? "none")}`}
+              resetKey={workbenchScopeKey(data?.root ?? null, mode, activeCell?.cellId ?? null, chatGeneration)}
               conversationId={activeConversation}
               onConversation={noteConversation}
               onTools={setTools}
             />
           </div>
-        ) : (
-          <ConversationWorkbench
-            rawProfile={rawProfile}
-            root={data?.root ?? null}
-            cellId={chatMode ? null : (activeCell?.cellId ?? null)}
-            cellName={chatMode ? null : (activeCell?.name ?? null)}
-            unbound={unbound === null ? null : { requestId: unbound.requestId, question: unbound.question }}
-            onArchive={archive}
-            onTurnEnd={() => {
-              if (data !== null) void loadProject(data.root);
-            }}
-            modelConfigured={modelConfigured}
-            onOpenSettings={onOpenSettings}
-            resetKey={`${data?.root ?? ""}:${chatMode ? "chat" : (activeCell?.cellId ?? "none")}`}
-            conversationId={activeConversation}
-            onConversation={noteConversation}
-            onTools={setTools}
-          />
-        )}
+        </div>
       </main>
 
       {rightOpen && view !== "canvas" && data !== null && tree !== null && (

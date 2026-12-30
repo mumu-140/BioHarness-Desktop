@@ -1,7 +1,7 @@
 //! 对话工作台的事件投影：把 Receptor 的 SSE 帧折成一屏可读的对话。
 //!
 //! 这一层是纯函数，不碰 IPC、也不碰 React，好让「哪一帧算什么」这条规则能单独测：
-//! - 去重只认 `seq` 与 `run_id`（信封契约），乱序、重放的帧一律丢掉，不重复出字；
+//! - 去重只认全局 `seq`、`conversation_id` 与 `run_id`（信封契约），乱序、重放的帧一律丢掉，不重复出字；
 //! - `assistant.message` 是权威终态，覆盖同一条流式气泡，防止模型文本被渲染两遍；
 //! - 回合脚标只照抄 owner 的 `reason`，`FINISHED` 绝不翻译成「科研已完成」；
 //! - `request_open: null` 渲染成 `UNKNOWN`，不替 Core 猜一个结论。
@@ -95,7 +95,28 @@ function asText(value: unknown): string | null {
 }
 
 function asId(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
+  return typeof value === "string" && value.trim() === value && value !== "" ? value : null;
+}
+
+type Frame = { readonly id: number | null; readonly event: string; readonly data: string };
+
+/** Bind a distinct admitted run without discarding its conversation's history or global cursor. */
+export function beginRun(state: ConversationState, runId: string, conversationId: string): ConversationState {
+  if (state.conversationId !== null && state.conversationId !== conversationId) {
+    throw new Error("run 与当前 conversation 不匹配");
+  }
+  if (state.runId === runId) return state; // A read resume is not a new run.
+  return {
+    ...state,
+    runId,
+    conversationId,
+    ending: null,
+    error: null,
+    modelPending: false,
+    route: null,
+    messages: state.messages.map((message) => message.streaming ? { ...message, streaming: false } : message),
+    alerts: { ...state.alerts, noProgress: null, hookFailed: null, waitForUser: null },
+  };
 }
 
 /**
@@ -105,7 +126,7 @@ function asId(value: unknown): string | null {
  * `seq`, and a frame belonging to another run — because the caller's only correct reaction is
  * the same for all three: do not render it.
  */
-function readEnvelope(frame: { readonly event: string; readonly data: string }, state: ConversationState): Envelope | null {
+function readEnvelope(frame: Frame, state: ConversationState): Envelope | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(frame.data);
@@ -117,33 +138,20 @@ function readEnvelope(frame: { readonly event: string; readonly data: string }, 
     return null;
   }
   const seq = body["seq"];
-  if (typeof seq !== "number" || !Number.isInteger(seq) || seq < 0) {
-    return null;
-  }
-  if (seq <= state.lastSeq) {
-    return null;
-  }
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq <= state.lastSeq || frame.id !== seq) return null;
   const runId = asId(body["run_id"]);
-  if (state.runId !== null && runId !== null && runId !== state.runId) {
-    // A late frame from the previous turn must not land in this turn's transcript.
-    return null;
-  }
-  const type = asText(body["type"]) ?? frame.event;
-  if (type === "") {
-    return null;
-  }
-  return {
-    seq,
-    runId,
-    conversationId: asId(body["conversation_id"]),
-    type,
-    data: asRecord(body["data"]) ?? {},
-  };
+  const conversationId = asId(body["conversation_id"]);
+  const type = asText(body["type"]);
+  const data = asRecord(body["data"]);
+  if (runId === null || conversationId === null || type === null || type === "" || frame.event !== type || data === null) return null;
+  if (state.runId !== null && runId !== state.runId) return null;
+  if (state.conversationId !== null && conversationId !== state.conversationId) return null;
+  return { seq, runId, conversationId, type, data };
 }
 
 function lastAssistant(messages: readonly ChatMessage[]): ChatMessage | null {
   const last = messages.at(-1);
-  return last !== undefined && last.role === "assistant" ? last : null;
+  return last !== undefined && last.role === "assistant" && last.streaming ? last : null;
 }
 
 function withMessage(
@@ -195,7 +203,7 @@ function describeResultRef(ref: unknown): string | null {
  */
 export function applyFrame(
   state: ConversationState,
-  frame: { readonly event: string; readonly data: string },
+  frame: Frame,
 ): ConversationState {
   const envelope = readEnvelope(frame, state);
   if (envelope === null) {
@@ -210,7 +218,7 @@ export function applyFrame(
 
   switch (envelope.type) {
     case "run.started": {
-      return { ...base, ending: null, error: null, modelPending: false };
+      return base;
     }
     case "request.bound": {
       const requestId = asId(envelope.data["request_id"]);
@@ -298,15 +306,17 @@ export function applyFrame(
     }
     case "tool.call": {
       const callId = asId(envelope.data["call_id"]);
-      if (callId === null) {
-        return base;
+      const tool = asId(envelope.data["tool"]);
+      const server = asId(envelope.data["server"]);
+      if (callId === null || tool === null || server === null) {
+        return { ...state, refusedFrames: state.refusedFrames + 1 };
       }
       return {
         ...base,
         tools: upsertTool(base.tools, {
           callId,
-          tool: asText(envelope.data["tool"]) ?? "tool",
-          server: asText(envelope.data["server"]) ?? "core",
+          tool,
+          server,
           ok: null,
           state: null,
           resultRef: null,
@@ -316,16 +326,18 @@ export function applyFrame(
     }
     case "tool.result": {
       const callId = asId(envelope.data["call_id"]);
-      if (callId === null) {
-        return base;
+      const tool = asId(envelope.data["tool"]);
+      const server = asId(envelope.data["server"]);
+      const isError = envelope.data["is_error"];
+      if (callId === null || tool === null || server === null || typeof isError !== "boolean") {
+        return { ...state, refusedFrames: state.refusedFrames + 1 };
       }
-      const isError = envelope.data["is_error"] === true;
       return {
         ...base,
         tools: upsertTool(base.tools, {
           callId,
-          tool: asText(envelope.data["tool"]) ?? "tool",
-          server: asText(envelope.data["server"]) ?? "core",
+          tool,
+          server,
           ok: !isError,
           state: asText(envelope.data["state"]),
           resultRef: describeResultRef(envelope.data["result_ref"]),
@@ -367,15 +379,17 @@ export function applyFrame(
       };
     }
     case "run.ended": {
-      const reason = asText(envelope.data["reason"]) ?? "UNKNOWN";
+      const reason = asId(envelope.data["reason"]);
+      if (reason === null) return { ...state, refusedFrames: state.refusedFrames + 1 };
       const rawOpen = envelope.data["request_open"];
-      const requestOpen = asText(rawOpen);
+      const requestOpen = rawOpen === true || rawOpen === "true" ? "true" : rawOpen === false || rawOpen === "false" ? "false" : null;
       return {
         ...base,
         modelPending: false,
+        messages: base.messages.map((message) => message.streaming ? { ...message, streaming: false } : message),
         ending: {
           reason,
-          requestOpen: requestOpen === null || requestOpen === "" ? null : requestOpen,
+          requestOpen,
         },
       };
     }
@@ -400,34 +414,29 @@ export interface ConversationLayers {
 }
 
 /** The client's read lifecycle, independent of the authoritative owner's run state. */
-export type ConversationPhase = "idle" | "starting" | "following" | "ended" | "stalled";
+export type ConversationPhase = "idle" | "starting" | "following" | "ended" | "stalled" | "uncertain";
 
 export function layersOfConversation(state: ConversationState, phase: ConversationPhase): ConversationLayers {
   // Only layer a conversation with no admission receipt; the existing admitted-run
   // lifecycle belongs to the turn/receipt projection. A submitted but unconfirmed
   // message is UNKNOWN, not proof that the owner never executed it.
   const untouched = state.runId === null && state.messages.length === 0 && phase === "idle";
+  const pendingAdmission = phase === "starting" || phase === "uncertain";
   const transport =
-    state.runId !== null
-      ? "已受理（run_id）"
-      : phase === "starting"
-        ? "等待受理"
-        : untouched
-          ? "待发起"
-          : "受理状态 UNKNOWN";
+    phase === "starting" ? "等待受理"
+      : phase === "uncertain" ? "受理状态 UNKNOWN"
+        : state.runId !== null ? "已受理（run_id）"
+          : untouched ? "待发起" : "受理状态 UNKNOWN";
 
   return {
     transport,
     execution:
-      state.ending !== null
-        ? `技术结束：${state.ending.reason}`
-        : state.error !== null
-          ? "失败（见上方原文）"
-          : state.runId === null
-            ? (untouched ? "尚未开始" : "尚无执行回执")
-            : state.modelPending
-              ? "模型输出中"
-              : "执行中",
+      pendingAdmission ? "尚无执行回执"
+        : state.ending !== null ? `技术结束：${state.ending.reason}`
+          : state.error !== null ? "失败（见上方原文）"
+            : state.runId === null ? (untouched ? "尚未开始" : "尚无执行回执")
+              : phase === "stalled" ? "运行状态待确认（可续读）"
+                : state.modelPending ? "模型输出中" : "执行中",
     science:
       state.requestId !== null
         ? `已绑定科学请求 ${state.requestId}`
@@ -443,11 +452,9 @@ export function layersOfConversation(state: ConversationState, phase: Conversati
  */
 export function endingLine(ending: Ending): string {
   const open =
-    ending.requestOpen === null
-      ? "Core 状态 UNKNOWN，请以 Core 面板为准"
-      : ending.requestOpen === "true"
-        ? "科学请求仍开放"
-        : "科学请求已关闭";
+    ending.requestOpen === "true" ? "科学请求仍开放"
+      : ending.requestOpen === "false" ? "科学请求已关闭"
+        : "Core 状态 UNKNOWN，请以 Core 面板为准";
   const reason =
     ending.reason === "FINISHED"
       ? "技术结束 FINISHED：这不等于科研已完成"
@@ -493,9 +500,8 @@ export interface LedgerReplay {
 /**
  * Rebuild a conversation from the owner's Ledger (`bh-receptor client … ledger`).
  *
- * A conversation holds several runs, and `seq` restarts per run, so the replay resets the
- * per-run cursor whenever `run_id` changes while keeping the accumulated transcript. That is
- * the same rule the live stream uses, only with the Ledger's ordering instead of arrival.
+ * The owner stores seq as a GLOBAL AUTOINCREMENT. Gaps are normal; resetting it at a
+ * new run is not. Run transitions are admitted only by the Ledger's known run.started.
  *
  * Returns `null` when the document is not a Ledger at all: an unreadable history is an error
  * the caller must show, never an empty transcript pretending the session was new.
@@ -515,35 +521,52 @@ export function replayLedger(raw: unknown): LedgerReplay | null {
   }
   const conversation = asRecord(document["conversation"]);
   const conversationId = conversation === null ? null : asId(conversation["id"]);
-  if (conversation === null || conversationId === null) {
-    return null;
+  if (conversation === null || conversationId === null) return null;
+  const mode = conversation["mode"];
+  if (mode === "chat") {
+    if (conversation["project_root"] !== null || conversation["cell_id"] !== null) return null;
+  } else if (mode === "research") {
+    if (asId(conversation["project_root"]) === null || asId(conversation["cell_id"]) === null) return null;
+  } else return null;
+  if (!Array.isArray(document["events"]) || !Array.isArray(document["runs"])) return null;
+  const events = document["events"];
+  const runs = document["runs"];
+  const runIds = new Set<string>();
+  for (const item of runs) {
+    const run = asRecord(item);
+    const id = asId(run?.["id"]);
+    if (id === null || run?.["conversation_id"] !== conversationId || runIds.has(id)) return null;
+    runIds.add(id);
   }
-  const events = Array.isArray(document["events"]) ? document["events"] : [];
-  const runs = Array.isArray(document["runs"]) ? document["runs"] : [];
-
   let state: ConversationState = { ...EMPTY_CONVERSATION, conversationId };
-  let currentRun: string | null = null;
-  let eventCount = 0;
+  const seenRuns = new Set<string>();
   for (const item of events) {
     const record = asRecord(item);
-    if (record === null) {
+    if (record === null || record["conversation_id"] !== conversationId) return null;
+    const seq = record["seq"];
+    const type = asText(record["type"]);
+    if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq <= state.lastSeq || !type || asRecord(record["data"]) === null) return null;
+    // Conversation-level bookkeeping has no run id; it advances the shared cursor only.
+    if (record["run_id"] === null) {
+      state = { ...state, lastSeq: seq };
       continue;
     }
     const runId = asId(record["run_id"]);
-    if (runId !== null && runId !== currentRun) {
-      currentRun = runId;
-      // A new turn: its own `seq` space and its own ending, the transcript stays.
-      state = { ...state, runId, lastSeq: 0, ending: null, error: null, modelPending: false };
+    if (runId === null || !runIds.has(runId)) return null;
+    if (runId !== state.runId) {
+      if (type !== "run.started" || seenRuns.has(runId)) return null;
+      seenRuns.add(runId);
+      state = beginRun(state, runId, conversationId);
     }
-    const type = asText(record["type"]);
-    if (type === null || type === "") {
-      continue;
-    }
-    state = applyFrame(state, { event: type, data: JSON.stringify(record) });
-    eventCount += 1;
+    const next = applyFrame(state, { id: seq, event: type, data: JSON.stringify(record) });
+    if (next.refusedFrames !== state.refusedFrames) return null;
+    state = next;
   }
-
-  const lastRun = asRecord(runs.at(-1));
+  const lastRun = runs.map(asRecord).find((run) => run?.["id"] === state.runId) ?? null;
+  // The owner commits run metadata and run.started together. A partial/inconsistent
+  // snapshot must not enable a new continuation as if there were no admitted run.
+  if (runIds.size !== seenRuns.size) return null;
+  if ("next_seq" in document && document["next_seq"] !== state.lastSeq) return null;
   return {
     state,
     summary: {
@@ -553,7 +576,7 @@ export function replayLedger(raw: unknown): LedgerReplay | null {
       cellId: asId(conversation["cell_id"]),
       lastRunState: lastRun === null ? null : asText(lastRun["state"]),
       runCount: runs.length,
-      eventCount,
+      eventCount: events.length,
     },
   };
 }

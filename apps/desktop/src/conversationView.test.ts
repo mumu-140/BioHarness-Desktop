@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   EMPTY_CONVERSATION,
   applyFrame,
+  beginRun,
   endingLine,
   layersOfConversation,
   replayLedger,
@@ -15,6 +16,7 @@ const CONV = "conv-1";
 
 function frame(seq: number, type: string, data: Record<string, unknown> = {}, runId: string = RUN) {
   return {
+    id: seq,
     event: type,
     data: JSON.stringify({ seq, ts: "2026-12-29T00:00:00Z", conversation_id: CONV, run_id: runId, type, data }),
   };
@@ -158,7 +160,7 @@ describe("applyFrame", () => {
   });
 
   it("counts a malformed frame instead of rendering half a row", () => {
-    const state = applyFrame({ ...EMPTY_CONVERSATION, runId: RUN }, { event: "model.delta", data: "not json" });
+    const state = applyFrame({ ...EMPTY_CONVERSATION, runId: RUN }, { id: null, event: "model.delta", data: "not json" });
     expect(state.refusedFrames).toBe(1);
     expect(state.messages).toHaveLength(0);
   });
@@ -191,7 +193,7 @@ function event(seq: number, type: string, data: Record<string, unknown> = {}, ru
   return { seq, ts: "2026-12-29T00:00:00Z", conversation_id: CONV, run_id: runId, type, data };
 }
 
-function ledgerDoc(events: unknown[], runs: unknown[] = [{ id: RUN, state: "FINISHED" }]) {
+function ledgerDoc(events: unknown[], runs: unknown[] = [{ id: RUN, conversation_id: CONV, state: "FINISHED" }]) {
   return JSON.stringify({
     conversation: {
       id: CONV,
@@ -213,25 +215,87 @@ describe("replayLedger", () => {
         event(1, "run.started"),
         event(2, "user.message", { text: "第一问" }),
         event(3, "run.ended", { reason: "FINISHED", request_open: "true" }),
-        event(1, "run.started", {}, "run-2"),
-        event(2, "user.message", { text: "第二问" }, "run-2"),
-        event(3, "assistant.message", { text: "第二答" }, "run-2"),
-        event(4, "run.ended", { reason: "INTERRUPTED", request_open: null }, "run-2"),
-      ]),
+        event(7, "run.started", {}, "run-2"),
+        event(9, "user.message", { text: "第二问" }, "run-2"),
+        event(10, "assistant.message", { text: "第二答" }, "run-2"),
+        event(12, "run.ended", { reason: "INTERRUPTED", request_open: null }, "run-2"),
+      ], [{ id: RUN, conversation_id: CONV, state: "FINISHED" }, { id: "run-2", conversation_id: CONV, state: "INTERRUPTED" }]),
     );
     expect(replayed).not.toBeNull();
     const state = replayed!.state;
     expect(state.messages.map((item) => item.text)).toEqual(["第一问", "第二问", "第二答"]);
-    // `seq` restarts per run: the second run's `seq 1` must not be dropped as a duplicate.
+    // seq is global and may have gaps from other conversations.
     expect(state.runId).toBe("run-2");
     expect(state.ending?.reason).toBe("INTERRUPTED");
     expect(state.ending?.requestOpen).toBeNull();
-    expect(replayed!.summary.runCount).toBe(1);
+    expect(state.lastSeq).toBe(12);
+    expect(replayed!.summary.runCount).toBe(2);
     expect(replayed!.summary.eventCount).toBe(7);
   });
 
   it("refuses a document that is not a Ledger at all", () => {
     expect(replayLedger("not json")).toBeNull();
     expect(replayLedger(JSON.stringify({ runs: [] }))).toBeNull();
+  });
+});
+
+describe("owner scope and lifecycle regressions", () => {
+  it("refuses missing or mismatched IDs, including SSE id, before advancing the cursor", () => {
+    const initial = seed(frame(1, "run.started"));
+    for (const invalid of [
+      { ...frame(4, "model.delta", { text: "foreign" }), data: JSON.stringify({ seq: 4, type: "model.delta", run_id: RUN, conversation_id: "foreign", data: { text: "foreign" } }) },
+      { ...frame(5, "model.delta", { text: "missing" }), data: JSON.stringify({ seq: 5, type: "model.delta", conversation_id: CONV }) },
+      { ...frame(6, "model.delta", { text: "mismatch" }), id: 7 },
+    ]) {
+      const state = applyFrame(initial, invalid);
+      expect(state.lastSeq).toBe(1);
+      expect(state.messages).toHaveLength(0);
+      expect(state.refusedFrames).toBe(1);
+    }
+  });
+
+  it("hides the previous ending during a new intake and clears it immediately on distinct ACK", () => {
+    const previous = seed(frame(1, "run.started"), frame(4, "model.delta", { text: "第一答" }), frame(8, "run.ended", { reason: "FINISHED" }));
+    expect(layersOfConversation(previous, "starting").transport).toBe("等待受理");
+    expect(layersOfConversation(previous, "starting").execution).toBe("尚无执行回执");
+    expect(layersOfConversation(previous, "uncertain").transport).toBe("受理状态 UNKNOWN");
+    const accepted = beginRun(previous, "run-2", CONV);
+    expect(accepted.ending).toBeNull();
+    expect(accepted.lastSeq).toBe(8);
+    expect(accepted.messages[0]).toMatchObject({ text: "第一答", streaming: false });
+    expect(beginRun(previous, RUN, CONV)).toBe(previous);
+    const newer = applyFrame(accepted, frame(15, "model.delta", { text: "第二答" }, "run-2"));
+    expect(newer.messages.map((message) => message.text)).toEqual(["第一答", "第二答"]);
+    expect(applyFrame(newer, frame(16, "run.ended", { reason: "OLD" })).lastSeq).toBe(15);
+  });
+
+  it("does not invent a closed science status from non-owner state", () => {
+    const ending = seed(frame(1, "run.started"), frame(3, "run.ended", { reason: "FINISHED", request_open: "other" })).ending!;
+    expect(endingLine(ending)).toContain("UNKNOWN");
+  });
+
+  it("rejects a ledger containing a foreign conversation/run or retrograde seq", () => {
+    expect(replayLedger(ledgerDoc([event(4, "run.started"), event(3, "model.delta")]))).toBeNull();
+    expect(replayLedger(ledgerDoc([{ ...event(4, "run.started"), conversation_id: "foreign" }]))).toBeNull();
+    expect(replayLedger(ledgerDoc([event(4, "run.started", {}, "unknown-run")]))).toBeNull();
+  });
+});
+
+describe("known owner frame schema", () => {
+  it.each([
+    ["run.ended", {}],
+    ["run.ended", { reason: "" }],
+    ["tool.result", { call_id: "c", tool: "call", server: "direct" }],
+    ["tool.result", { call_id: "c", tool: "call", server: "direct", is_error: "false" }],
+    ["tool.result", { call_id: "c", tool: "call", is_error: false }],
+    ["tool.result", { call_id: "c", tool: "call", server: "", is_error: false }],
+    ["tool.call", { call_id: "c", tool: "call" }],
+  ] as [string, Record<string, unknown>][])("rejects invalid %s without advancing a cursor or fabricating owner status", (type, payload) => {
+    const initial = seed(frame(1, "run.started"));
+    const next = applyFrame(initial, frame(5, type, payload));
+    expect(next.lastSeq).toBe(1);
+    expect(next.refusedFrames).toBe(1);
+    expect(next.ending).toBeNull();
+    expect(next.tools).toHaveLength(0);
   });
 });

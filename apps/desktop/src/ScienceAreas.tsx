@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { busyLabel, useElapsed } from "./elapsed.js";
+import { isLocalRuntimeProfile, REMOTE_RUNTIME_NOTICE } from "./localRuntime.js";
 
 import {
   parseCoreNow,
@@ -367,7 +368,14 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
   );
 }
 
-export function TraceArea({ rawProfile, selection }: Pick<AreaProps, "rawProfile" | "selection">): ReactElement {
+export function TraceArea(props: Pick<AreaProps, "rawProfile" | "selection">): ReactElement {
+  if (!isLocalRuntimeProfile(props.rawProfile)) {
+    return <Panel title="远端执行追踪" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>;
+  }
+  return <LocalTraceArea key={props.rawProfile} {...props} />;
+}
+
+function LocalTraceArea({ rawProfile, selection }: Pick<AreaProps, "rawProfile" | "selection">): ReactElement {
   const [url, setUrl] = useState("http://127.0.0.1:8197");
   const [tokenFile, setTokenFile] = useState("");
   const [runId, setRunId] = useState("");
@@ -394,6 +402,7 @@ export function TraceArea({ rawProfile, selection }: Pick<AreaProps, "rawProfile
   }, []);
 
   const load = useCallback(async () => {
+    if (!isLocalRuntimeProfile(rawProfile)) return;
     setBusy(true);
     setError(null);
     setLive(null);
@@ -413,6 +422,7 @@ export function TraceArea({ rawProfile, selection }: Pick<AreaProps, "rawProfile
   // Live push: frames are appended as they arrive, and nothing is called a success until a
   // terminal `run.ended` shows up in those very frames.
   const push = useCallback(async () => {
+    if (!isLocalRuntimeProfile(rawProfile)) return;
     setBusy(true);
     setError(null);
     setRunEnd(null);

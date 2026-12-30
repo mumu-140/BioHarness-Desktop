@@ -3,10 +3,12 @@
 //! 日常发问时壳层会自己按需拉起 Receptor，用户看不到 `url / tokenFile / runId`。这一块留给
 //! 排障：进程还在不在、跑在哪个工作区、要不要重来一次。技术细节折叠在「技术详情」里。
 
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 import type { CellSelection } from "./CellAreas.js";
 import { busyLabel, useElapsed } from "./elapsed.js";
+import { clearLocalStart, matchingService, peekMatchingService, recordLocalStart } from "./conversationFlow.js";
+import { isLocalRuntimeProfile, REMOTE_RUNTIME_NOTICE, runLocalReceptorAction, type LocalReceptorAction } from "./localRuntime.js";
 import {
   localModelConfig,
   localReceptorStatus,
@@ -24,26 +26,43 @@ export interface ReceptorSettingsProps {
   readonly selection: CellSelection | null;
 }
 
-export function ReceptorSettings({ rawProfile, tauri, workspaceHint, selection }: ReceptorSettingsProps): ReactElement {
+export function ReceptorSettings(props: ReceptorSettingsProps): ReactElement {
+  // Do not mount the local child on SSH: its status/model effects and control callbacks are local IPC.
+  if (!isLocalRuntimeProfile(props.rawProfile)) {
+    return <p className="bh-runtime-hint">{REMOTE_RUNTIME_NOTICE}</p>;
+  }
+  return <LocalReceptorSettings key={JSON.stringify([props.rawProfile, props.tauri, props.workspaceHint, props.selection?.root])} {...props} />;
+}
+
+function LocalReceptorSettings({ rawProfile, tauri, workspaceHint, selection }: ReceptorSettingsProps): ReactElement {
   const [service, setService] = useState<LocalReceptorStatus | null>(null);
-  const [workspace, setWorkspace] = useState(workspaceHint ?? selection?.root ?? "");
-  const [dirty, setDirty] = useState(false);
+  const [workspace, setWorkspace] = useState(selection?.root ?? workspaceHint ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modelReady, setModelReady] = useState<boolean | null>(null);
   const seconds = useElapsed(busy);
+  const mounted = useRef(false);
+  const actionPending = useRef(false);
+  const actionGeneration = useRef(0);
 
-  useEffect(() => {
-    // Follow the Project the operator opened until they type a path of their own.
-    if (!dirty && workspaceHint !== null) setWorkspace(workspaceHint);
-  }, [dirty, workspaceHint]);
+  // The layout cleanup runs synchronously on committed route/profile/workspace unmount.
+  // Avoid layout effects in the static-markup tests.
+  const useMountLease = typeof window === "undefined" ? useEffect : useLayoutEffect;
+  useMountLease(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      actionGeneration.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (!tauri) return;
     let cancelled = false;
+    const generation = actionGeneration.current;
     void localReceptorStatus()
       .then((status) => {
-        if (!cancelled) setService(status);
+        if (!cancelled && generation === actionGeneration.current) setService(status);
       })
       .catch(() => {
         // No shell, no service: nothing to adopt.
@@ -60,67 +79,68 @@ export function ReceptorSettings({ rawProfile, tauri, workspaceHint, selection }
     };
   }, [tauri]);
 
-  const start = useCallback(async () => {
+  const act = useCallback(async (action: LocalReceptorAction) => {
+    const root = workspace.trim();
+    if (!mounted.current || actionPending.current || !tauri || !isLocalRuntimeProfile(rawProfile) || root === "") return;
+    actionPending.current = true;
+    const generation = ++actionGeneration.current;
+    const active = (): boolean => mounted.current && actionGeneration.current === generation;
     setBusy(true);
     setError(null);
     try {
-      setService(await startLocalReceptor(rawProfile, workspace.trim()));
+      const receipt = await runLocalReceptorAction(action, root,
+        (status) => matchingService(status, root, rawProfile) !== null, active, {
+          read: localReceptorStatus,
+          stop: () => {
+            clearLocalStart();
+            return stopLocalReceptor();
+          },
+          start: async () => {
+            const started = await startLocalReceptor(rawProfile, root);
+            if (active()) recordLocalStart(rawProfile, root, started);
+            return started;
+          },
+        });
+      if (active() && receipt !== null) setService(receipt);
     } catch (caught: unknown) {
-      setError(toBridgeError(caught).message);
+      if (active()) {
+        setService(null);
+        setError(toBridgeError(caught).message);
+      }
     } finally {
-      setBusy(false);
+      if (active()) {
+        actionPending.current = false;
+        setBusy(false);
+      }
     }
-  }, [rawProfile, workspace]);
-
-  const stop = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setService(await stopLocalReceptor());
-    } catch (caught: unknown) {
-      setError(toBridgeError(caught).message);
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  const restart = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await stopLocalReceptor();
-      setService(await startLocalReceptor(rawProfile, workspace.trim()));
-    } catch (caught: unknown) {
-      setError(toBridgeError(caught).message);
-    } finally {
-      setBusy(false);
-    }
-  }, [rawProfile, workspace]);
+  }, [rawProfile, workspace, tauri]);
 
   const running = service?.running === true;
+  const verifiedLocal = service !== null && peekMatchingService(service, workspace.trim(), rawProfile) !== null;
 
   return (
     <div className="bh-runtime" data-testid="receptor-runtime">
       <p className="bh-runtime-line">
         <span className={`bh-dot ${running ? "" : "bh-dot--idle"}`} aria-hidden="true" />
-        {running ? "本机 Receptor 运行中" : "本机 Receptor 未运行"}
+        {service === null ? "本机 Receptor 状态未读取" : running ? "本机 Receptor 运行中" : "本机 Receptor 未运行"}
         {service?.workspace !== undefined && service.workspace !== "" ? ` · 工作区 ${service.workspace}` : ""}
       </p>
       <p className="bh-runtime-hint">
         {modelReady === false
           ? "还没有模型路由：先到「模型与 API 路由」填好并测通，Receptor 才起得来。"
-          : "发问时壳层会按需自动拉起；这里只在排障时手工重启或停止。"}
+          : "发问时壳层会按需拉起；手工停止或重启只针对已确认的本机当前工作区。切页后不会续启，已发出的停止命令无法撤回。"}
       </p>
+      {running && !verifiedLocal && (
+        <p className="bh-runtime-hint">当前工作区、本机模式或 owner 尚未确认；不替换已有服务，不执行停止或重启，请交由 owner 运维。</p>
+      )}
       <div className="bh-runtime-actions">
         <label className="bh-label min-w-64">
           工作区（owner 根目录）
           <input
             className="mt-1 w-full bh-input"
             value={workspace}
-            onChange={(event) => {
-              setDirty(true);
-              setWorkspace(event.target.value);
-            }}
+            disabled={busy}
+            onChange={(event) => setWorkspace(event.target.value)}
           />
         </label>
         <button
@@ -128,16 +148,16 @@ export function ReceptorSettings({ rawProfile, tauri, workspaceHint, selection }
           className="bh-btn bh-btn--primary disabled:opacity-50"
           data-testid="receptor-start"
           disabled={busy || !tauri || workspace.trim() === ""}
-          onClick={() => void start()}
+          onClick={() => void act("start")}
         >
-          {busy ? busyLabel("处理中…", seconds) : "启动"}
+          {busy ? busyLabel("处理中…", seconds) : running ? "读取状态" : "启动"}
         </button>
         <button
           type="button"
           className="bh-btn disabled:opacity-50"
           data-testid="receptor-restart"
-          disabled={busy || !tauri || workspace.trim() === ""}
-          onClick={() => void restart()}
+          disabled={busy || !tauri || workspace.trim() === "" || (running && !verifiedLocal)}
+          onClick={() => void act("restart")}
         >
           重启
         </button>
@@ -145,8 +165,8 @@ export function ReceptorSettings({ rawProfile, tauri, workspaceHint, selection }
           type="button"
           className="bh-btn disabled:opacity-50"
           data-testid="receptor-stop"
-          disabled={busy || !tauri || !running}
-          onClick={() => void stop()}
+          disabled={busy || !tauri || !running || !verifiedLocal || workspace.trim() === ""}
+          onClick={() => void act("stop")}
         >
           停止
         </button>

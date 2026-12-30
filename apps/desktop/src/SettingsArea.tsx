@@ -13,6 +13,7 @@ import type { CellSelection } from "./CellAreas.js";
 import { HostSettings, type HostFormState } from "./HostSettings.js";
 import { ModelSettings } from "./ModelSettings.js";
 import { ReceptorSettings } from "./ReceptorSettings.js";
+import { isLocalRuntimeProfile, REMOTE_RUNTIME_NOTICE } from "./localRuntime.js";
 import { TraceArea } from "./ScienceAreas.js";
 import { localProbe, openLogDir, toBridgeError, type AppInfo } from "./ipc.js";
 import { recentProjectRoots } from "./projects.js";
@@ -30,6 +31,13 @@ export interface SettingsAreaProps {
 }
 
 type CheckState = "ok" | "warn" | "idle";
+
+interface LocalProbeSnapshot {
+  readonly profile: string;
+  readonly view: LocalProbeView | null;
+  readonly error: string | null;
+  readonly busy: boolean;
+}
 
 interface CheckLine {
   readonly label: string;
@@ -120,36 +128,45 @@ export function SettingsArea({
   onConfiguredChange,
 }: SettingsAreaProps): ReactElement {
   const [tab, setTab] = useState<SettingsTab>(openTab ?? "models");
-  const [probe, setProbe] = useState<LocalProbeView | null>(null);
-  const [probeError, setProbeError] = useState<string | null>(null);
-  const [probeBusy, setProbeBusy] = useState(false);
+  const [probeSnapshot, setProbeSnapshot] = useState<LocalProbeSnapshot | null>(null);
   const [logDir, setLogDir] = useState<string | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
   const [recents] = useState<readonly string[]>(() => recentProjectRoots());
-  const ran = useRef(false);
+  const checkedProfile = useRef<string | null>(null);
+  const probeGeneration = useRef(0);
+  const localRuntime = form.transport === "local" && isLocalRuntimeProfile(rawProfile);
+  const currentProbe = localRuntime && probeSnapshot?.profile === rawProfile ? probeSnapshot : null;
+  const probe = currentProbe?.view ?? null;
+  const probeError = currentProbe?.error ?? null;
+  const probeBusy = currentProbe?.busy ?? false;
 
   // One check the operator can run on arrival: "install and it works" is three facts — the
   // engine is here, its CLIs start, and a model route exists — and a broken install fails on
   // exactly one of them.
   const runChecks = useCallback(async () => {
-    if (!tauri) return;
-    setProbeBusy(true);
-    setProbeError(null);
+    if (!tauri || !localRuntime) return;
+    const generation = ++probeGeneration.current;
+    setProbeSnapshot({ profile: rawProfile, view: null, error: null, busy: true });
     try {
-      setProbe(parseLocalProbe(await localProbe(rawProfile)));
+      const view = parseLocalProbe(await localProbe(rawProfile));
+      if (probeGeneration.current === generation) setProbeSnapshot({ profile: rawProfile, view, error: null, busy: false });
     } catch (error) {
-      setProbeError(toBridgeError(error).message);
-    } finally {
-      setProbeBusy(false);
+      if (probeGeneration.current === generation) setProbeSnapshot({ profile: rawProfile, view: null, error: toBridgeError(error).message, busy: false });
     }
-  }, [rawProfile, tauri]);
+  }, [rawProfile, tauri, localRuntime]);
 
-  // Probe once, when the core page is actually opened: a preview build has nothing to probe.
+  // Probe only the selected valid local profile, and never show stale local results in SSH.
   useEffect(() => {
-    if (tab !== "core" || !tauri || ran.current) return;
-    ran.current = true;
+    if (!tauri || !localRuntime) {
+      checkedProfile.current = null;
+      probeGeneration.current += 1;
+      setProbeSnapshot(null);
+      return;
+    }
+    if (tab !== "core" || checkedProfile.current === rawProfile) return;
+    checkedProfile.current = rawProfile;
     void runChecks();
-  }, [runChecks, tab, tauri]);
+  }, [runChecks, tab, tauri, rawProfile, localRuntime]);
 
   const engineLine: CheckLine =
     info?.engineDir === null || info === null
@@ -210,15 +227,17 @@ export function SettingsArea({
       </nav>
 
       <div className="bh-settings-pane" data-testid="settings-pane" data-tab={tab}>
-        {tab === "models" && (
+        {tab === "models" && (localRuntime ? (
           <ModelSettings rawProfile={rawProfile} tauri={tauri} {...(onConfiguredChange === undefined ? {} : { onConfiguredChange })} />
-        )}
+        ) : (
+          <Panel title="远端模型与 API 路由" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>
+        ))}
 
         {tab === "host" && <HostSettings form={form} onChange={onFormChange} />}
 
         {tab === "modules" && (
           <>
-            <Panel
+            {localRuntime ? <Panel
               title="已装载 CLI"
               state={probeBusy ? "pending" : probe === null ? "idle" : "ready"}
               {...(probeBusy ? { statusLabel: "检查中" } : {})}
@@ -237,7 +256,9 @@ export function SettingsArea({
               <p className="mt-2 text-[11px] leading-relaxed text-[var(--bh-ink-mute)]">
                 CLI 起不起得来来自引擎自检的实测结果，不是配置里写的声明。
               </p>
-            </Panel>
+            </Panel> : (
+              <Panel title="远端模块与 CLI" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>
+            )}
 
             <Panel title="模块作用域（公 / 私）" state="idle" statusLabel="未提供">
               <ul className="bh-bullets">
@@ -246,15 +267,15 @@ export function SettingsArea({
                   <code className="bh-mono">config_drift</code> 与{" "}
                   <code className="bh-mono">OUTCOME_UNKNOWN</code> 提示需要模块运行结果合同。
                 </li>
-                <li>当前版本能确认的只有「引擎载荷在哪」与「CLI 起不起得来」，两件都在上面。</li>
+                <li>{localRuntime ? "当前本机模式能确认的只有「引擎载荷在哪」与「CLI 起不起得来」。" : "远端已授权模块目录与可调用能力未读取。"}</li>
               </ul>
             </Panel>
           </>
         )}
 
-        {tab === "projects" && (
+        {tab === "projects" && (localRuntime ? (
           <>
-            <Panel title="最近项目" state={recents.length === 0 ? "idle" : "ready"}>
+            <Panel title="本机最近项目" state={recents.length === 0 ? "idle" : "ready"}>
               {recents.length === 0 ? (
                 <p className="text-xs text-[var(--bh-ink-mute)]">
                   还没有打开过项目。在工作台点「打开项目文件夹」后，这里会记住它的根路径。
@@ -280,22 +301,24 @@ export function SettingsArea({
               </ul>
             </Panel>
           </>
-        )}
+        ) : (
+          <Panel title="远端项目与扫描根" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>
+        ))}
 
         {tab === "core" && (
           <>
-            <Panel
-              title="本机 Receptor"
-              state={tauri ? "ready" : "idle"}
-              {...(tauri ? {} : { statusLabel: "预览构建" })}
-            >
-              <ReceptorSettings
-                rawProfile={rawProfile}
-                tauri={tauri}
-                workspaceHint={recents[0] ?? null}
-                selection={selection}
-              />
-            </Panel>
+            {localRuntime ? (
+              <Panel title="本机 Receptor" state="idle" statusLabel={tauri ? "以运行回执为准" : "预览构建"}>
+                <ReceptorSettings
+                  rawProfile={rawProfile}
+                  tauri={tauri}
+                  workspaceHint={selection?.root ?? null}
+                  selection={selection}
+                />
+              </Panel>
+            ) : (
+              <Panel title="远端 Receptor" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>
+            )}
 
             <Panel title="关于本构建" state={info === null ? "idle" : "ready"}>
               {info === null ? (
@@ -338,9 +361,9 @@ export function SettingsArea({
               )}
             </Panel>
 
-            <Panel
-              title="环境自检"
-              state={probeBusy ? "pending" : "ready"}
+            {localRuntime && <Panel
+              title="本机环境自检"
+              state={probeBusy ? "pending" : probe === null ? "idle" : "ready"}
               {...(probeBusy ? { statusLabel: "检查中" } : {})}
             >
               <ul className="bh-checks" data-testid="self-check">
@@ -367,7 +390,7 @@ export function SettingsArea({
                   自检只读：不启动服务、不写文件，失败原因原样显示。
                 </span>
               </div>
-            </Panel>
+            </Panel>}
 
             <Panel title="日志" state={info === null ? "idle" : "ready"}>
               <p className="text-xs leading-relaxed text-[var(--bh-ink-mute)]">
@@ -406,7 +429,7 @@ export function SettingsArea({
               </ul>
             </Panel>
 
-            <details className="bh-advanced" data-testid="advanced-raw-events">
+            {localRuntime && <details className="bh-advanced" data-testid="advanced-raw-events">
               <summary>
                 <span className="font-medium">高级原始事件流 / 手动 ID 排障</span>
                 <span className="bh-advanced-hint">日常不用打开；这里逐帧读，成功不等于交付</span>
@@ -414,7 +437,7 @@ export function SettingsArea({
               <div className="bh-advanced-body">
                 <TraceArea rawProfile={rawProfile} selection={selection} />
               </div>
-            </details>
+            </details>}
           </>
         )}
 

@@ -167,3 +167,15 @@ R1 的测试提示曾笼统禁止工具，可能阻止 Core 必需的计划提�
 - 两次 research run 均确认终态 FAILED 后，通过原生 UI 停止本次独立 Receptor，关闭本次启动的应用。按创建时间、文件长度和路由内容精确核验后，仅移除本次临时 `api-key` 与 `model-routes.toml`，恢复最初未配置状态；保留测试 Project 和完整 owner Ledger/Project 证据，不删除其他项目。
 - Windows 只执行人工 UI 操作及原生只读 owner 核验，未运行项目自动化测试；未修改远程正式服务、未动真实科研任务。
 - 下一轮需要由用户提供或配置**明确授权支持通用 OpenAI/Responses API 自定义客户端的独立供应商路由**，随后使用新的短期测试 key 和隔离项目完成真正正常回复、结构化科学计划/评审、连续对话、重连/恢复和版本契约验收。
+
+## 9. 实施接力状态（#69/#68 收敛及 P0 候选）
+
+以下是本轮实施记录；上文保留实机试验时点，不用后续源码改动追认旧包为通过。
+
+- #69（审计和协作规划）：四项 CI 在精确 HEAD `7ea24a9` 通过后 squash 合并 `2c30106`。
+- #68（首屏状态投影）：只解决 `tasks/todo.md` 冲突，保留 #67/#69 台账与原 #68 修复；单独修正 ACK-only 不等于 `run.started`。71 本地 `pnpm gate` 190/190，独立审核通过；新 HEAD `c17534e` 四项 CI 通过后 squash `021d4b1`，main 树与审核候选完全一致。
+- 本轮工作台 P0：不销毁会话工作台；区分项目/分支/模式/会话作用域与当前 run；普通 Chat 只传 chat 所需字段；同项目刷新保留数据；新 run 的受理与真实事件、终态独立；依据 owner 单调 seq 接续；过期回调不得污染新作用域；键盘/按钮使用同一提交门闩，未确认写入阻断重发；SSH 不借用本机启动、模型配置或诊断。
+- 独立 Projects 文件候选（未合并）：历史 CLI 实测 `--offset 0` 返回 rc=2/No such option，省略该参数首屏可用；71 现役 Projects 0.1.1 原生合成项目实测现代分页、二进制 null 文本、整文件 SHA 与空文件。候选保留真实 owner 游标、完整度、SHA 和独立字节窗口；旧版仅提供首屏。71 `pnpm gate && pnpm build` 194/194 前端通过；Rust/Tauri、Clippy 与安装包仍待验，不能发布该候选。71 未具备可信 Rust 工具链及缓存，不绕过 TLS、不在生产宿主安装依赖。
+- 最终工作台候选在 71 完整 `pnpm gate && pnpm build` 248/248（64/41/143，28 个前端测试文件，sanitize 187 个文件、floor/boundary/typecheck/lint 通过）。交叉审核通过；补充取消旧研究详情并行发送器、混合启动待 owner 合同、全量归属核验与 UNKNOWN 显示。本地文件候选提交 `eee93db` 保留，未推送。此轮未重打安装包。
+- 未关闭：#57 的持久 intent 与精确 receipt/查询/恢复；重启后未知受理不能声称精确恢复；未授权远端 Receptor attach 与模块/路由发现；本机 sidecar 状态显式 dispatch identity、owner 原子启动/拒绝重绑，及 model transport/有效内容/科学评审的结构化诊断；无 Project 的普通 Chat 启动目录合同；实际 v0.5+ 安装包的 Windows 原生 UI、连续两轮正常模型输出、端到端断流/中断/重连验收。没有正常模型输出的试验仍是失败/阻塞，禁止升格为科研成功。
+- 所有本轮本地 CI 在 71 隔离 worktree 执行，不更改生产 checkout、运行中服务、模型训练或科研任务；自动 GitHub checks 不替代本地主门禁。

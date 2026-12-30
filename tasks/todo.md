@@ -863,3 +863,16 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] 变更范围：`ConversationWorkbench.tsx`、`conversationView.ts`、`conversationView.test.ts`；仅前端投影，不改发送、续跑、run identity、seq、幂等、Owner 合同或运行。
 - [x] 隔离 Linux 验证：新增投影回归 6 项（ACK 仅有 run_id 不虚构 run.started，先 RED 后 GREEN），`pnpm --filter @bioharness/desktop test -- conversationView.test.ts` 21/21；`pnpm gate` 190/190（desktop 85，shared-ui 41，owner-contracts 64），sanitize / floor-guard / boundaries / typecheck / lint 全通过；独立复审通过。未重新打包、未重新装机、无生产部署。
 - [ ] 跨轮旧回执/seq 与当前视图生命周期串台仍为独立 P0，交会话控制器及 PR #57 的提交恢复工作线处理；不得把本次窄修复视为完整生命周期修复。
+
+## 2026-12-30 #69/#68 合并后独立 P0 收敛
+
+- [x] #69 CI 四项全绿后合并 `2c30106`；#68 合并 `021d4b1`（精确候选 `c17534e`，main 树一致、71 gate 190/190、独立审核及四项自动 CI 均通过）。
+- [x] 工作台候选：单实例视图生命周期、项目/分支/会话作用域、普通 Chat 不传科学字段、owner 全局 seq 和当前 run、SSE/Ledger 身份、迟到回执、同步提交门闩、未确认 ACK 拒绝盲重发；同 root 刷新保留快照但未重新核验时暂停提交。
+- [x] 设置候选：SSH/未知宿主不挂载本机运维控件；仅配置校验不冒充连接成功；真实 plain local 启动凭证加 exact endpoint/scope 匹配；未知/mixed 不接管，不自动停止/改绑其他工作区；停止回执与切页 epoch 检查；模型诊断不冒充传输层判定。
+- [x] 归属候选：读完全部 owner Cell detail 并核对身份；未知或重复归属、Core 请求失败不记为零条研究，阻断归档；移除 12 Cell 截断。
+- [x] 研究详情只读并跳转至统一分支工作台，不再挂载旧的独立发送器；绑定管理保留校验/派生，混合启动等待 owner 原子作用域合同。
+- [x] 文件候选：旧/现役 Projects 原生 CLI 合成项目合同探针及前端 gate/build 194/194 通过；保留独立候选（本地提交 `eee93db`，不推送、不合并），不发布。
+- [x] 71 完整 `pnpm gate && pnpm build`：sanitize 187 个文件零违规、floor/boundary/typecheck/lint、28 个前端测试文件 248/248（64 owner-contracts / 41 shared-ui / 143 desktop）；独立交叉审查通过；依赖/原生桥接无变更。
+- [ ] 安装包 Windows 原生点击级复验、正常通用模型回执及双轮流式验收尚未完成。
+- [ ] Rust 本地 CI：71 无工具链及可信缓存，文件桥接仍 NOT_RUN；补工具链后执行 fmt/clippy/workspace tests 与实际 release owner 能力 gate，不绕过 TLS、不修改生产环境。
+- [ ] #57 精确 receipt + 持久 intent、迟到新会话原作用域登记/重启恢复、owner postterminal reconciliation 回放、无 Project 普通 Chat 执行目录；远端授权 attach 与真实模块发现、Rust 原子 sidecar 状态/生命周期、owner-native advisor bootstrap、模型传输/有效内容/科学评审分层回执。继续保持所有未验能力为 UNKNOWN/待接入。

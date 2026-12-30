@@ -8,7 +8,7 @@
 //! `assistant.message`，工具卡片来自 `tool.result`，回合脚标来自 `run.ended`，没有 `run.ended`
 //! 就是「可续传」，不判成功。
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 import { ResearchAlertBanners } from "@bioharness/shared-ui";
 import { parseRunStreamEnd } from "@bioharness/owner-contracts";
@@ -16,6 +16,7 @@ import { parseRunStreamEnd } from "@bioharness/owner-contracts";
 import {
   EMPTY_CONVERSATION,
   applyFrame,
+  beginRun,
   endingLine,
   layersOfConversation,
   replayLedger,
@@ -35,8 +36,8 @@ import {
   startTurn,
   streamRunEvents,
   toBridgeError,
-  type LocalReceptorStatus,
 } from "./ipc.js";
+import { admissionReceipt, clearLocalStart, intakeScope, ledgerMatches, matchingService, recordLocalStart, SubmissionGate, type ReceptorEndpoint, type WorkbenchMode } from "./conversationFlow.js";
 
 export interface UnboundRequest {
   readonly requestId: string;
@@ -47,7 +48,12 @@ export interface ConversationWorkbenchProps {
   readonly rawProfile: string;
   /** Absolute Project root; `null` means no Project is open yet. */
   readonly root: string | null;
-  /** `null` asks for a plain conversation (`mode: "chat"`), which binds no science scope. */
+  /** Explicit mode: a missing research Cell is not an ordinary chat. */
+  readonly mode: WorkbenchMode;
+  readonly transport: "local" | "ssh";
+  /** Keep history/reads visible during refresh; owner writes require reconfirmed Project scope. */
+  readonly scopeFresh?: boolean;
+  /** The selected research Cell (ignored for ordinary chat). */
   readonly cellId: string | null;
   readonly cellName: string | null;
   /** Latest request Core recorded here that no branch owns yet — one click to archive it. */
@@ -120,6 +126,9 @@ function ToolRow({ card }: { readonly card: ToolCard }): ReactElement {
 export function ConversationWorkbench({
   rawProfile,
   root,
+  mode,
+  transport,
+  scopeFresh = true,
   cellId,
   cellName,
   unbound,
@@ -138,276 +147,351 @@ export function ConversationWorkbench({
   const [streamTimedOut, setStreamTimedOut] = useState(false);
   const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [service, setService] = useState<LocalReceptorStatus | null>(null);
   const [archiveNote, setArchiveNote] = useState<string | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [interruptBusy, setInterruptBusy] = useState(false);
   const [ledgerNote, setLedgerNote] = useState<string | null>(null);
-  const mounted = useRef(true);
+  const [historyRead, setHistoryRead] = useState(0);
+  const [lateReceiptNote, setLateReceiptNote] = useState<string | null>(null);
+  const gate = useRef(new SubmissionGate());
+  const [gateStatus, setGateStatus] = useState(gate.current.status);
+  const convoRef = useRef(convo);
+  const phaseRef = useRef(phase);
+  const draftRef = useRef(draft);
+  const mounted = useRef(false);
+  const epoch = useRef(0);
+  const selection = useRef<{ base: string; id: string | null } | null>(null);
+  const drafts = useRef(new Map<string, string>());
+  const interruptJob = useRef<symbol | null>(null);
+  const archiveJob = useRef<symbol | null>(null);
+  // Include dispatch identity as well as visible scope; never use a truncated/loading root.
+  const base = JSON.stringify([transport, rawProfile, root, mode, mode === "research" ? cellId : null, resetKey]);
+  const scopeKey = (scope: { base: string; id: string | null }) => JSON.stringify([scope.base, scope.id]);
+  const current = (generation: number) => mounted.current && epoch.current === generation;
+  const updateConvo = (next: ConversationState) => { convoRef.current = next; setConvo(next); };
+  const updatePhase = (next: ConversationPhase) => { phaseRef.current = next; setPhase(next); };
+  const updateDraft = (next: string) => {
+    draftRef.current = next;
+    if (selection.current !== null) {
+      const key = scopeKey(selection.current);
+      if (next === "") drafts.current.delete(key);
+      else drafts.current.set(key, next);
+    }
+    setDraft(next);
+  };
   const busy = phase === "starting" || phase === "following";
   const seconds = useElapsed(busy);
-
-  useEffect(() => {
+  const callbacks = useRef({ onConversation, onTurnEnd, onArchive });
+  const freshness = useRef(scopeFresh);
+  useLayoutEffect(() => { freshness.current = scopeFresh; }, [scopeFresh]);
+  const proofProfile = useRef(rawProfile);
+  useLayoutEffect(() => {
+    if (proofProfile.current !== rawProfile) {
+      clearLocalStart();
+      proofProfile.current = rawProfile;
+    }
+  }, [rawProfile]);
+  useLayoutEffect(() => {
+    callbacks.current = { onConversation, onTurnEnd, onArchive };
+  }, [onConversation, onTurnEnd, onArchive]);
+  useLayoutEffect(() => {
     mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    return () => { mounted.current = false; epoch.current += 1; };
   }, []);
 
-  // A different Project or branch is a different transcript: the old frames belong to nobody here.
-  useEffect(() => {
-    setConvo(EMPTY_CONVERSATION);
-    setDraft("");
-    setPhase("idle");
+  // Layout phase invalidates the old epoch before the new scope becomes interactive.
+  // An ACK's own selection update is not a scope switch; it keeps the in-flight stream.
+  useLayoutEffect(() => {
+    const old = selection.current;
+    const next = { base, id: conversationId };
+    if (old?.base === base && old.id === conversationId) return;
+    if (old?.base === base && conversationId !== null && convoRef.current.conversationId === conversationId) {
+      const oldDraft = drafts.current.get(scopeKey(old));
+      drafts.current.delete(scopeKey(old));
+      selection.current = next;
+      if (oldDraft !== undefined) drafts.current.set(scopeKey(next), oldDraft);
+      return;
+    }
+    epoch.current += 1;
+    selection.current = next;
+    updateConvo(EMPTY_CONVERSATION);
+    updateDraft(drafts.current.get(scopeKey(next)) ?? "");
+    updatePhase("idle");
     setStreamTimedOut(false);
     setLabel("");
     setError(null);
+    setLedgerNote(null);
     setArchiveNote(null);
-  }, [resetKey]);
+    setArchiveBusy(false);
+    setInterruptBusy(false);
+    archiveJob.current = null;
+    interruptJob.current = null;
+  }, [base, conversationId]);
 
-  // Adopt a Receptor the shell already owns, so the panel does not start a second one.
+  // History is read-only. Never start/rebind a Receptor just to load a saved conversation.
   useEffect(() => {
-    void localReceptorStatus()
-      .then((status) => {
-        if (mounted.current && status.running === true) {
-          setService(status);
-        }
-      })
-      .catch(() => {
-        // No shell state to adopt (preview build): the first send starts one instead.
-      });
-  }, []);
-
-  // Switching sessions replays the owner's own history instead of trusting a stale transcript.
-  useEffect(() => {
-    if (conversationId === null) {
-      return;
-    }
-    if (conversationId === convo.conversationId) {
-      return;
-    }
+    if (conversationId === null || conversationId === convoRef.current.conversationId || transport !== "local" || root === null) return;
+    const generation = epoch.current;
     let live = true;
+    const valid = () => live && current(generation);
     setLedgerNote("正在从 Ledger 还原这一支会话…");
     void (async () => {
       try {
-        const status = service ?? (await localReceptorStatus().catch(() => null));
-        if (status === null || status.running !== true || status.url === undefined || status.tokenFile === undefined) {
-          if (live) setLedgerNote("本机 Receptor 没在运行：先发一句把服务拉起来，再切回来读历史。");
+        const status = await localReceptorStatus();
+        if (!valid()) return;
+        const endpoint = matchingService(status, root, rawProfile);
+        if (endpoint === null) {
+          setLedgerNote("当前工作区未核验普通本机 Receptor 启动回执：未知/混合服务不会被接管。历史未还原，暂不能继续发送。");
           return;
         }
-        const raw = await conversationLedger(rawProfile, status.url, status.tokenFile, conversationId);
+        const raw = await conversationLedger(rawProfile, endpoint.url, endpoint.tokenFile, conversationId);
+        if (!valid()) return;
         const replayed = replayLedger(raw);
-        if (!live) return;
-        if (replayed === null) {
-          setLedgerNote("Ledger 返回的文档读不懂，历史未还原（不当成空会话）。");
+        if (replayed === null || !ledgerMatches(replayed.summary, conversationId, mode, root, cellId)) {
+          setLedgerNote("Ledger 的会话或范围不匹配、历史不完整：暂不能继续发送。");
           return;
         }
-        setConvo(replayed.state);
-        setPhase("idle");
+        updateConvo(replayed.state);
+        updatePhase(replayed.state.runId === null ? "idle" : replayed.state.ending === null ? "stalled" : "ended");
         setLedgerNote(`已从 Ledger 还原：${replayed.summary.runCount} 轮 · ${replayed.summary.eventCount} 帧`);
       } catch (caught: unknown) {
-        if (live) setLedgerNote(`还原会话失败：${toBridgeError(caught).message}`);
+        if (valid()) setLedgerNote(`还原会话失败：${toBridgeError(caught).message}`);
       }
     })();
-    return () => {
-      live = false;
-    };
-  }, [conversationId, convo.conversationId, rawProfile, service]);
+    return () => { live = false; };
+  }, [base, conversationId, transport, root, rawProfile, mode, cellId, historyRead]);
 
   useEffect(() => {
-    onTools?.(convo.tools);
+    onTools?.(convoRef.current.tools);
   }, [convo.tools, onTools]);
 
-  const ensureService = useCallback(
-    async (workspace: string): Promise<{ url: string; tokenFile: string }> => {
-      const running = service ?? (await localReceptorStatus().catch(() => null));
-      if (running !== null && running.running === true && running.url !== undefined && running.tokenFile !== undefined) {
-        setService(running);
-        return { url: running.url, tokenFile: running.tokenFile };
-      }
-      setLabel("正在拉起本机 Receptor…");
-      const started = await startLocalReceptor(rawProfile, workspace);
-      setService(started);
-      if (started.running !== true || started.url === undefined || started.tokenFile === undefined) {
-        throw new Error("本机 Receptor 没有就绪：先到「设置 → 模型与 API 路由」填好模型并测通");
-      }
-      return { url: started.url, tokenFile: started.tokenFile };
-    },
-    [rawProfile, service],
-  );
+  const endpointFor = async (workspace: string, generation: number, allowStart: boolean): Promise<ReceptorEndpoint> => {
+    if (transport !== "local" || !current(generation)) throw new Error("当前范围已切换，或尚未授权远程会话");
+    if (allowStart && !freshness.current) throw new Error("当前项目范围尚未重新确认");
+    const status = await localReceptorStatus();
+    if (!current(generation)) throw new Error("当前范围已切换");
+    if (allowStart && !freshness.current) throw new Error("当前项目范围尚未重新确认");
+    const endpoint = matchingService(status, workspace, rawProfile);
+    if (endpoint !== null) return endpoint;
+    if (status.running !== false) throw new Error("已有 Receptor 的普通本机运行身份或工作区未核验：不会自动采用、停止或改绑未知服务");
+    if (!allowStart) throw new Error("当前工作区的本机 Receptor 未连接");
+    setLabel("正在拉起本机 Receptor…");
+    const started = await startLocalReceptor(rawProfile, workspace);
+    if (!current(generation)) throw new Error("当前范围已切换");
+    if (recordLocalStart(rawProfile, workspace, started) === null) throw new Error("普通本机 Receptor 启动回执不完整或范围不匹配");
+    // The shell may have stopped/replaced a service between reads. Require its
+    // exact status after start, before sending anything to that endpoint.
+    const fresh = await localReceptorStatus();
+    if (!current(generation)) throw new Error("当前范围已切换");
+    const startedEndpoint = matchingService(fresh, workspace, rawProfile);
+    if (startedEndpoint === null) throw new Error("普通本机 Receptor 启动身份已变化，未发送本轮");
+    return startedEndpoint;
+  };
 
-  const follow = useCallback(async (url: string, tokenFile: string, runId: string): Promise<void> => {
-    setPhase("following");
+  const follow = async (endpoint: ReceptorEndpoint, runId: string, ownerConversation: string, generation: number): Promise<void> => {
+    let open = true;
+    let invalidFrame = false;
+    const valid = () => open && current(generation) && convoRef.current.runId === runId && convoRef.current.conversationId === ownerConversation;
+    if (!valid()) return;
+    updatePhase("following");
     setStreamTimedOut(false);
     setLabel("已受理，正在实时读事件流…");
     try {
       const raw = await streamRunEvents(
-        rawProfile,
-        url,
-        tokenFile,
-        runId,
-        null,
-        STREAM_MS,
+        rawProfile, endpoint.url, endpoint.tokenFile, runId,
+        convoRef.current.lastSeq, STREAM_MS,
         (frame) => {
-          if (!mounted.current) return;
-          setConvo((current) => applyFrame(current, frame));
+          if (!valid() || invalidFrame) return;
+          const before = convoRef.current;
+          const next = applyFrame(before, frame);
+          invalidFrame = next.refusedFrames !== before.refusedFrames;
+          updateConvo(next);
         },
         (message) => {
-          if (mounted.current) setError(message);
+          if (valid()) { invalidFrame = true; setError(message); }
         },
       );
       const end = parseRunStreamEnd(raw);
-      if (!mounted.current) return;
-      setPhase(end.cleanEnd ? "ended" : "stalled");
+      if (!valid()) return;
+      // Only a validated owner terminal frame can close the current run; stream verdict alone cannot.
+      const ended = convoRef.current.ending !== null;
+      updatePhase(ended ? "ended" : "stalled");
       setStreamTimedOut(end.timedOut);
       setLabel("");
-      if (end.cleanEnd) onTurnEnd();
+      if (ended) callbacks.current.onTurnEnd();
     } catch (caught: unknown) {
-      // A transport break is "可续传", not a failure of the science: say which one happened.
-      if (mounted.current) {
-        setError(toBridgeError(caught).message);
-        setPhase("stalled");
-        setLabel("");
-      }
+      if (!valid()) return;
+      setError(toBridgeError(caught).message);
+      updatePhase(convoRef.current.ending === null ? "stalled" : "ended");
+      setLabel("");
+    } finally {
+      open = false;
     }
-  }, [onTurnEnd, rawProfile]);
+  };
 
-  const send = useCallback(async () => {
-    const text = draft.trim();
-    if (text === "") return;
-    if (root === null) {
-      setError("先在左栏「打开项目文件夹」选一个 Project：对话需要一个归属");
-      return;
-    }
+  const historyPending = conversationId !== null && conversationId !== convo.conversationId;
+  const scope = intakeScope(mode, root, cellId);
+  const canSend = scopeFresh && transport === "local" && root !== null && scope !== null && !historyPending &&
+    !busy && gateStatus === "ready" && (convo.runId === null || convo.ending !== null) && modelConfigured !== false;
+
+  const send = async () => {
+    // The key handler and form submit share this synchronous gate. Disabled buttons alone race.
+    const before = convoRef.current;
+    const text = draftRef.current.trim();
+    if (text === "" || !freshness.current || transport !== "local" || root === null || scope === null || modelConfigured === false ||
+        (conversationId !== null && before.conversationId !== conversationId) ||
+        phaseRef.current === "starting" || phaseRef.current === "following" ||
+        (before.runId !== null && before.ending === null)) return;
+    const token = gate.current.begin();
+    if (token === null) return;
+    const generation = epoch.current;
+    const sentDraft = draftRef.current;
+    const submittedScope = selection.current;
+    setGateStatus(gate.current.status);
     setError(null);
     setArchiveNote(null);
-    setPhase("starting");
-    setDraft("");
-    const optimistic: ConversationState = {
-      ...convo,
-      messages: [...convo.messages, { id: `local-${convo.messages.length}`, role: "user", text, streaming: false }],
-    };
-    setConvo(optimistic);
+    updatePhase("starting");
+    setLabel("正在准备本轮受理…");
+    let dispatched = false;
     try {
-      const { url, tokenFile } = await ensureService(root);
-      setLabel(convo.conversationId === null ? "正在开这一轮…" : "正在把这一句发进这一支会话…");
-      if (convo.conversationId === null) {
-        const started = await startTurn(rawProfile, {
-          url,
-          tokenFile,
-          userMessage: text,
-          mode: cellId === null ? "chat" : "research",
-          ...(root === "" ? {} : { projectRoot: root }),
-          ...(cellId === null ? {} : { cellId }),
-        });
-        if (started.run_id === undefined) {
-          throw new Error("owner 受理了但没有返回 run id，读不到这一轮的收尾");
+      const endpoint = await endpointFor(root, generation, true);
+      if (!current(generation) || !freshness.current) throw new Error("当前范围已切换或尚未重新确认，未发送");
+      setLabel(before.conversationId === null ? "正在开这一轮…" : "正在把这一句发进这一支会话…");
+      dispatched = true;
+      const raw = before.conversationId === null
+        ? await startTurn(rawProfile, { ...endpoint, ...scope, userMessage: text })
+        : await continueTurn(rawProfile, endpoint.url, endpoint.tokenFile, before.conversationId, text);
+      const receipt = admissionReceipt(raw, before.conversationId);
+      if (receipt === null || (!receipt.duplicate && receipt.runId === before.runId)) {
+        throw new Error("未收到当前提交的完整 owner 受理回执");
+      }
+      if (receipt.duplicate) {
+        // A historical receipt is not evidence the new text was accepted. It blocks
+        // further writes even if the user has switched scopes since dispatch.
+        throw new Error("owner 返回历史重复回执；本次文字未确认，请核对 Ledger，不会自动重发。");
+      }
+      gate.current.release(token);
+      if (mounted.current) setGateStatus(gate.current.status);
+      if (!current(generation)) {
+        // Never attach a late ACK to the new scope or auto-replay its text. Keep a receipt
+        // notice so a known admission is not silently lost from the current UI.
+        if (!mounted.current) return;
+        setLateReceiptNote(`先前范围的一轮已受理（${receipt.conversationId} / ${receipt.runId}），请从 owner Ledger 核对；当前会话未改变。`);
+        if (submittedScope !== null) {
+          const sentKey = scopeKey(submittedScope);
+          const sameScope = selection.current !== null && scopeKey(selection.current) === sentKey;
+          if (drafts.current.get(sentKey) === sentDraft) {
+            drafts.current.delete(sentKey);
+            if (sameScope && draftRef.current === sentDraft) updateDraft("");
+          }
+          if (sameScope && conversationId !== null) {
+            // An old history read may have finished before this newly accepted run. Force
+            // a fresh owner read rather than enable continuation based on that snapshot.
+            epoch.current += 1;
+            updateConvo(EMPTY_CONVERSATION);
+            updatePhase("idle");
+            setHistoryRead((attempt) => attempt + 1);
+          }
         }
-        setConvo((current) => ({ ...current, runId: started.run_id ?? null, conversationId: started.conversation_id ?? null }));
-        if (started.conversation_id !== undefined && started.conversation_id !== "") {
-          onConversation?.(started.conversation_id);
-        }
-        await follow(url, tokenFile, started.run_id);
         return;
       }
-      const raw = JSON.parse(await continueTurn(rawProfile, url, tokenFile, convo.conversationId, text)) as {
-        ok?: boolean;
-        error?: string;
-        run_id?: string;
-        duplicate?: boolean;
-      };
-      if (raw.ok === false) {
-        throw new Error(raw.error ?? "owner 拒绝续跑，但没有给出原因");
-      }
-      if (raw.run_id === undefined) {
-        throw new Error("续跑已受理但没有返回 run id，读不到这一轮的收尾");
-      }
-      setConvo((current) => ({ ...current, runId: raw.run_id ?? null }));
-      await follow(url, tokenFile, raw.run_id);
+      if (draftRef.current === sentDraft) updateDraft("");
+      updateConvo(beginRun(before, receipt.runId, receipt.conversationId));
+      if (before.conversationId === null) callbacks.current.onConversation?.(receipt.conversationId);
+      await follow(endpoint, receipt.runId, receipt.conversationId, generation);
     } catch (caught: unknown) {
-      if (!mounted.current) return;
+      if (dispatched) gate.current.uncertain(token);
+      else gate.current.release(token);
+      if (mounted.current) setGateStatus(gate.current.status);
+      if (!current(generation)) return;
       setError(toBridgeError(caught).message);
-      setPhase("idle");
+      updatePhase(dispatched ? "uncertain" : before.ending === null ? "idle" : "ended");
       setLabel("");
-      setDraft(text);
     }
-  }, [cellId, convo, draft, ensureService, follow, onConversation, rawProfile, root]);
+  };
 
-  const archive = useCallback(async () => {
-    if (unbound === null) return;
+  const archive = async () => {
+    if (!freshness.current || transport !== "local" || mode !== "research" || cellId === null || unbound === null || archiveJob.current !== null) return;
+    const generation = epoch.current;
+    const job = Symbol();
+    archiveJob.current = job;
     setArchiveBusy(true);
     setArchiveNote(null);
     try {
-      setArchiveNote(await onArchive(unbound.requestId));
+      const note = await callbacks.current.onArchive(unbound.requestId);
+      if (current(generation)) setArchiveNote(note);
     } catch (caught: unknown) {
-      setArchiveNote(`归档失败：${toBridgeError(caught).message}`);
+      if (current(generation)) setArchiveNote(`归档失败：${toBridgeError(caught).message}`);
     } finally {
-      if (mounted.current) setArchiveBusy(false);
+      if (current(generation) && archiveJob.current === job) { archiveJob.current = null; setArchiveBusy(false); }
     }
-  }, [onArchive, unbound]);
+  };
 
-  const interrupt = useCallback(async () => {
-    if (convo.runId === null) return;
-    const status = service ?? (await localReceptorStatus().catch(() => null));
-    if (status === null || status.running !== true || status.url === undefined || status.tokenFile === undefined) {
-      setError("本机 Receptor 不在运行：没有可中断的轮次");
-      return;
-    }
+  const interrupt = async () => {
+    const { runId, ending } = convoRef.current;
+    if (transport !== "local" || root === null || runId === null || ending !== null ||
+      (phaseRef.current !== "following" && phaseRef.current !== "stalled") || interruptJob.current !== null) return;
+    const generation = epoch.current;
+    const job = Symbol();
+    interruptJob.current = job;
     setInterruptBusy(true);
+    const valid = () => current(generation) && convoRef.current.runId === runId && convoRef.current.ending === null;
     try {
-      await receptorInterrupt(rawProfile, status.url, status.tokenFile, convo.runId);
-      setLabel("已请求中断：等 owner 自己收尾，不当作已停止");
+      const endpoint = await endpointFor(root, generation, false);
+      if (!valid()) return;
+      await receptorInterrupt(rawProfile, endpoint.url, endpoint.tokenFile, runId);
+      if (valid()) setLabel("已请求中断：等 owner 自己收尾，不当作已停止");
     } catch (caught: unknown) {
-      setError(`中断失败：${toBridgeError(caught).message}`);
+      if (valid()) setError(`中断失败：${toBridgeError(caught).message}`);
     } finally {
-      if (mounted.current) setInterruptBusy(false);
+      if (current(generation) && interruptJob.current === job) { interruptJob.current = null; setInterruptBusy(false); }
     }
-  }, [convo.runId, rawProfile, service]);
+  };
 
-  // A read window that ran out is not a failed run: the owner keeps going. "接着读" reopens the
-  // same run's stream instead of starting a new turn, so nothing is re-sent.
-  const resume = useCallback(async () => {
-    if (convo.runId === null) return;
-    if (root === null) {
-      setError("这一轮没有归属项目：先打开项目文件夹，再接着读");
-      return;
-    }
+  // Resume only reads the exact admitted run, from the last validated global cursor.
+  const resume = async () => {
+    const { runId, conversationId: ownerConversation, ending } = convoRef.current;
+    if (transport !== "local" || root === null || runId === null || ownerConversation === null || ending !== null || phaseRef.current !== "stalled") return;
+    const generation = epoch.current;
     setError(null);
-    setPhase("starting");
+    updatePhase("following"); // synchronous, also prevents a repeated resume while the status read waits
+    setLabel("正在接着读这一轮…");
     setStreamTimedOut(false);
     try {
-      const { url, tokenFile } = await ensureService(root);
-      await follow(url, tokenFile, convo.runId);
+      const endpoint = await endpointFor(root, generation, false);
+      await follow(endpoint, runId, ownerConversation, generation);
     } catch (caught: unknown) {
-      if (!mounted.current) return;
+      if (!current(generation)) return;
       setError(`接着读失败：${toBridgeError(caught).message}`);
-      setPhase("stalled");
+      updatePhase("stalled");
       setLabel("");
     }
-  }, [convo.runId, ensureService, follow, root]);
+  };
 
   const layers = layersOfConversation(convo, phase);
   const stalled = stalledReason(convo, phase, streamTimedOut);
-  const canResume = phase === "stalled" && convo.runId !== null;
-  const canInterrupt = (phase === "following" || phase === "stalled") && convo.runId !== null;
+  const canResume = transport === "local" && phase === "stalled" && convo.runId !== null && convo.ending === null;
+  const canInterrupt = transport === "local" && (phase === "following" || phase === "stalled") && convo.runId !== null && convo.ending === null;
+  const pendingAdmission = phase === "starting" || phase === "uncertain";
 
   return (
     <section className="bh-chat" data-testid="conversation-workbench">
       <header className="bh-chat-head">
         <span
           className="bh-chat-bar"
-          data-mode={cellId === null ? "plain" : "research"}
+          data-mode={mode === "chat" ? "plain" : "research"}
           aria-hidden="true"
         />
         <div className="min-w-0 bh-chat-heading">
           <p className="bh-chat-title">
-            {root === null ? "还没有打开项目" : cellName === null ? "普通对话（无科学范围）" : `研究分支 · ${cellName}`}
+            {root === null ? "还没有打开项目" : mode === "chat" ? "普通对话（无科学范围）" : cellId === null ? "未选择研究分支" : `研究分支 · ${cellName ?? cellId}`}
           </p>
           <p className="bh-chat-sub">
             {root === null
               ? "打开项目文件夹后，这里就是首屏对话区"
-              : cellId === null
+              : mode === "chat"
                 ? "不触发 Core、不写任何科学范围"
+                : cellId === null ? "请先选择研究分支"
                 : "提问即开一轮；回合结束才会写进 Core 与分支"}
           </p>
         </div>
@@ -418,7 +502,14 @@ export function ConversationWorkbench({
         </p>
       </header>
 
-      {modelConfigured === false && (
+      {!scopeFresh && root !== null && <p className="bh-chat-stalled">当前项目范围尚未重新确认：保留历史和正在读取的轮次，暂停发送与归档。</p>}
+      {transport === "ssh" && <p className="bh-chat-stalled">当前为 SSH 配置：尚无已授权的远程会话接入，工作台不会调用本机 Receptor。</p>}
+      {gateStatus === "uncertain" && <p className="bh-chat-stalled" data-testid="chat-intake-unknown">
+        有一轮提交的受理状态 UNKNOWN。草稿保留，须核对 owner 的确切回执；不会自动重发，也不会通过切换会话解除限制。
+      </p>}
+      {gateStatus === "pending" && phase !== "starting" && <p className="bh-chat-stalled">另一范围的提交仍在等待 owner 回执。</p>}
+      {lateReceiptNote !== null && <p className="bh-chat-stalled">{lateReceiptNote}</p>}
+      {transport === "local" && modelConfigured === false && (
         <div className="bh-chat-guide" data-testid="model-guide">
           <span>还没有可用的模型路由：本机 Receptor 起不来，对话框发不出第一句。</span>
           <button type="button" className="bh-btn bh-btn--primary" onClick={onOpenSettings}>
@@ -427,7 +518,7 @@ export function ConversationWorkbench({
         </div>
       )}
 
-      <ResearchAlertBanners signals={convo.alerts} />
+      <ResearchAlertBanners signals={pendingAdmission ? { ...convo.alerts, noProgress: null, hookFailed: null, waitForUser: null } : convo.alerts} />
 
       <ul className="bh-transcript" data-testid="chat-transcript">
         {convo.messages.length === 0 && convo.tools.length === 0 && (
@@ -456,20 +547,20 @@ export function ConversationWorkbench({
         )}
       </ul>
 
-      {convo.ending !== null && (
+      {!pendingAdmission && convo.ending !== null && (
         <p className="bh-chat-ending" data-testid="chat-ending">
           {endingLine(convo.ending)}
         </p>
       )}
       {stalled !== null && <p className="bh-chat-stalled">{stalled}</p>}
-      {convo.error !== null && <p className="bh-chat-error">{convo.error}</p>}
+      {!pendingAdmission && convo.error !== null && <p className="bh-chat-error">{convo.error}</p>}
       {convo.refusedFrames > 0 && (
         <p className="bh-chat-stalled">
-          有 {convo.refusedFrames} 帧没能投影（重复、跨回合或格式不对），已丢弃，不影响本回合。
+          有 {convo.refusedFrames} 帧没能投影（重复、跨回合或格式不对），已拒绝；请从最后一条已验证事件继续读取。
         </p>
       )}
 
-      {unbound !== null && (
+      {transport === "local" && mode === "research" && unbound !== null && (
         <div className="bh-chat-archive" data-testid="chat-archive">
           <span className="min-w-0 truncate">
             Core 记了一条还没归属的请求：<code className="bh-mono">{unbound.requestId}</code>
@@ -478,7 +569,7 @@ export function ConversationWorkbench({
           <button
             type="button"
             className="bh-btn"
-            disabled={archiveBusy || cellId === null}
+            disabled={archiveBusy || cellId === null || !scopeFresh}
             onClick={() => void archive()}
           >
             {archiveBusy ? "归档中…" : "归档到当前分支"}
@@ -503,13 +594,14 @@ export function ConversationWorkbench({
               ? "先打开项目文件夹…"
               : "写清这一轮要问什么（Cmd/Ctrl + Enter 发送，Cmd/Ctrl + . 中断）"
           }
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => updateDraft(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.repeat) return;
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
               void send();
             }
-            if (event.key === "." && (event.metaKey || event.ctrlKey) && phase === "following") {
+            if (event.key === "." && (event.metaKey || event.ctrlKey) && canInterrupt) {
               event.preventDefault();
               void interrupt();
             }
@@ -517,7 +609,7 @@ export function ConversationWorkbench({
         />
         <div className="bh-composer-foot">
           <span className="bh-composer-mode">
-            {cellId === null ? "Chat · 无科学范围" : `Research · ${cellName ?? "入口分支"}`}
+            {mode === "chat" ? "Chat · 无科学范围" : `Research · ${cellName ?? "请选择分支"}`}
           </span>
           <span className="bh-composer-hint">
             {label === "" ? (busy ? busyLabel("处理中…", seconds) : "") : busyLabel(label, seconds)}
@@ -546,7 +638,7 @@ export function ConversationWorkbench({
           <button
             type="submit"
             className="bh-btn bh-btn--primary"
-            disabled={busy || draft.trim() === "" || root === null}
+            disabled={!canSend || draft.trim() === ""}
             data-testid="chat-send"
           >
             {busy ? "运行中…" : "发送"}
@@ -555,6 +647,9 @@ export function ConversationWorkbench({
       </form>
 
       {ledgerNote !== null && <p className="bh-chat-stalled">{ledgerNote}</p>}
+      {historyPending && transport === "local" && root !== null && (
+        <button type="button" className="bh-btn" onClick={() => setHistoryRead((attempt) => attempt + 1)}>重新读取历史</button>
+      )}
       {error !== null && <p className="bh-chat-error">{error}</p>}
     </section>
   );
