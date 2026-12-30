@@ -69,12 +69,12 @@ export function CanvasMap({
           <span className="truncate">{projectName}</span>
         </span>
         <span className="truncate text-[11px] text-[var(--bh-ink-faint)]">{root}</span>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           <button
             type="button"
             disabled
             title="跨分支引用与阴性反证要 Core 给出关系数据，这一版只有真实归属树"
-            className="max-w-[168px] truncate rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] whitespace-nowrap text-[var(--bh-ink-hint)]"
+            className="min-w-0 truncate rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] whitespace-nowrap text-[var(--bh-ink-hint)]"
           >
             显示全部引用 · 未提供
           </button>
