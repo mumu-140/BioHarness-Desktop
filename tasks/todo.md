@@ -846,3 +846,14 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] 交付记录文档已追加 0.5.0 章节：`E544dLgKto064dxetXFcE5BInKd` revision 62（含这次改了什么 / 安装包 / 验证 / 仍需知道）。
 - [ ] 上游三仓（Core +8 / Projects 0.1.1 / Modules +39）是否在后续版本升级引擎基线，待定。
 
+## 2026-12-30 Windows v0.4 实机审计与协作接力
+
+- [x] 原安装版 0.4.0 人工真机走查；独立合成 Project 进行真实 API 探针及科研 R1/R2，公共 owner Ledger 46 条连续事件、25/25 owner 操作成功；网关明确拒绝当前客户端，正常模型回复 0/4，两个技术 run FAILED、科学 Request OPEN。保留真实证据，测试凭据已撤销，临时路由及服务已恢复；不触碰现役生产/科研任务。
+- [x] 文档：[`docs/specs/AUDIT-v04-native-workbench-20261230.md`](../docs/specs/AUDIT-v04-native-workbench-20261230.md)（脱敏实证、设计参考、后端快照、源码定位、协作分工与验收清单）；已补入既有 [v0.4 纠偏规格](../docs/specs/PLAN-v04-workbench-remediation.md)，校正权威入口与 chat scope。
+- [x] 文档 PR 验证（隔离 Linux、main `c4058810`）：`pnpm install --offline --frozen-lockfile` 与 `pnpm gate` 通过（sanitize 183 个文件零违规、floor guard、boundary、typecheck、lint、184/184 前端测试：64 owner-contracts / 41 shared-ui / 79 desktop）。仅 Markdown 变更；未重新执行 Rust/打包/实机 E2E，沿用 PR 的标准 CI 门禁。
+- [ ] #68 状态投影窄修复在 #67 后出现冲突；以当前 main 隔离收敛并完整复验。不得借此关闭会话控制器、跨轮状态、未知受理或跨视图历史 P0。
+- [ ] 和 #57 统一提交 intent/receipt、普通 Chat 无科研 scope、跨轮运行/会话恢复；验收真实 owner 事件与游标，不假定每轮 seq 重启。
+- [ ] 发行包的 Projects `--offset` 真实合同；锁定 upstream SHA/产物，保存分页与完整文件验收；复测 v0.5 安装包而非假设视觉合并同时修复运行缺陷。
+- [ ] 远程 attach、API 连通/模型内容/评审三层状态、真实授权模块发现；按现役 owner 契约接入，候选能力须部署后再验收。
+- [ ] 取得明确授权通用客户端的模型路由后复验正常回复、科学计划/评审、连续轮、断流恢复、重连、停止确认；当前上游限制为已知 blocker，不记作端到端成功。
+
