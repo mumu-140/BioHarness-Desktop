@@ -409,7 +409,7 @@ export function layersOfConversation(state: ConversationState, phase: Conversati
   const untouched = state.runId === null && state.messages.length === 0 && phase === "idle";
   const transport =
     state.runId !== null
-      ? "已受理（run.started）"
+      ? "已受理（run_id）"
       : phase === "starting"
         ? "等待受理"
         : untouched

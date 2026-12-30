@@ -394,7 +394,12 @@ export function ConversationWorkbench({
   return (
     <section className="bh-chat" data-testid="conversation-workbench">
       <header className="bh-chat-head">
-        <div className="min-w-0">
+        <span
+          className="bh-chat-bar"
+          data-mode={cellId === null ? "plain" : "research"}
+          aria-hidden="true"
+        />
+        <div className="min-w-0 bh-chat-heading">
           <p className="bh-chat-title">
             {root === null ? "还没有打开项目" : cellName === null ? "普通对话（无科学范围）" : `研究分支 · ${cellName}`}
           </p>

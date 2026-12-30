@@ -820,10 +820,46 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] **Wave 2 (P1)**：Rust 薄桥接补 `bh-project file {list,read}` / `cell create` / `category *` 与 `bh-receptor client {interrupt,ledger}` → 左栏多项目+分支+会话流 → 真分屏（画布+对话）→ 右栏项目文件树 + 右侧滑出证据抽屉。
 - [x] **Wave 3 (P2)**：StyleKit 亮/暗令牌精修 + 全局单浮层快捷键。
 
+## 2026-12-29 v0.5 按甲方定稿 demo 逐屏纠偏（PR #67 / issue #66）
+
+甲方提供两份定稿原型：`bioharness-web-demo-v7-full.html`（工作台全屏版）与 `bioharness-web-homepage-final.html`（首页版）。逐屏比对后确认 0.4.0 的偏差集中在配色与密度：0.4.0 是 indigo `#4f46e5` 主色 + 深色侧栏 + 顶部光晕，定稿是 Notion-flat（canvas `#f7f6f3` / panel `#fff` / ink `#37352f` / line `#e6e5e0` / accent teal `#0f7b6c` / 圆角 6–8 / 无渐变）。
+
+做法是「同名令牌整体换值 + 组件级重构」，变量名不动，样式全部走令牌，避免逐个组件改颜色：
+
+- **令牌层**：`styles.css` 的 `@theme` / `:root` 与 `[data-theme="dark"]` 两块整体换值（浅色 Notion 系、暗色 Linear 系）；`--bh-glow-a/b` 置透明并去掉 `body` 的 radial 光晕；清掉硬编码 indigo 与渐变；新增 `--bh-danger-soft`。
+- **顶栏**：52px 白底单行「BioHarness 科研工作台」+ 分段视图（canvas 底 + 2px padding + 圆角 8、active 白底带边、13px/500）+ 26px 图标按钮；删「研究分支 · x」chip。
+- **左栏**：栅格 288 / 1fr / 352；`SidebarWorkspace.tsx` 整体重写（删搜索框、大按钮、路径副标题与说明文案），结构「科研项目(count) → 项目列表（active 项目下内嵌分支树）→ 研究会话」；行项单行 6px 8px / 圆角 6；`BranchTree.tsx` 改为单行树（`📁` + 状态点四色映射），第二行的状态与更新时间改 title 悬浮。
+- **中区**：去卡片化（`chat` 去边框圆角），标题 15px/600 + 3.5×26 圆角 2 竖条，对话流 840 居中；隐藏「四条诚实横幅均未触发…」占位与空态三步引导卡（DOM 与文案保留在 `ResearchAlertBanners`，测试仍断言该文案）。
+- **右栏与画布**：tabs 改 4 列等宽 grid；画布外框去圆角阴影，点阵 / 节点 / 徽章 / 连线 / 图例 / 选中态全部换语义令牌，项目锚点改左侧 3px 品牌色平面卡；画布视图不再留空右栏列。
+- **设置中心**：栅格 228→248px，nav 去圆角阴影；各面板 slate / emerald / rose / indigo 原子色批量换语义令牌；深色品牌色统一青绿（`--bh-brand #2f9e8c`）。
+- **分屏画布工具条**：三轮收敛（`62b861d` 加 `shrink-0` / `truncate` → 溢出被裁 → `42f13d5` 控制组改 `flex-wrap justify-end`），最终自动换行、「复位」完整显示且右对齐。
+- 版本号 0.5.0（`Cargo.toml`、`apps/desktop/package.json`、`src-tauri/tauri.conf.json` + `Cargo.lock`）；引擎载荷沿用 0.4.0 基线（`--skip-engine`，payload `6b140eb72d2623fe` / 1295 files），上游 Core / Projects / Modules 本轮未升级——只动界面，避免引擎基线变动引入验收风险。
+- 门禁：`pnpm gate` 全绿（desktop 79 / shared-ui 41 / owner-contracts 64）；`cargo fmt --check` + `clippy -D warnings` + `cargo test --workspace` 全绿（desktop-bridge 177 + 10）。
+- Windows 包：`BioHarness_0.5.0_x64-setup.exe`（135,658,790 B，sha256 `EAA5D1B90E439B7598E648206ED65DC0338DB22F3A70F35C80A8310970D9D84F`），`/S /D=C:\build\bhinst05e` 静默装机，ProductVersion 0.5.0，浅色对话工作台 / 分屏工具条换行 / 画布视图三屏实拍确认。
+- macOS 包：`BioHarness_0.5.0_arm64.dmg`（139,960,958 B，sha256 `95ccc31632eafb1f07eaff215c304ebb1d666bd6cdf32bef7d1b9f5d6fc0ec5a`），`hdiutil` 挂载覆盖 `/Applications/BioHarness.app`，Plist 读出 0.5.0。装机点击级截图未取：该机本轮全程锁屏（GUI 通道返回 `SCREEN_LOCKED`，`screencapture` 只得壁纸），证据为 PlistBuddy 版本号与打包日志。
+- 云盘 0.5.0 归档：文件夹 https://my.feishu.cn/drive/folder/VLMcf8WuSlM9hgdVR0JcY3v56uf；macOS https://my.feishu.cn/file/LABxbR1kVoX7L1xVdTvckdlW6hd；Windows https://my.feishu.cn/file/KZXrbGkQzoIPB0xddM5cUIgO6eg；安装说明 https://my.feishu.cn/file/At6LbimoKovJBExnCvHc0FGY62f。
+
+**还开着**
+
+- [ ] Mac 解锁后补 0.5.0 装机点击级截图。
+- [x] 客户群 0.5.0 卡片已发（李梨名义、只发卡片不附文字）：message_id `om_x100b7c7eabb280a4c0dcce0b9eb1b97`，群内 position 208，卡片渲染正常；卡上三个按钮分别指向 dmg / exe / 安装说明文件直链，发前文件夹与三件均已对客户群授 view。
+- [x] 交付记录文档已追加 0.5.0 章节：`E544dLgKto064dxetXFcE5BInKd` revision 62（含这次改了什么 / 安装包 / 验证 / 仍需知道）。
+- [ ] 上游三仓（Core +8 / Projects 0.1.1 / Modules +39）是否在后续版本升级引擎基线，待定。
+
+## 2026-12-30 Windows v0.4 实机审计与协作接力
+
+- [x] 原安装版 0.4.0 人工真机走查；独立合成 Project 进行真实 API 探针及科研 R1/R2，公共 owner Ledger 46 条连续事件、25/25 owner 操作成功；网关明确拒绝当前客户端，正常模型回复 0/4，两个技术 run FAILED、科学 Request OPEN。保留真实证据，测试凭据已撤销，临时路由及服务已恢复；不触碰现役生产/科研任务。
+- [x] 文档：[`docs/specs/AUDIT-v04-native-workbench-20261230.md`](../docs/specs/AUDIT-v04-native-workbench-20261230.md)（脱敏实证、设计参考、后端快照、源码定位、协作分工与验收清单）；已补入既有 [v0.4 纠偏规格](../docs/specs/PLAN-v04-workbench-remediation.md)，校正权威入口与 chat scope。
+- [x] 文档 PR 验证（隔离 Linux、main `c4058810`）：`pnpm install --offline --frozen-lockfile` 与 `pnpm gate` 通过（sanitize 183 个文件零违规、floor guard、boundary、typecheck、lint、184/184 前端测试：64 owner-contracts / 41 shared-ui / 79 desktop）。仅 Markdown 变更；未重新执行 Rust/打包/实机 E2E，沿用 PR 的标准 CI 门禁。
+- [x] #68 状态投影窄修复与 #67/#69 的并行台账冲突已在隔离分支收敛，本地候选复验通过；不得借此关闭会话控制器、跨轮状态、未知受理或跨视图历史 P0。
+- [ ] 和 #57 统一提交 intent/receipt、普通 Chat 无科研 scope、跨轮运行/会话恢复；验收真实 owner 事件与游标，不假定每轮 seq 重启。
+- [ ] 发行包的 Projects `--offset` 真实合同；锁定 upstream SHA/产物，保存分页与完整文件验收；复测 v0.5 安装包而非假设视觉合并同时修复运行缺陷。
+- [ ] 远程 attach、API 连通/模型内容/评审三层状态、真实授权模块发现；按现役 owner 契约接入，候选能力须部署后再验收。
+- [ ] 取得明确授权通用客户端的模型路由后复验正常回复、科学计划/评审、连续轮、断流恢复、重连、停止确认；当前上游限制为已知 blocker，不记作端到端成功。
 
 ## 2026-12-30 v0.4 首屏空闲与读流提示纠错（独立窄修复）
 
 - [x] 未发起、等待受理、提交后未确认回执分别显示待发起、等待受理、UNKNOWN；没有真实 run 不显示执行中或断流。仅真实 stalled read 且有 run、没有结束帧时显示续读提示，按 bridge 的 timedOut 区分读取时限与未收尾。
 - [x] 变更范围：`ConversationWorkbench.tsx`、`conversationView.ts`、`conversationView.test.ts`；仅前端投影，不改发送、续跑、run identity、seq、幂等、Owner 合同或运行。
-- [x] 隔离 Linux 验证：新增投影回归 5 项，`pnpm --filter @bioharness/desktop test -- conversationView.test.ts` 20/20；`pnpm gate` 189/189（desktop 84，shared-ui 41，owner-contracts 64），sanitize / floor-guard / boundaries / typecheck / lint 全通过；独立复审通过。未重新打包、未重新装机、无生产部署。
+- [x] 隔离 Linux 验证：新增投影回归 6 项（ACK 仅有 run_id 不虚构 run.started，先 RED 后 GREEN），`pnpm --filter @bioharness/desktop test -- conversationView.test.ts` 21/21；`pnpm gate` 190/190（desktop 85，shared-ui 41，owner-contracts 64），sanitize / floor-guard / boundaries / typecheck / lint 全通过；独立复审通过。未重新打包、未重新装机、无生产部署。
 - [ ] 跨轮旧回执/seq 与当前视图生命周期串台仍为独立 P0，交会话控制器及 PR #57 的提交恢复工作线处理；不得把本次窄修复视为完整生命周期修复。

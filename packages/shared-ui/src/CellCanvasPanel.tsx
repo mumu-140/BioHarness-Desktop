@@ -29,15 +29,15 @@ interface FieldProps {
  */
 function IntentField({ label, value, hint }: FieldProps): ReactElement {
   return (
-    <div className="border-t border-slate-100 py-2 first:border-t-0">
-      <dt className="text-[11px] text-slate-400">{label}</dt>
+    <div className="border-t border-[var(--bh-line-soft)] py-2 first:border-t-0">
+      <dt className="text-[11px] text-[var(--bh-ink-faint)]">{label}</dt>
       {value === null ? (
-        <dd data-testid="intent-unstated" className="mt-0.5 text-xs italic text-amber-700">
+        <dd data-testid="intent-unstated" className="mt-0.5 text-xs italic text-[var(--bh-warn)]">
           {UNSTATED}
-          <span className="ml-2 not-italic text-slate-400">{hint}</span>
+          <span className="ml-2 not-italic text-[var(--bh-ink-faint)]">{hint}</span>
         </dd>
       ) : (
-        <dd data-testid="intent-stated" className="mt-0.5 text-xs text-slate-700">
+        <dd data-testid="intent-stated" className="mt-0.5 text-xs text-[var(--bh-ink)]">
           {value}
         </dd>
       )}
@@ -49,8 +49,8 @@ function IntentField({ label, value, hint }: FieldProps): ReactElement {
 export function CellCanvasPanel({ cell }: CellCanvasPanelProps): ReactElement {
   return (
     <div>
-      <p className="text-sm font-medium text-slate-800">{cell.name}</p>
-      <p className="mt-0.5 text-[11px] text-slate-400">
+      <p className="text-sm font-medium text-[var(--bh-ink-strong)]">{cell.name}</p>
+      <p className="mt-0.5 text-[11px] text-[var(--bh-ink-faint)]">
         cell {cell.cellId}
         {cell.parentCellId === null ? " · 入口分支" : ` · 子分支 of ${cell.parentCellId}`}
         {cell.workdir === null ? "" : ` · workdir=${cell.workdir}`}

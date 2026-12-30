@@ -192,7 +192,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
       >
         {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <div className="rounded-md border border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-xs text-amber-900">
             <p>{error}</p>
             <button
               type="button"
@@ -207,7 +207,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
         {detail !== null && requestIds.length === 0 && now === null && (
           <p
             data-testid="workflow-no-request"
-            className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            className="rounded-md border border-dashed border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-xs text-amber-900"
           >
             这个 Cell 还没有 request：按 G18，不传 `request_id` 问 `now` 会让 Core 隐式选取最新
             Request，所以这里不调用。
@@ -220,10 +220,10 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
         {detail !== null && (
           <div
             data-testid="workflow-inventory"
-            className="mb-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2"
+            className="mb-3 rounded-md border border-[var(--bh-line)] bg-[var(--bh-surface-soft)] px-3 py-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-[var(--bh-ink-mute)]">
                 {inventory === null && inventoryError === null && "读取 Core 请求存档…"}
                 {inventory !== null &&
                   (inventory.length === 0
@@ -236,7 +236,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
                   data-testid="workflow-link-all"
                   onClick={() => void registerAll()}
                   disabled={batchBusy || linkBusy}
-                  className="rounded-md border border-slate-300 px-2 py-0.5 text-[11px] text-slate-700 disabled:opacity-50"
+                  className="rounded-md border border-[var(--bh-line-strong)] px-2 py-0.5 text-[11px] text-[var(--bh-ink)] disabled:opacity-50"
                 >
                   {batchBusy ? "全部登记中…" : `全部登记（${unregistered.length}）`}
                 </button>
@@ -245,7 +245,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
             {inventoryError !== null && (
               <p
                 data-testid="workflow-inventory-error"
-                className="mt-2 text-[11px] text-slate-500"
+                className="mt-2 text-[11px] text-[var(--bh-ink-mute)]"
               >
                 {inventoryError}（仍可手填 request id）
               </p>
@@ -258,19 +258,19 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
                     data-testid="workflow-inventory-row"
                     className="flex flex-wrap items-center gap-2 text-[11px]"
                   >
-                    <code className="font-mono text-slate-700">{request.requestId}</code>
+                    <code className="font-mono text-[var(--bh-ink)]">{request.requestId}</code>
                     {request.status !== null && (
-                      <span className="text-slate-400">{request.status}</span>
+                      <span className="text-[var(--bh-ink-faint)]">{request.status}</span>
                     )}
                     {request.question !== null && (
-                      <span className="text-slate-500">{request.question}</span>
+                      <span className="text-[var(--bh-ink-mute)]">{request.question}</span>
                     )}
                     <button
                       type="button"
                       data-testid="workflow-inventory-link"
                       onClick={() => void register(request.requestId)}
                       disabled={linkBusy || batchBusy}
-                      className="rounded border border-slate-300 px-2 py-0.5 text-slate-700 disabled:opacity-50"
+                      className="rounded border border-[var(--bh-line-strong)] px-2 py-0.5 text-[var(--bh-ink)] disabled:opacity-50"
                     >
                       登记
                     </button>
@@ -283,7 +283,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {requestIds.length > 0 && (
-            <span className="text-[11px] text-slate-400">Cell 登记的 request</span>
+            <span className="text-[11px] text-[var(--bh-ink-faint)]">Cell 登记的 request</span>
           )}
           {requestIds.map((id) => (
             <button
@@ -294,18 +294,18 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
               onClick={() => setRequestId(id)}
               className={`rounded border px-2 py-0.5 font-mono text-[11px] ${
                 id === requestId
-                  ? "border-slate-900 bg-slate-900 text-white"
-                  : "border-slate-300 text-slate-700"
+                  ? "border-[var(--bh-brand)] bg-[var(--bh-brand)] text-white"
+                  : "border-[var(--bh-line-strong)] text-[var(--bh-ink)]"
               }`}
             >
               {id}
             </button>
           ))}
-          <label className="text-[11px] text-slate-400">
+          <label className="text-[11px] text-[var(--bh-ink-faint)]">
             或手填 request id
             <input
               data-testid="workflow-request-input"
-              className="ml-1 w-52 rounded-md border border-slate-300 px-2 py-0.5 font-mono text-[11px]"
+              className="ml-1 w-52 rounded-md border border-[var(--bh-line-strong)] px-2 py-0.5 font-mono text-[11px]"
               value={requestId ?? ""}
               placeholder="sci-YYYYMMDD-xxxxxx"
               onChange={(event) => {
@@ -318,7 +318,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
             type="button"
             onClick={() => void ask()}
             disabled={busy || requestId === null}
-            className="rounded-md bg-slate-900 px-3 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+            className="rounded-md bg-[var(--bh-brand)] px-3 py-1 text-[11px] font-medium text-white disabled:opacity-50"
           >
             {busy ? "读取中…" : "读取 Core now"}
           </button>
@@ -328,7 +328,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
               data-testid="workflow-link-request"
               onClick={() => void register(requestId ?? "")}
               disabled={linkBusy || batchBusy}
-              className="rounded-md border border-slate-300 px-3 py-1 text-[11px] text-slate-700 disabled:opacity-50"
+              className="rounded-md border border-[var(--bh-line-strong)] px-3 py-1 text-[11px] text-[var(--bh-ink)] disabled:opacity-50"
             >
               {linkBusy ? "登记中…" : "登记到该 Cell"}
             </button>
@@ -336,7 +336,7 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
         </div>
 
         {handTyped && (
-          <p className="mb-3 text-[11px] text-slate-400">
+          <p className="mb-3 text-[11px] text-[var(--bh-ink-faint)]">
             这个 id 还不是该 Cell 的 request：Core 把 id 交给执行方，登记是 owner 侧的一次写操作
             （`request link`），登记后 Cell 自己就记得它。
           </p>
@@ -345,14 +345,14 @@ export function WorkflowArea({ rawProfile, selection }: AreaProps): ReactElement
         {linkError !== null && (
           <p
             data-testid="workflow-link-error"
-            className="mb-3 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+            className="mb-3 rounded-md border border-[var(--bh-danger)] bg-[var(--bh-danger-soft)] px-3 py-2 text-xs text-[var(--bh-danger)]"
           >
             {linkError}
           </p>
         )}
 
         {nowError !== null && (
-          <p className="mb-3 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          <p className="mb-3 rounded-md border border-[var(--bh-danger)] bg-[var(--bh-danger-soft)] px-3 py-2 text-xs text-[var(--bh-danger)]">
             {nowError}
           </p>
         )}
@@ -487,7 +487,7 @@ export function TraceArea({ rawProfile, selection }: Pick<AreaProps, "rawProfile
             onChange={(event) => setTokenFile(event.target.value)}
           />
         </label>
-        <label className="text-xs text-slate-500 sm:col-span-2">
+        <label className="text-xs text-[var(--bh-ink-mute)] sm:col-span-2">
           run id
           <input
             className="mt-1 w-full bh-input"
@@ -513,7 +513,7 @@ export function TraceArea({ rawProfile, selection }: Pick<AreaProps, "rawProfile
         >
           逐帧推流（最长 120s）
         </button>
-        {error !== null && <span className="text-xs text-amber-700">{error}</span>}
+        {error !== null && <span className="text-xs text-[var(--bh-warn)]">{error}</span>}
       </div>
 
       <div className="mt-4">
@@ -546,7 +546,7 @@ export function CapabilitiesArea({ rawProfile, selection }: AreaProps): ReactEle
       >
         {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <div className="rounded-md border border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-xs text-amber-900">
             <p>{error}</p>
             <button
               type="button"
@@ -559,7 +559,7 @@ export function CapabilitiesArea({ rawProfile, selection }: AreaProps): ReactEle
         )}
         {detail !== null && (
           <>
-            <p className="mb-3 text-[11px] text-slate-400">
+            <p className="mb-3 text-[11px] text-[var(--bh-ink-faint)]">
               这里只显示 Cell 声明的 `capability_refs`（状态：declared）。声明不等于已安装、
               更不等于可调用，所以不显示任何「可用」标记。
             </p>
@@ -573,7 +573,7 @@ export function CapabilitiesArea({ rawProfile, selection }: AreaProps): ReactEle
       </Panel>
 
       <Panel title="实时探活" state="pending">
-        <p className="text-xs text-slate-600">
+        <p className="text-xs text-[var(--bh-ink-soft)]">
           向 Hub / Manager 探活（declared → installed → callable）要等 Track C 的 `bh-hub`
           热插拔与三层工具过滤落地后才接；在此之前不做乐观标注。
         </p>

@@ -39,6 +39,11 @@ describe("workbench state presentation", () => {
     expect(stalledReason(EMPTY_CONVERSATION, "starting", false)).toBeNull();
   });
 
+  it("reports an acknowledged run ID without inventing a run.started frame", () => {
+    const state: ConversationState = { ...EMPTY_CONVERSATION, runId: "run-ack" };
+    expect(layersOfConversation(state, "following").transport).toBe("已受理（run_id）");
+  });
+
   it("does not claim a failed/uncertain submission never executed if admission was not confirmed", () => {
     const state: ConversationState = {
       ...EMPTY_CONVERSATION,

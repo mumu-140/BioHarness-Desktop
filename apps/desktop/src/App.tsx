@@ -199,10 +199,7 @@ export function App(): ReactElement {
           <span className="bh-brand-mark" aria-hidden="true">
             <BrandGlyph />
           </span>
-          <div className="min-w-0">
-            <p className="bh-brand-name">BioHarness</p>
-            <p className="bh-brand-sub">桌面科研工作台</p>
-          </div>
+          <p className="bh-brand-name">BioHarness 科研工作台</p>
         </div>
 
         <nav className="bh-topbar-tabs" aria-label="工作台视图">
@@ -258,11 +255,6 @@ export function App(): ReactElement {
             <span className={`bh-dot ${hostState === "ready" ? "" : "bh-dot--idle"}`} aria-hidden="true" />
             {hostLabel}
           </span>
-          {selection !== null && (
-            <span className="bh-chip bh-chip--ready" title={selection.root}>
-              研究分支 · {selection.name}
-            </span>
-          )}
           <button
             type="button"
             className="bh-btn bh-btn--ghost"
@@ -636,7 +628,6 @@ function Workbench({
   const detailRow =
     openRequest !== null && rows !== null ? (rows.find((row) => row.requestId === openRequest) ?? null) : null;
   const tree: ProjectTree | null = data === null ? null : buildProjectTree(data.cells, rows ?? []);
-  const showOnboarding = currentRoot === null && projects.length === 0;
   const initPath = open.kind === "plain" || open.kind === "initBusy" ? open.path : null;
   const activeCell = selection !== null && selection.root === (data?.root ?? "") ? selection : null;
   const unbound = rows?.find((row) => row.cellId === null) ?? null;
@@ -695,7 +686,11 @@ function Workbench({
   );
 
   return (
-    <div className="bh-workbench" data-left={leftOpen ? "open" : "closed"} data-right={rightOpen ? "open" : "closed"}>
+    <div
+      className="bh-workbench"
+      data-left={leftOpen ? "open" : "closed"}
+      data-right={rightOpen && data !== null && view !== "canvas" ? "open" : "closed"}
+    >
       {leftOpen && (
         <SidebarWorkspace
           projects={projects}
@@ -815,18 +810,6 @@ function Workbench({
               </button>
             </div>
           </div>
-        )}
-
-        {showOnboarding && (
-          <ol className="bh-steps">
-            {CONSOLE_STEPS.map((step, index) => (
-              <li key={step.title} className="bh-step">
-                <span className="bh-step-index">0{index + 1}</span>
-                <p className="bh-step-title">{step.title}</p>
-                <p className="bh-step-body">{step.body}</p>
-              </li>
-            ))}
-          </ol>
         )}
 
         {currentRoot !== null && dataLoading && <p className="bh-loading">{busyLabel("读取项目…", loadSeconds)}</p>}
@@ -968,9 +951,3 @@ function Workbench({
   );
 }
 
-/** 空工作台时的三步引导，纯展示、不触发任何调用。 */
-const CONSOLE_STEPS: ReadonlyArray<{ title: string; body: string }> = [
-  { title: "打开一个项目文件夹", body: "选目录即可；owner 会判断它是不是 Project、还是在某个 Project 里面。" },
-  { title: "不是 Project 就初始化", body: "给个名称和研究问题，一次 init 建成项目，之后打开就认得。" },
-  { title: "首屏直接提问", body: "选中项目就能发第一句：0 条研究也不需要先选分支或手填 ID。" },
-];
