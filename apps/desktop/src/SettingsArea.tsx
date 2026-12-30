@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+//! 设置中心：全宽双栏，分节与甲方 v7 原型一致。内容只写本构建真的读写得到的东西。
+//!
+//! v0.3.0 的毛病是「该有表单的地方没有表单」：模型与宿主配置散在别处，设置里只剩只读键值表与
+//! 一句写错的指引。现在 models 页签就是唯一的写入口，host 页签收编宿主与绑定，core 页签只留
+//! 运行状态、重启/停止与折叠的「高级原始事件流」。
+
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { parseLocalProbe, type LocalProbeView } from "@bioharness/owner-contracts";
 import { Panel } from "@bioharness/shared-ui";
 
-import {
-  localModelConfig,
-  localProbe,
-  openLogDir,
-  toBridgeError,
-  type AppInfo,
-  type LocalModelConfig,
-} from "./ipc.js";
+import type { CellSelection } from "./CellAreas.js";
+import { HostSettings, type HostFormState } from "./HostSettings.js";
+import { ModelSettings } from "./ModelSettings.js";
+import { ReceptorSettings } from "./ReceptorSettings.js";
+import { TraceArea } from "./ScienceAreas.js";
+import { localProbe, openLogDir, toBridgeError, type AppInfo } from "./ipc.js";
 import { recentProjectRoots } from "./projects.js";
 
 export interface SettingsAreaProps {
@@ -18,6 +22,11 @@ export interface SettingsAreaProps {
   readonly tauri: boolean;
   /** The profile currently in the form, so the self-check probes the engine the operator chose. */
   readonly rawProfile: string;
+  readonly form: HostFormState;
+  readonly onFormChange: (next: HostFormState) => void;
+  readonly selection: CellSelection | null;
+  readonly openTab?: SettingsTab;
+  readonly onConfiguredChange?: (configured: boolean) => void;
 }
 
 type CheckState = "ok" | "warn" | "idle";
@@ -28,8 +37,9 @@ interface CheckLine {
   readonly detail: string;
 }
 
-type SettingsTab =
+export type SettingsTab =
   | "models"
+  | "host"
   | "modules"
   | "projects"
   | "core"
@@ -45,12 +55,13 @@ interface NavItem {
   readonly ready: boolean;
 }
 
-// 分节顺序与甲方 v7 原型一致：先四节核心运行底座，再四节扩展能力。
+// 分节顺序与甲方 v7 原型一致：先五节核心运行底座，再四节扩展能力。
 const NAV: readonly { readonly group: string; readonly items: readonly NavItem[] }[] = [
   {
     group: "核心运行底座（已对齐后端合同）",
     items: [
       { id: "models", label: "模型与 API 路由", ready: true },
+      { id: "host", label: "宿主与连接", ready: true },
       { id: "modules", label: "科研模块（公 / 私）", ready: true },
       { id: "projects", label: "项目与扫描根", ready: true },
       { id: "core", label: "Core 与系统诊断", ready: true },
@@ -65,14 +76,6 @@ const NAV: readonly { readonly group: string; readonly items: readonly NavItem[]
       { id: "knowledge", label: "知识库与记忆", ready: false },
     ],
   },
-];
-
-/** 原型里的四个场景路由槽位；owner 还没给路由链合同，所以只按名字排出来。 */
-const ROUTE_SLOTS: readonly string[] = [
-  "科研主对话",
-  "科学评审顾问",
-  "记忆向量化",
-  "原生 SDK 目录与多模态",
 ];
 
 const PLAIN_TEXT: Record<string, readonly { readonly label: string; readonly body: string }[]> = {
@@ -106,32 +109,24 @@ const PLAIN_TEXT: Record<string, readonly { readonly label: string; readonly bod
  * 设置中心：分节与甲方 v7 原型对齐，内容只写本构建真的读得到的东西。
  * 没有合同支撑的分节保留位置并写明缺什么，不放看着能用、点了没反应的控件。
  */
-export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): ReactElement {
-  const [tab, setTab] = useState<SettingsTab>("core");
-  const [model, setModel] = useState<LocalModelConfig | null>(null);
-  const [modelError, setModelError] = useState<string | null>(null);
+export function SettingsArea({
+  info,
+  tauri,
+  rawProfile,
+  form,
+  onFormChange,
+  selection,
+  openTab,
+  onConfiguredChange,
+}: SettingsAreaProps): ReactElement {
+  const [tab, setTab] = useState<SettingsTab>(openTab ?? "models");
   const [probe, setProbe] = useState<LocalProbeView | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [probeBusy, setProbeBusy] = useState(false);
   const [logDir, setLogDir] = useState<string | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
   const [recents] = useState<readonly string[]>(() => recentProjectRoots());
-
-  useEffect(() => {
-    if (!tauri) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const loaded = await localModelConfig();
-        if (!cancelled) setModel(loaded);
-      } catch (error) {
-        if (!cancelled) setModelError(toBridgeError(error).message);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [tauri]);
+  const ran = useRef(false);
 
   // One check the operator can run on arrival: "install and it works" is three facts — the
   // engine is here, its CLIs start, and a model route exists — and a broken install fails on
@@ -149,9 +144,12 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
     }
   }, [rawProfile, tauri]);
 
+  // Probe once, when the core page is actually opened: a preview build has nothing to probe.
   useEffect(() => {
+    if (tab !== "core" || !tauri || ran.current) return;
+    ran.current = true;
     void runChecks();
-  }, [runChecks]);
+  }, [runChecks, tab, tauri]);
 
   const engineLine: CheckLine =
     info?.engineDir === null || info === null
@@ -177,19 +175,6 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
           detail: entry.ok ? "可启动" : entry.detail,
         }));
 
-  const modelLine: CheckLine =
-    model === null
-      ? { label: "模型路由", state: "idle", detail: modelError ?? "读取中" }
-      : model.configured
-        ? {
-            label: "模型路由",
-            state: "ok",
-            detail: `${model.model} · ${model.protocol ?? "openai"} · ${model.baseUrl}`,
-          }
-        : { label: "模型路由", state: "warn", detail: "尚未配置，本机 Receptor 不会启动" };
-
-  const lines: readonly CheckLine[] = [engineLine, ...cliLines, modelLine];
-
   const openLogs = useCallback(async () => {
     setLogError(null);
     try {
@@ -200,7 +185,7 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
   }, []);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[228px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="bh-settings" data-testid="settings-center">
       <nav className="bh-settings-nav self-start" data-testid="settings-nav">
         {NAV.map((group) => (
           <div key={group.group} className="mb-4 last:mb-0">
@@ -224,50 +209,12 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
         ))}
       </nav>
 
-      <div className="flex min-w-0 flex-col gap-4" data-testid="settings-pane" data-tab={tab}>
+      <div className="bh-settings-pane" data-testid="settings-pane" data-tab={tab}>
         {tab === "models" && (
-          <>
-            <Panel title="模型与 API 路由" state={model === null ? "idle" : "ready"}>
-              {model === null ? (
-                <p className="text-xs text-slate-500">{modelError ?? "读取中"}</p>
-              ) : (
-                <dl className="bh-kv" data-testid="model-route">
-                  <dt>路由文件</dt>
-                  <dd>
-                    <code className="bh-mono">{model.routesFile}</code>
-                  </dd>
-                  <dt>当前模型</dt>
-                  <dd>{model.configured ? model.model : "未配置"}</dd>
-                  <dt>协议</dt>
-                  <dd>{model.configured ? (model.protocol ?? "openai") : "—"}</dd>
-                  <dt>地址</dt>
-                  <dd>{model.configured ? model.baseUrl : "—"}</dd>
-                  <dt>支持协议</dt>
-                  <dd>{model.protocols?.join(" / ") ?? "—"}</dd>
-                </dl>
-              )}
-              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                本构建只有一条路由：写进路由文件后由本机 Receptor 使用。地址、模型与密钥的修改在「科学工作流 ·
-                本机 Receptor」里，改完即时生效。
-              </p>
-            </Panel>
-
-            <Panel title="场景路由槽位（主模型 + 候选 Fallback 链）" state="idle" statusLabel="未提供">
-              <ul className="bh-bullets" data-testid="route-slots">
-                {ROUTE_SLOTS.map((slot) => (
-                  <li key={slot}>
-                    {slot}：主模型与候选链未提供（需要{" "}
-                    <code className="bh-mono">bioharness-model-api 0.3.0</code> 的路由链与{" "}
-                    <code className="bh-mono">model-route-check</code> 合同）。
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                这里按原型的四个槽位排队，但不放看着能选、点了不生效的下拉框：合同到位后一次接上。
-              </p>
-            </Panel>
-          </>
+          <ModelSettings rawProfile={rawProfile} tauri={tauri} {...(onConfiguredChange === undefined ? {} : { onConfiguredChange })} />
         )}
+
+        {tab === "host" && <HostSettings form={form} onChange={onFormChange} />}
 
         {tab === "modules" && (
           <>
@@ -328,7 +275,7 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
 
             <Panel title="扫描根" state="idle" statusLabel="未提供">
               <ul className="bh-bullets">
-                <li>当前在工作台里一次扫一个目录，识别其中的 Project。</li>
+                <li>当前在左栏里一次扫一个目录，识别其中的 Project。</li>
                 <li>原型里的多条扫描根持久化清单：需要 owner 的扫描根配置接口，暂不落盘。</li>
               </ul>
             </Panel>
@@ -337,11 +284,22 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
 
         {tab === "core" && (
           <>
+            <Panel
+              title="本机 Receptor"
+              state={tauri ? "ready" : "idle"}
+              {...(tauri ? {} : { statusLabel: "预览构建" })}
+            >
+              <ReceptorSettings
+                rawProfile={rawProfile}
+                tauri={tauri}
+                workspaceHint={recents[0] ?? null}
+                selection={selection}
+              />
+            </Panel>
+
             <Panel title="关于本构建" state={info === null ? "idle" : "ready"}>
               {info === null ? (
-                <p className="text-xs text-slate-500">
-                  当前在浏览器里预览：版本与路径信息由桌面壳提供。
-                </p>
+                <p className="text-xs text-slate-500">当前在浏览器里预览：版本与路径信息由桌面壳提供。</p>
               ) : (
                 <dl className="bh-kv" data-testid="app-info">
                   <dt>版本</dt>
@@ -370,9 +328,7 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
                   </dd>
                   <dt>模型路由文件</dt>
                   <dd>
-                    {model !== null ? (
-                      <code className="bh-mono">{model.routesFile}</code>
-                    ) : info.modelRoutesFile === null ? (
+                    {info.modelRoutesFile === null ? (
                       <span className="bh-kv-muted">尚未生成</span>
                     ) : (
                       <code className="bh-mono">{info.modelRoutesFile}</code>
@@ -388,7 +344,7 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
               {...(probeBusy ? { statusLabel: "检查中" } : {})}
             >
               <ul className="bh-checks" data-testid="self-check">
-                {lines.map((line) => (
+                {[engineLine, ...cliLines].map((line) => (
                   <li key={line.label} className="bh-check" data-state={line.state}>
                     <span className="bh-check-mark" aria-hidden="true">
                       {line.state === "ok" ? "✓" : line.state === "warn" ? "!" : "·"}
@@ -436,9 +392,7 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
                 >
                   打开日志目录
                 </button>
-                {logDir !== null && (
-                  <span className="text-[11px] text-slate-500">已打开：{logDir}</span>
-                )}
+                {logDir !== null && <span className="text-[11px] text-slate-500">已打开：{logDir}</span>}
                 {logError !== null && <span className="text-xs text-amber-700">{logError}</span>}
               </div>
             </Panel>
@@ -447,14 +401,24 @@ export function SettingsArea({ info, tauri, rawProfile }: SettingsAreaProps): Re
               <ul className="bh-bullets">
                 <li>WebView 直连外网已由 CSP 阻断，仅允许 IPC。</li>
                 <li>远端命令只走白名单程序与参数校验，不拼接 shell 字符串。</li>
-                <li>不持久化任何密钥或 token，只记录私钥路径。</li>
-                <li>本机构建只读 owner：不写入、不执行任务，写操作一律拒绝。</li>
+                <li>不持久化任何私钥本体，只记录私钥路径；模型 key 只写不读。</li>
+                <li>科学写入一律由 owner 决定：界面只发起，不替 Core 写请求、不替 Core 判结论。</li>
               </ul>
             </Panel>
+
+            <details className="bh-advanced" data-testid="advanced-raw-events">
+              <summary>
+                <span className="font-medium">高级原始事件流 / 手动 ID 排障</span>
+                <span className="bh-advanced-hint">日常不用打开；这里逐帧读，成功不等于交付</span>
+              </summary>
+              <div className="bh-advanced-body">
+                <TraceArea rawProfile={rawProfile} selection={selection} />
+              </div>
+            </details>
           </>
         )}
 
-        {tab !== "models" && tab !== "modules" && tab !== "projects" && tab !== "core" && (
+        {tab !== "models" && tab !== "host" && tab !== "modules" && tab !== "projects" && tab !== "core" && (
           <Panel title="扩展能力配置" state="idle" statusLabel="未接通">
             <ul className="bh-bullets" data-testid="settings-placeholder">
               {(PLAIN_TEXT[tab] ?? []).map((entry) => (

@@ -670,3 +670,92 @@ export async function stopLocalReceptor(): Promise<LocalReceptorStatus> {
   }
   return JSON.parse(await invoke<string>("local_receptor_stop")) as LocalReceptorStatus;
 }
+
+/** One workspace entry as `bh-project file list` reports it. */
+export interface ProjectFileEntry {
+  readonly name: string;
+  /** `dir` or `file` — the owner's own vocabulary. */
+  readonly kind: "dir" | "file";
+  /** `null` when the owner reported no size (directories). */
+  readonly bytes: number | null;
+}
+
+/** One `file list` page. */
+export interface ProjectFileList {
+  readonly path: string;
+  readonly entries: ProjectFileEntry[];
+  readonly truncated: boolean;
+}
+
+/** One `file read` payload: the owner's whole-file digest plus the text it returned. */
+export interface ProjectFileRead {
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly truncated: boolean;
+  readonly encoding: string | null;
+  readonly text: string;
+}
+
+/** List one directory inside a Project (`bh-project file list`, read-only). */
+export async function projectFileList(
+  rawProfile: string,
+  root: string,
+  path: string | null,
+  limit = 200,
+  offset = 0,
+): Promise<ProjectFileList> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：项目文件必须由桌面壳读取";
+  }
+  return JSON.parse(
+    await invoke<string>("project_file_list", { rawProfile, root, path, limit, offset }),
+  ) as ProjectFileList;
+}
+
+/** Read one Project file with its digest (`bh-project file read`, read-only). */
+export async function projectFileRead(
+  rawProfile: string,
+  root: string,
+  path: string,
+  maxBytes = 262_144,
+  offset = 0,
+): Promise<ProjectFileRead> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：项目文件必须由桌面壳读取";
+  }
+  return JSON.parse(
+    await invoke<string>("project_file_read", { rawProfile, root, path, maxBytes, offset }),
+  ) as ProjectFileRead;
+}
+
+/**
+ * Ask the owner to cancel one run (`bh-receptor client … interrupt`).
+ *
+ * The shell never kills a process to stop a turn: the owner rewrites the run and the stream
+ * then ends with its own `run.ended` reason, which is what the transcript shows.
+ */
+export async function receptorInterrupt(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  runId: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：中断需要桌面壳";
+  }
+  return invoke<string>("receptor_interrupt", { rawProfile, url, tokenFile, runId });
+}
+
+/** One conversation's durable Ledger document (`bh-receptor client … ledger`). */
+export async function conversationLedger(
+  rawProfile: string,
+  url: string,
+  tokenFile: string,
+  conversationId: string,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw "当前在浏览器里预览：会话历史需要桌面壳";
+  }
+  return invoke<string>("conversation_ledger", { rawProfile, url, tokenFile, conversationId });
+}
