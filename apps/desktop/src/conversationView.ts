@@ -399,17 +399,35 @@ export interface ConversationLayers {
   readonly science: string;
 }
 
-export function layersOfConversation(state: ConversationState): ConversationLayers {
+/** The client's read lifecycle, independent of the authoritative owner's run state. */
+export type ConversationPhase = "idle" | "starting" | "following" | "ended" | "stalled";
+
+export function layersOfConversation(state: ConversationState, phase: ConversationPhase): ConversationLayers {
+  // Only layer a conversation with no admission receipt; the existing admitted-run
+  // lifecycle belongs to the turn/receipt projection. A submitted but unconfirmed
+  // message is UNKNOWN, not proof that the owner never executed it.
+  const untouched = state.runId === null && state.messages.length === 0 && phase === "idle";
+  const transport =
+    state.runId !== null
+      ? "已受理（run.started）"
+      : phase === "starting"
+        ? "等待受理"
+        : untouched
+          ? "待发起"
+          : "受理状态 UNKNOWN";
+
   return {
-    transport: state.runId === null ? "未受理（无 run.started）" : "已受理（run.started）",
+    transport,
     execution:
       state.ending !== null
         ? `技术结束：${state.ending.reason}`
         : state.error !== null
           ? "失败（见上方原文）"
-          : state.modelPending
-            ? "模型输出中"
-            : "执行中",
+          : state.runId === null
+            ? (untouched ? "尚未开始" : "尚无执行回执")
+            : state.modelPending
+              ? "模型输出中"
+              : "执行中",
     science:
       state.requestId !== null
         ? `已绑定科学请求 ${state.requestId}`
@@ -440,13 +458,18 @@ export function endingLine(ending: Ending): string {
 }
 
 /** Whether the turn never received its `run.ended` (resumable, never a success). */
-export function stalledReason(state: ConversationState, timedOut: boolean): string | null {
-  if (state.ending !== null) {
+export function stalledReason(
+  state: ConversationState,
+  phase: ConversationPhase,
+  timedOut: boolean,
+): string | null {
+  // No run or still receiving the stream: lack of an end frame is expected, not a disconnect.
+  if (phase !== "stalled" || state.runId === null || state.ending !== null) {
     return null;
   }
   return timedOut
     ? "读到时限即停：宿主上的运行不受影响，点「接着读这一轮」可以接着看"
-    : "连接已断开（可续传）：没有收到 run.ended，就不会当作成功";
+    : "事件流未收尾（可续传）：没有收到 run.ended，就不会当作成功";
 }
 
 /** What a replayed Ledger says about the conversation itself (not about the science). */

@@ -820,3 +820,10 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] **Wave 2 (P1)**：Rust 薄桥接补 `bh-project file {list,read}` / `cell create` / `category *` 与 `bh-receptor client {interrupt,ledger}` → 左栏多项目+分支+会话流 → 真分屏（画布+对话）→ 右栏项目文件树 + 右侧滑出证据抽屉。
 - [x] **Wave 3 (P2)**：StyleKit 亮/暗令牌精修 + 全局单浮层快捷键。
 
+
+## 2026-12-30 v0.4 首屏空闲与读流提示纠错（独立窄修复）
+
+- [x] 未发起、等待受理、提交后未确认回执分别显示待发起、等待受理、UNKNOWN；没有真实 run 不显示执行中或断流。仅真实 stalled read 且有 run、没有结束帧时显示续读提示，按 bridge 的 timedOut 区分读取时限与未收尾。
+- [x] 变更范围：`ConversationWorkbench.tsx`、`conversationView.ts`、`conversationView.test.ts`；仅前端投影，不改发送、续跑、run identity、seq、幂等、Owner 合同或运行。
+- [x] 隔离 Linux 验证：新增投影回归 5 项，`pnpm --filter @bioharness/desktop test -- conversationView.test.ts` 20/20；`pnpm gate` 189/189（desktop 84，shared-ui 41，owner-contracts 64），sanitize / floor-guard / boundaries / typecheck / lint 全通过；独立复审通过。未重新打包、未重新装机、无生产部署。
+- [ ] 跨轮旧回执/seq 与当前视图生命周期串台仍为独立 P0，交会话控制器及 PR #57 的提交恢复工作线处理；不得把本次窄修复视为完整生命周期修复。

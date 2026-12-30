@@ -24,6 +24,45 @@ function seed(...frames: ReturnType<typeof frame>[]): ConversationState {
   return frames.reduce<ConversationState>((state, item) => applyFrame(state, item), EMPTY_CONVERSATION);
 }
 
+describe("workbench state presentation", () => {
+  it("keeps an untouched composer idle, without claiming execution or a disconnected stream", () => {
+    const layers = layersOfConversation(EMPTY_CONVERSATION, "idle");
+    expect(layers.transport).toBe("待发起");
+    expect(layers.execution).toBe("尚未开始");
+    expect(stalledReason(EMPTY_CONVERSATION, "idle", false)).toBeNull();
+  });
+
+  it("distinguishes waiting for admission from an admitted run", () => {
+    const layers = layersOfConversation(EMPTY_CONVERSATION, "starting");
+    expect(layers.transport).toBe("等待受理");
+    expect(layers.execution).toBe("尚无执行回执");
+    expect(stalledReason(EMPTY_CONVERSATION, "starting", false)).toBeNull();
+  });
+
+  it("does not claim a failed/uncertain submission never executed if admission was not confirmed", () => {
+    const state: ConversationState = {
+      ...EMPTY_CONVERSATION,
+      messages: [{ id: "local-0", role: "user", text: "check", streaming: false }],
+    };
+    const layers = layersOfConversation(state, "idle");
+    expect(layers.transport).toBe("受理状态 UNKNOWN");
+    expect(layers.execution).toBe("尚无执行回执");
+    expect(stalledReason(state, "idle", false)).toBeNull();
+  });
+
+  it("does not label a live stream as disconnected merely because no end frame has arrived", () => {
+    const state = seed(frame(1, "run.started"), frame(2, "model.request"));
+    expect(layersOfConversation(state, "following").execution).toBe("模型输出中");
+    expect(stalledReason(state, "following", false)).toBeNull();
+  });
+
+  it("shows an unfinished-stream prompt only when a real run has a stalled read", () => {
+    const state = seed(frame(1, "run.started"));
+    expect(stalledReason(state, "stalled", false)).toContain("可续传");
+    expect(stalledReason(EMPTY_CONVERSATION, "stalled", false)).toBeNull();
+  });
+});
+
 describe("applyFrame", () => {
   it("binds the run and the conversation from the first envelope", () => {
     const state = seed(frame(1, "run.started"));
@@ -98,7 +137,7 @@ describe("applyFrame", () => {
   it("records request.bound as the only scientific receipt", () => {
     const state = seed(frame(1, "run.started"), frame(2, "request.bound", { request_id: "sci-20261229-abcd" }));
     expect(state.requestId).toBe("sci-20261229-abcd");
-    expect(layersOfConversation(state).science).toContain("sci-20261229-abcd");
+    expect(layersOfConversation(state, "following").science).toContain("sci-20261229-abcd");
   });
 
   it("keeps request_open null as UNKNOWN and never claims closed", () => {
@@ -137,9 +176,9 @@ describe("applyFrame", () => {
 
   it("treats a stream without run.ended as stalled, never as success", () => {
     const state = seed(frame(1, "run.started"), frame(2, "model.delta", { text: "半个回答" }));
-    expect(stalledReason(state, true)).toContain("读到时限即停");
-    expect(stalledReason(state, false)).toContain("可续传");
-    expect(stalledReason(seed(frame(1, "run.started"), frame(2, "run.ended", { reason: "FINISHED", request_open: "true" })), true)).toBeNull();
+    expect(stalledReason(state, "stalled", true)).toContain("读到时限即停");
+    expect(stalledReason(state, "stalled", false)).toContain("可续传");
+    expect(stalledReason(seed(frame(1, "run.started"), frame(2, "run.ended", { reason: "FINISHED", request_open: "true" })), "stalled", true)).toBeNull();
   });
 });
 
