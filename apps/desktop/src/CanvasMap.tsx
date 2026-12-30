@@ -20,9 +20,9 @@ const BADGE_TEXT: Record<NodeBadge, string> = {
 };
 
 const BADGE_CLASS: Record<NodeBadge, string> = {
-  done: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  active: "bg-indigo-50 text-indigo-700 ring-indigo-200",
-  idle: "bg-slate-100 text-slate-500 ring-slate-200",
+  done: "bg-[var(--bh-brand-wash)] text-[var(--bh-brand-ink)] ring-[var(--bh-brand-ring)]",
+  active: "bg-[var(--bh-brand-wash)] text-[var(--bh-brand-ink)] ring-[var(--bh-brand-ring)]",
+  idle: "bg-[var(--bh-surface-soft)] text-[var(--bh-ink-mute)] ring-[var(--bh-line-strong)]",
 };
 
 /**
@@ -61,20 +61,20 @@ export function CanvasMap({
   return (
     <div
       data-testid="canvas-map"
-      className="flex min-h-[520px] flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-[var(--bh-shadow-card)]"
+      className="flex min-h-[520px] flex-1 flex-col border border-[var(--bh-line)] bg-[var(--bh-surface)]"
     >
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-slate-700">
-          <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" aria-hidden="true" />
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--bh-line)] px-3 py-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium text-[var(--bh-ink)]">
+          <span className="h-2.5 w-2.5 rounded-full bg-[var(--bh-brand)]" aria-hidden="true" />
           <span className="truncate">{projectName}</span>
         </span>
-        <span className="truncate text-[10px] text-slate-400">{root}</span>
+        <span className="truncate text-[11px] text-[var(--bh-ink-faint)]">{root}</span>
         <div className="ml-auto flex items-center gap-1">
           <button
             type="button"
             disabled
             title="跨分支引用与阴性反证要 Core 给出关系数据，这一版只有真实归属树"
-            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-300"
+            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-hint)]"
           >
             显示全部引用 · 未提供
           </button>
@@ -83,11 +83,11 @@ export function CanvasMap({
             onClick={() => {
               step(-0.1);
             }}
-            className="rounded-md border border-slate-200 px-2 py-1 text-[12px] text-slate-600 hover:bg-slate-50"
+            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[12px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           >
             －
           </button>
-          <span className="w-10 text-center text-[11px] text-slate-500">
+          <span className="w-10 text-center text-[11px] text-[var(--bh-ink-mute)]">
             {String(Math.round(zoom * 100))}%
           </span>
           <button
@@ -95,7 +95,7 @@ export function CanvasMap({
             onClick={() => {
               step(0.1);
             }}
-            className="rounded-md border border-slate-200 px-2 py-1 text-[12px] text-slate-600 hover:bg-slate-50"
+            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[12px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           >
             ＋
           </button>
@@ -105,14 +105,14 @@ export function CanvasMap({
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
-            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+            className="rounded-[6px] border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           >
             复位
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-3 py-1.5 text-[10px] text-slate-500">
+      <div className="flex flex-wrap items-center gap-3 border-b border-[var(--bh-line)] px-3 py-1.5 text-[11px] text-[var(--bh-ink-mute)]">
         <span className="flex items-center gap-1">
           <span className="h-px w-5 bg-slate-400" aria-hidden="true" />
           真实归属树
@@ -151,7 +151,7 @@ export function CanvasMap({
           drag.current = null;
           setDragging(false);
         }}
-        className={`relative min-h-0 flex-1 overflow-hidden rounded-b-2xl bg-[radial-gradient(#dfe5ee_1.1px,transparent_1.1px)] [background-size:22px_22px] ${
+        className={`relative min-h-0 flex-1 overflow-hidden bg-[radial-gradient(var(--bh-line-strong)_1.2px,transparent_1.2px)] [background-size:22px_22px] ${
           dragging ? "cursor-grabbing" : "cursor-grab"
         }`}
       >
@@ -196,10 +196,10 @@ export function CanvasMap({
                 className="absolute"
               >
                 {anchor ? (
-                  <div className="flex h-full flex-col justify-center rounded-2xl bg-slate-900 px-3 py-2 text-white shadow-lg">
+                  <div className="flex h-full flex-col justify-center rounded-[8px] bg-[var(--bh-brand)] px-3 py-2 text-white">
                     <p className="text-[10px] text-slate-300">项目</p>
                     <p className="truncate text-[13px] font-medium">{node.label}</p>
-                    <p className="mt-0.5 truncate text-[10px] text-slate-400">{node.subtitle}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[var(--bh-ink-faint)]">{node.subtitle}</p>
                   </div>
                 ) : (
                   <button
@@ -215,10 +215,10 @@ export function CanvasMap({
                       event.stopPropagation();
                       onOpenCell?.(node.id, node.label);
                     }}
-                    className={`flex h-full w-full flex-col rounded-xl border bg-white px-2.5 py-2 text-left shadow-sm transition ${
+                    className={`flex h-full w-full flex-col rounded-[8px] border bg-[var(--bh-surface)] px-2.5 py-2 text-left transition ${
                       selected
                         ? "border-indigo-400 ring-2 ring-indigo-200"
-                        : "border-slate-200 hover:border-indigo-300"
+                        : "border-[var(--bh-line-strong)] hover:border-[var(--bh-brand-ring)]"
                     }`}
                   >
                     <span className="flex items-start justify-between gap-1">
@@ -250,7 +250,7 @@ export function CanvasMap({
         </div>
 
         {tree.branchCount === 0 && (
-          <p className="absolute left-1/2 top-8 -translate-x-1/2 rounded-lg border border-dashed border-slate-300 bg-white/90 px-3 py-2 text-[11px] text-slate-500">
+          <p className="absolute left-1/2 top-8 -translate-x-1/2 rounded-[8px] border border-dashed border-[var(--bh-line-strong)] bg-[var(--bh-surface)] px-3 py-2 text-[11px] text-[var(--bh-ink-mute)]">
             这个项目还没有研究分支：初始化项目或在该目录建分支后，归属树会出现在这里。
           </p>
         )}

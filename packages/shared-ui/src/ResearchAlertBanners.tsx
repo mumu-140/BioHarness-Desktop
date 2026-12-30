@@ -80,7 +80,7 @@ export function ResearchAlertBanners({ signals }: ResearchAlertBannersProps): Re
       <p
         data-testid="alert-banners"
         data-empty="true"
-        className="rounded-lg border border-dashed border-slate-200 px-4 py-2 text-[11px] text-slate-400"
+        className="bh-alert-empty rounded-lg border border-dashed border-slate-200 px-4 py-2 text-[11px] text-slate-400"
       >
         四条诚实横幅均未触发（LINK_PENDING / NO_PROGRESS / HOOK_FAILED / WAIT_FOR_USER）
       </p>
