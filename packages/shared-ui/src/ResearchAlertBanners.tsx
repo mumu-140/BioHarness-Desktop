@@ -56,10 +56,10 @@ const COPY: readonly Copy[] = [
 ];
 
 const TONE_STYLE: Record<Tone, string> = {
-  neutral: "border-slate-300 bg-slate-50 text-slate-700",
-  positive: "border-emerald-300 bg-emerald-50 text-emerald-800",
-  warning: "border-amber-300 bg-amber-50 text-amber-900",
-  danger: "border-rose-300 bg-rose-50 text-rose-800",
+  neutral: "border-[var(--bh-line-strong)] bg-[var(--bh-surface-soft)] text-[var(--bh-ink)]",
+  positive: "border-[var(--bh-ok)] bg-[var(--bh-ok-soft)] text-[var(--bh-ok-ink)]",
+  warning: "border-amber-300 bg-[var(--bh-warn-soft)] text-amber-900",
+  danger: "border-[var(--bh-danger)] bg-[var(--bh-danger-soft)] text-[var(--bh-danger)]",
 };
 
 /**
@@ -80,7 +80,7 @@ export function ResearchAlertBanners({ signals }: ResearchAlertBannersProps): Re
       <p
         data-testid="alert-banners"
         data-empty="true"
-        className="rounded-lg border border-dashed border-slate-200 px-4 py-2 text-[11px] text-slate-400"
+        className="bh-alert-empty rounded-lg border border-dashed border-[var(--bh-line)] px-4 py-2 text-[11px] text-[var(--bh-ink-faint)]"
       >
         四条诚实横幅均未触发（LINK_PENDING / NO_PROGRESS / HOOK_FAILED / WAIT_FOR_USER）
       </p>
@@ -100,7 +100,7 @@ export function ResearchAlertBanners({ signals }: ResearchAlertBannersProps): Re
         >
           <span className="font-medium">{copy.title}</span>
           <span className="text-xs leading-6 opacity-80">{detail}</span>
-          <span className="ml-auto shrink-0 rounded bg-white/60 px-1.5 py-0.5 text-[10px]">
+          <span className="ml-auto shrink-0 rounded bg-[var(--bh-surface)]/60 px-1.5 py-0.5 text-[10px]">
             {copy.kind}
           </span>
         </section>

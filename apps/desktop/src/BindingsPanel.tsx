@@ -173,7 +173,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
         <button
           type="button"
           onClick={() => void refresh()}
-          className="ml-auto shrink-0 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+          className="ml-auto shrink-0 rounded-md border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           data-testid="binding-refresh"
         >
           刷新
@@ -185,16 +185,16 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
           {stored.map((binding) => (
             <li
               key={binding.binding_id}
-              className="flex items-start justify-between rounded-lg border border-slate-200 px-3 py-2"
+              className="flex items-start justify-between rounded-lg border border-[var(--bh-line)] px-3 py-2"
             >
-              <div className="text-xs text-slate-600">
-                <p className="font-mono text-[11px] text-slate-700">
+              <div className="text-xs text-[var(--bh-ink-soft)]">
+                <p className="font-mono text-[11px] text-[var(--bh-ink)]">
                   {binding.binding_id.slice(0, 8)} · {binding.remote_device_id}
                 </p>
                 <p className="mt-1 break-all">
                   Cell {binding.cell_id} → <span className="font-mono">{binding.remote_execution_root}</span>
                 </p>
-                <p className="mt-1 break-all text-slate-400">
+                <p className="mt-1 break-all text-[var(--bh-ink-faint)]">
                   证据落点 {binding.local_cell_workdir}/{binding.local_evidence_subdir}
                 </p>
               </div>
@@ -202,14 +202,14 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
                 <button
                   type="button"
                   onClick={() => void derive(binding)}
-                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+                  className="rounded-md border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
                 >
                   生成 SSH 配置
                 </button>
                 <button
                   type="button"
                   onClick={() => void startMixed(binding)}
-                  className="rounded-md bg-slate-900 px-2 py-1 text-[11px] text-white"
+                  className="rounded-md bg-[var(--bh-brand)] px-2 py-1 text-[11px] text-white"
                 >
                   以混合模式启动
                 </button>
@@ -218,14 +218,14 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
                     <button
                       type="button"
                       onClick={() => void remove(binding.binding_id)}
-                      className="rounded-md bg-rose-600 px-2 py-1 text-[11px] text-white"
+                      className="rounded-md bg-[var(--bh-danger)] px-2 py-1 text-[11px] text-white"
                     >
                       确认删除
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirming(null)}
-                      className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
+                      className="rounded-md border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-mute)] hover:bg-[var(--bh-surface-soft)]"
                     >
                       取消
                     </button>
@@ -234,7 +234,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
                   <button
                     type="button"
                     onClick={() => setConfirming(binding.binding_id)}
-                    className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-50"
+                    className="rounded-md border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-mute)] hover:bg-[var(--bh-surface-soft)]"
                   >
                     删除
                   </button>
@@ -245,7 +245,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
         </ul>
       )}
 
-      <label className="mt-4 block text-xs text-slate-500">
+      <label className="mt-4 block text-xs text-[var(--bh-ink-mute)]">
         本机 Cell 目录（必须等于绑定授权的本机根，否则桌面壳拒绝启动）
         <input
           className="mt-1 w-full bh-input"
@@ -255,7 +255,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
       </label>
 
       {mixed !== null && (
-        <div className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">
+        <div className="mt-3 rounded-lg border border-[var(--bh-line)] px-3 py-2 text-xs text-[var(--bh-ink-soft)]">
           <p>
             服务地址 <span className="font-mono">{mixed.url ?? "—"}</span>
           </p>
@@ -308,7 +308,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
       {profile !== null && (
         <textarea
           readOnly
-          className="mt-3 h-48 w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 font-mono text-[11px]"
+          className="mt-3 h-48 w-full rounded-md border border-[var(--bh-line)] bg-[var(--bh-surface-soft)] px-2 py-1.5 font-mono text-[11px]"
           value={profile}
         />
       )}
@@ -318,28 +318,28 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
           <button
             type="button"
             onClick={() => setDraft(template())}
-            className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+            className="rounded-md border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
           >
             填入模板
           </button>
           <button
             type="button"
             onClick={() => void save()}
-            className="rounded-md bg-slate-900 px-2 py-1 text-[11px] text-white"
+            className="rounded-md bg-[var(--bh-brand)] px-2 py-1 text-[11px] text-white"
           >
             校验并保存
           </button>
         </div>
         <textarea
-          className="h-40 w-full rounded-md border border-slate-300 px-2 py-1.5 font-mono text-[11px]"
+          className="h-40 w-full rounded-md border border-[var(--bh-line-strong)] px-2 py-1.5 font-mono text-[11px]"
           placeholder="粘贴 RemoteExecutionBinding JSON"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
       </div>
 
-      {notice !== null && <p className="mt-2 text-xs text-emerald-700">{notice}</p>}
-      {error !== null && <p className="mt-2 text-xs text-amber-700">{error}</p>}
+      {notice !== null && <p className="mt-2 text-xs text-[var(--bh-ok-ink)]">{notice}</p>}
+      {error !== null && <p className="mt-2 text-xs text-[var(--bh-warn)]">{error}</p>}
     </Panel>
   );
 }

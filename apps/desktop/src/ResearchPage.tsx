@@ -61,12 +61,12 @@ function Section({
   readonly children: ReactElement | ReactElement[] | string;
 }): ReactElement {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white px-3.5 py-3">
+    <section className="rounded-xl border border-[var(--bh-line)] bg-[var(--bh-surface)] px-3.5 py-3">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-[11px] font-semibold text-slate-500">{title}</p>
-        {hint !== undefined && <p className="text-[10px] text-slate-400">{hint}</p>}
+        <p className="text-[11px] font-semibold text-[var(--bh-ink-mute)]">{title}</p>
+        {hint !== undefined && <p className="text-[10px] text-[var(--bh-ink-faint)]">{hint}</p>}
       </div>
-      <div className="mt-1.5 space-y-1.5 text-[12px] leading-6 text-slate-700">{children}</div>
+      <div className="mt-1.5 space-y-1.5 text-[12px] leading-6 text-[var(--bh-ink)]">{children}</div>
     </section>
   );
 }
@@ -158,24 +158,24 @@ export function ResearchPage({
 
   return (
     <div className="space-y-3" data-testid="research-detail">
-      <header className="rounded-xl border border-slate-200 bg-white px-3.5 py-3">
+      <header className="rounded-xl border border-[var(--bh-line)] bg-[var(--bh-surface)] px-3.5 py-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[15px] font-semibold leading-6 text-slate-800">
+            <p className="text-[15px] font-semibold leading-6 text-[var(--bh-ink-strong)]">
               {researchTitle(request)}
             </p>
-            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--bh-ink-mute)]">
               <code className="font-mono">{request.requestId}</code>
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5">
+              <span className="rounded-full bg-[var(--bh-surface-tint)] px-1.5 py-0.5">
                 {statusLabel(request)}
               </span>
-              <span className={cellId === null ? "text-amber-700" : "text-indigo-600"}>
+              <span className={cellId === null ? "text-[var(--bh-warn)]" : "text-[var(--bh-brand-ink)]"}>
                 {cellId === null
                   ? "未登记到分支"
                   : `分支：${cellName ?? cellId}`}
               </span>
               {request.updatedAt !== null && (
-                <span className="text-slate-400">更新于 {request.updatedAt}</span>
+                <span className="text-[var(--bh-ink-faint)]">更新于 {request.updatedAt}</span>
               )}
             </p>
           </div>
@@ -183,7 +183,7 @@ export function ResearchPage({
             <button
               type="button"
               onClick={onBack}
-              className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 transition hover:border-slate-300"
+              className="rounded-lg border border-[var(--bh-line)] px-2.5 py-1 text-[11px] text-[var(--bh-ink-soft)] transition hover:border-[var(--bh-line-strong)]"
             >
               返回研究列表
             </button>
@@ -191,23 +191,23 @@ export function ResearchPage({
               type="button"
               disabled={cellId === null}
               onClick={onOpenWorkflow}
-              className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="rounded-lg bg-[var(--bh-brand)] px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-[var(--bh-brand-bright)] disabled:cursor-not-allowed disabled:bg-[var(--bh-surface-tint)]"
             >
               进入科学工作流
             </button>
           </div>
         </div>
         {gaps.length > 0 && (
-          <p className="mt-2 text-[10px] leading-5 text-slate-400">
+          <p className="mt-2 text-[10px] leading-5 text-[var(--bh-ink-faint)]">
             这一页还没读到：{gaps.join("、")}。空着就是没读到，不代表没有。
           </p>
         )}
       </header>
 
-      {loading && <p className="text-xs text-slate-500">读取 Core 与分支声明…</p>}
+      {loading && <p className="text-xs text-[var(--bh-ink-mute)]">读取 Core 与分支声明…</p>}
 
       {refusal !== null && (
-        <section className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3">
+        <section className="rounded-xl border border-amber-200 bg-[var(--bh-warn-soft)] px-3.5 py-3">
           <p className="text-[11px] font-semibold text-amber-900">
             Core 拒答：{refusal.code}
           </p>
@@ -245,27 +245,27 @@ export function ResearchPage({
         hint={reads.nowError === null ? "Core 的原话" : "读取失败"}
       >
         {reads.nowError !== null ? (
-          <p className="text-[11px] leading-5 text-amber-700">
+          <p className="text-[11px] leading-5 text-[var(--bh-warn)]">
             读不到 Core 状态：{reads.nowError}
           </p>
         ) : (
           <>
             <p className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+              <span className="rounded-full bg-[var(--bh-surface-tint)] px-2 py-0.5 text-[var(--bh-ink-soft)]">
                 阶段 {phaseLabel(reads.now)}
               </span>
               {actionLabel(reads.now) !== null && (
-                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">
+                <span className="rounded-full bg-[var(--bh-brand-soft)] px-2 py-0.5 text-[var(--bh-brand-ink)]">
                   下一步 {actionLabel(reads.now)}
                 </span>
               )}
               {guidance !== null && guidance.mustNotStop && (
-                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
+                <span className="rounded-full bg-[var(--bh-warn-soft)] px-2 py-0.5 text-amber-800">
                   不许停：还要继续推进
                 </span>
               )}
             </p>
-            <p className="whitespace-pre-wrap text-[12px] leading-6 text-slate-700">
+            <p className="whitespace-pre-wrap text-[12px] leading-6 text-[var(--bh-ink)]">
               {nextStepText(reads.now)}
             </p>
             {guidance !== null && guidance.concerns.length > 0 && (
@@ -278,7 +278,7 @@ export function ResearchPage({
               </ul>
             )}
             {guidance !== null && guidance.disclosure !== null && (
-              <p className="text-[10px] leading-5 text-slate-400">{guidance.disclosure}</p>
+              <p className="text-[10px] leading-5 text-[var(--bh-ink-faint)]">{guidance.disclosure}</p>
             )}
           </>
         )}
@@ -286,12 +286,12 @@ export function ResearchPage({
 
       <Section title="计划与评审" hint="Core 自己的统计">
         {reads.nowError !== null ? (
-          <p className="text-[11px] text-slate-400">Core 没读到，评审摘要也就无从显示。</p>
+          <p className="text-[11px] text-[var(--bh-ink-faint)]">Core 没读到，评审摘要也就无从显示。</p>
         ) : (
           <>
-            <p className="text-[12px] text-slate-700">{reviewLine(guidance?.review ?? null)}</p>
+            <p className="text-[12px] text-[var(--bh-ink)]">{reviewLine(guidance?.review ?? null)}</p>
             {guidance !== null && guidance.review !== null && (
-              <p className="break-all text-[10px] leading-5 text-slate-400">
+              <p className="break-all text-[10px] leading-5 text-[var(--bh-ink-faint)]">
                 计划 {guidance.review.plan ?? "未记录计划名"} · 交付物{" "}
                 {guidance.review.delivery ?? "未声明"}
               </p>
@@ -305,17 +305,17 @@ export function ResearchPage({
         hint={evidenceScope(reads.cell, request.requestId)}
       >
         {reads.cellError !== null ? (
-          <p className="text-[11px] leading-5 text-amber-700">{reads.cellError}</p>
+          <p className="text-[11px] leading-5 text-[var(--bh-warn)]">{reads.cellError}</p>
         ) : (
           <>
-            <p className="text-[12px] text-slate-700">
+            <p className="text-[12px] text-[var(--bh-ink)]">
               交付物：{deliveryLine(reads.cell)}
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-[var(--bh-ink-mute)]">
               交接文档：{reads.cell !== null && reads.cell.hasHandoff ? "已有" : "还没有写"}
             </p>
             {evidenceRows(reads.cell).length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-[11px] leading-5 text-slate-500">
+              <p className="rounded-lg border border-dashed border-[var(--bh-line-strong)] px-3 py-2 text-[11px] leading-5 text-[var(--bh-ink-mute)]">
                 分支没有登记任何 T3 证据。空就是空 —— 这里不会拿执行日志冒充交付。
               </p>
             ) : (
@@ -323,17 +323,17 @@ export function ResearchPage({
                 {evidenceRows(reads.cell).map((record) => {
                   const opened = documents.find(([recordId]) => recordId === record.recordId);
                   return (
-                    <li key={record.recordId} className="rounded-lg border border-slate-200 px-2.5 py-1.5">
+                    <li key={record.recordId} className="rounded-lg border border-[var(--bh-line)] px-2.5 py-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                        <span className="flex items-center gap-1.5 text-[11px] text-[var(--bh-ink)]">
                           <code className="font-mono">{record.recordId}</code>
-                          <span className="text-slate-400">sha256 {shortDigest(record.sha256)}</span>
+                          <span className="text-[var(--bh-ink-faint)]">sha256 {shortDigest(record.sha256)}</span>
                         </span>
                         <button
                           type="button"
                           disabled={cellId === null || documentBusy === record.recordId}
                           onClick={() => openDocument(record.recordId, record.sha256)}
-                          className="rounded-lg border border-slate-200 px-2 py-0.5 text-[10px] text-slate-600 transition hover:border-indigo-300 disabled:cursor-not-allowed disabled:text-slate-300"
+                          className="rounded-lg border border-[var(--bh-line)] px-2 py-0.5 text-[10px] text-[var(--bh-ink-soft)] transition hover:border-[var(--bh-brand-ring)] disabled:cursor-not-allowed disabled:text-[var(--bh-ink-hint)]"
                         >
                           {documentBusy === record.recordId ? "校验中…" : "读取并校验"}
                         </button>
@@ -342,15 +342,15 @@ export function ResearchPage({
                         <div className="mt-1">
                           {opened[1] !== null ? (
                             <>
-                              <p className="text-[10px] text-emerald-700">
+                              <p className="text-[10px] text-[var(--bh-ok-ink)]">
                                 摘要一致（owner 已按登记值重算）
                               </p>
-                              <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-[10px] leading-5 text-slate-700">
+                              <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--bh-surface-soft)] p-2 text-[10px] leading-5 text-[var(--bh-ink)]">
                                 {opened[1].text}
                               </pre>
                             </>
                           ) : (
-                            <p className="text-[10px] leading-5 text-amber-700">
+                            <p className="text-[10px] leading-5 text-[var(--bh-warn)]">
                               校验没通过：{opened[2]}
                             </p>
                           )}
@@ -367,22 +367,22 @@ export function ResearchPage({
 
       <Section title="分支上下文" hint="Cell 只是这个项目里的小单元">
         {reads.cell === null ? (
-          <p className="text-[11px] leading-5 text-slate-500">
+          <p className="text-[11px] leading-5 text-[var(--bh-ink-mute)]">
             {reads.cellError ?? "还没读到分支声明。"}
           </p>
         ) : (
           <>
-            <p className="text-[12px] text-slate-700">{reads.cell.name}</p>
+            <p className="text-[12px] text-[var(--bh-ink)]">{reads.cell.name}</p>
             {[
               ["研究问题", reads.cell.question],
               ["目的", reads.cell.purpose],
               ["范围", reads.cell.scope],
             ].map(([label, value]) => (
-              <p key={label} className="text-[11px] leading-5 text-slate-500">
+              <p key={label} className="text-[11px] leading-5 text-[var(--bh-ink-mute)]">
                 {label}：{value === null ? "未声明" : value}
               </p>
             ))}
-            <p className="text-[10px] leading-5 text-slate-400">
+            <p className="text-[10px] leading-5 text-[var(--bh-ink-faint)]">
               分支名下 {reads.cell.requestIds.length} 个请求 · 能力引用{" "}
               {reads.cell.capabilityRefs.length} 项
             </p>

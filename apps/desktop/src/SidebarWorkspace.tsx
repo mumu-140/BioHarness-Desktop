@@ -1,8 +1,8 @@
 //! 左栏：工作区。项目色标切换、研究分支树、研究会话流，三件都只重述 owner 给的事实。
 //!
-//! v0.3.0 把「打开 / 扫描」堆在主区顶部、把 Cell 术语暴露给用户、还不能建子分支。这里把入口
-//! 收成一行（打开文件夹 / + 普通会话 / 搜索），分支统一叫「研究分支」，并把已登记研究单独
-//! 列成「研究会话」——科研会话带项目色条，普通会话中性灰。
+//! v0.5 按甲方 demo 收形：顶部只有一行「工作区」+ 三个图标按钮，下面两节「科研项目 / 研究会话」，
+//! 一律单行行项（项目圆点 + 名称、分支 📁 + 名称、会话色条 + 标题）。搜索框、路径副标题、
+//! 说明文案、大按钮全部去掉——甲方对 0.4.0 的原话是「侧边栏太乱了」。
 
 import { useMemo, useState, type ReactElement } from "react";
 
@@ -42,9 +42,8 @@ export interface SidebarWorkspaceProps {
   readonly onOpenSession?: (conversationId: string) => void;
 }
 
-function shortPath(path: string): string {
-  const parts = path.split(/[\\/]/).filter((part) => part.length > 0);
-  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
+function projectName(path: string): string {
+  return path.split(/[\\/]/).filter((part) => part.length > 0).at(-1) ?? path;
 }
 
 export function SidebarWorkspace({
@@ -67,60 +66,65 @@ export function SidebarWorkspace({
   onScan,
   scanErrors,
   loading,
-  onCollapse,
   sessions = [],
   onOpenSession,
 }: SidebarWorkspaceProps): ReactElement {
-  const [query, setQuery] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
   const pickSeconds = useElapsed(pickBusy);
 
-  const filteredRows = useMemo(() => {
-    if (rows === null) return null;
-    const needle = query.trim();
-    if (needle === "") return rows;
-    return rows.filter((row) =>
-      `${row.question ?? ""} ${row.requestId} ${row.cellName ?? ""}`.toLowerCase().includes(needle.toLowerCase()),
-    );
-  }, [query, rows]);
-
   // Requests that never reached a branch have no place in the tree; they live in「会话」instead.
   const unboundRows = useMemo(
-    () => (filteredRows === null ? null : filteredRows.filter((row) => row.cellId === null)),
-    [filteredRows],
+    () => (rows === null ? null : rows.filter((row) => row.cellId === null)),
+    [rows],
   );
 
   return (
     <aside className="bh-workspace" data-testid="sidebar-workspace">
-      <div className="bh-workspace-actions">
-        <button
-          type="button"
-          className="bh-btn bh-btn--primary"
-          data-testid="sidebar-open-folder"
-          onClick={onPickFolder}
-          disabled={pickBusy}
-        >
-          {pickBusy ? busyLabel("识别中…", pickSeconds) : "打开项目文件夹…"}
-        </button>
-        <button type="button" className="bh-btn" data-testid="sidebar-new-chat" onClick={onNewChat}>
-          + 普通会话
-        </button>
+      <div className="bh-workspace-head">
+        <span className="bh-workspace-head-title">工作区</span>
+        <div className="bh-workspace-head-actions">
+          <button
+            type="button"
+            className="bh-icon-btn"
+            data-testid="sidebar-open-folder"
+            onClick={onPickFolder}
+            disabled={pickBusy}
+            title={pickBusy ? busyLabel("识别中…", pickSeconds) : "打开项目文件夹…"}
+            aria-label="打开项目文件夹"
+          >
+            {pickBusy ? "…" : "＋"}
+          </button>
+          <button
+            type="button"
+            className="bh-icon-btn"
+            data-testid="sidebar-new-chat"
+            onClick={onNewChat}
+            title="新开一个普通会话"
+            aria-label="新开普通会话"
+          >
+            ✎
+          </button>
+          <button
+            type="button"
+            className="bh-icon-btn"
+            data-active={scanOpen ? "true" : "false"}
+            onClick={() => setScanOpen((open) => !open)}
+            aria-expanded={scanOpen}
+            title="扫描一个目录下的项目"
+            aria-label="扫描目录"
+          >
+            ⋯
+          </button>
+        </div>
       </div>
-
-      <input
-        className="bh-input bh-workspace-search"
-        data-testid="sidebar-search"
-        placeholder="搜索项目或研究问题"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
 
       <div className="bh-workspace-scroll">
         <section className="bh-workspace-section">
-          <p className="bh-workspace-title">项目（{projects.length}）</p>
-          {projects.length === 0 && (
-            <p className="bh-workspace-empty">还没有项目：点上面「打开项目文件夹」选一个目录。</p>
-          )}
+          <p className="bh-workspace-title">
+            <span>科研项目</span>
+            <span className="bh-workspace-count">{projects.length}</span>
+          </p>
+          {projects.length === 0 && <p className="bh-workspace-empty">还没有项目，点右上「＋」选一个目录。</p>}
           <ul className="bh-projects">
             {projects.map((project, index) => {
               const active = project.root === currentRoot;
@@ -135,24 +139,22 @@ export function SidebarWorkspace({
                     onClick={() => onOpenProject(project.root, project.store, project.origin)}
                   >
                     <span className={`bh-project-dot bh-project-dot--${index % 5}`} aria-hidden="true" />
-                    <span className="min-w-0">
-                      <span className="bh-project-name">{project.root.split(/[\\/]/).filter(Boolean).at(-1) ?? project.root}</span>
-                      <span className="bh-project-path">{shortPath(project.root)}</span>
-                    </span>
+                    <span className="bh-project-name">{projectName(project.root)}</span>
                   </button>
+                  {active && tree !== null && (
+                    <BranchTreeView
+                      tree={tree}
+                      selectionCellId={selectionCellId}
+                      openRequestId={openRequestId}
+                      onOpenRow={onOpenRow}
+                      onSelectCell={onSelectCell}
+                    />
+                  )}
                 </li>
               );
             })}
           </ul>
 
-          <button
-            type="button"
-            className="bh-workspace-more"
-            onClick={() => setScanOpen((open) => !open)}
-            aria-expanded={scanOpen}
-          >
-            {scanOpen ? "收起扫描目录" : "扫描一个目录下的项目"}
-          </button>
           {scanOpen && (
             <div className="bh-workspace-scan">
               <input
@@ -171,30 +173,17 @@ export function SidebarWorkspace({
               扫描告警 {where}：{reason}
             </p>
           ))}
+          {branchErrors.length > 0 && (
+            <p className="bh-workspace-warn">
+              有 {branchErrors.length} 个分支登记读取不全：{branchErrors[0]}
+            </p>
+          )}
         </section>
-
-        {tree !== null && (
-          <section className="bh-workspace-section">
-            <p className="bh-workspace-title">研究分支</p>
-            <BranchTreeView
-              tree={tree}
-              selectionCellId={selectionCellId}
-              openRequestId={openRequestId}
-              onOpenRow={onOpenRow}
-              onSelectCell={onSelectCell}
-            />
-            {branchErrors.length > 0 && (
-              <p className="bh-workspace-warn">
-                有 {branchErrors.length} 个分支登记读取不全：{branchErrors[0]}
-              </p>
-            )}
-          </section>
-        )}
 
         <section className="bh-workspace-section">
           <p className="bh-workspace-title">
-            会话{chatMode ? "（当前是普通对话）" : ""}
-            {loading ? " · 读取中" : ""}
+            <span>{chatMode ? "研究会话 · 当前普通对话" : "研究会话"}</span>
+            {loading ? <span className="bh-workspace-count">读取中</span> : null}
           </p>
           {unboundRows !== null && unboundRows.length > 0 && (
             <ul className="bh-sessions">
@@ -207,12 +196,10 @@ export function SidebarWorkspace({
                     data-attributed="false"
                     data-active={row.requestId === openRequestId ? "true" : "false"}
                     onClick={() => onOpenRow(row.requestId)}
+                    title={row.status === null ? "未登记到分支" : `${row.status} · 未登记到分支`}
                   >
                     <span className="bh-session-bar bh-session-bar--plain" aria-hidden="true" />
-                    <span className="min-w-0">
-                      <span className="bh-session-title">{row.question ?? row.requestId}</span>
-                      <span className="bh-session-meta">{row.status ?? "状态未给出"} · 未登记到分支</span>
-                    </span>
+                    <span className="bh-session-title">{row.question ?? row.requestId}</span>
                   </button>
                 </li>
               ))}
@@ -228,24 +215,20 @@ export function SidebarWorkspace({
                     data-testid="sidebar-session-row"
                     data-active={session.active ? "true" : "false"}
                     onClick={() => onOpenSession(session.id)}
+                    title={session.label}
                   >
                     <span
                       className={`bh-session-bar ${session.mode === "research" ? "bh-session-bar--research" : "bh-session-bar--plain"}`}
                       aria-hidden="true"
                     />
-                    <span className="min-w-0">
-                      <span className="bh-session-title">{session.label}</span>
-                      <span className="bh-session-meta">
-                        {session.mode === "research" ? "科研会话" : "普通会话"} · 点开从 Ledger 还原
-                      </span>
-                    </span>
+                    <span className="bh-session-title">{session.label}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
-          {onCollapse !== undefined && (
-            <p className="bh-workspace-empty">左栏可以随时用顶栏的「工作区」按钮收起。</p>
+          {unboundRows !== null && unboundRows.length === 0 && sessions.length === 0 && (
+            <p className="bh-workspace-empty">还没有会话。</p>
           )}
         </section>
       </div>

@@ -18,9 +18,9 @@ export function CapabilityPanel({
   return (
     <div className="space-y-3 text-xs">
       <div>
-        <p className="text-[11px] text-slate-400">能力引用（capability_refs）</p>
+        <p className="text-[11px] text-[var(--bh-ink-faint)]">能力引用（capability_refs）</p>
         {capabilityRefs.length === 0 ? (
-          <p data-testid="capability-none" className="mt-0.5 italic text-slate-500">
+          <p data-testid="capability-none" className="mt-0.5 italic text-[var(--bh-ink-mute)]">
             未声明能力引用：owner 的 capability_refs 为空，这里不推断任何工具箱。
           </p>
         ) : (
@@ -28,7 +28,7 @@ export function CapabilityPanel({
             {capabilityRefs.map((ref) => (
               <li
                 key={ref}
-                className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700"
+                className="rounded-full bg-[var(--bh-surface-tint)] px-2 py-0.5 font-mono text-[11px] text-[var(--bh-ink)]"
               >
                 {ref}
               </li>
@@ -38,14 +38,14 @@ export function CapabilityPanel({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <p className="text-[11px] text-slate-400">Request（只读计数）</p>
-          <p data-testid="request-count" className="text-slate-700">
+          <p className="text-[11px] text-[var(--bh-ink-faint)]">Request（只读计数）</p>
+          <p data-testid="request-count" className="text-[var(--bh-ink)]">
             {requestIds.length} 条
           </p>
         </div>
         <div>
-          <p className="text-[11px] text-slate-400">会话引用</p>
-          <p data-testid="session-count" className="text-slate-700">
+          <p className="text-[11px] text-[var(--bh-ink-faint)]">会话引用</p>
+          <p data-testid="session-count" className="text-[var(--bh-ink)]">
             {sessionRefs.length} 条
           </p>
         </div>

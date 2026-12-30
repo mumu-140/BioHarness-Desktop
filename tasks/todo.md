@@ -820,3 +820,29 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] **Wave 2 (P1)**：Rust 薄桥接补 `bh-project file {list,read}` / `cell create` / `category *` 与 `bh-receptor client {interrupt,ledger}` → 左栏多项目+分支+会话流 → 真分屏（画布+对话）→ 右栏项目文件树 + 右侧滑出证据抽屉。
 - [x] **Wave 3 (P2)**：StyleKit 亮/暗令牌精修 + 全局单浮层快捷键。
 
+## 2026-12-29 v0.5 按甲方定稿 demo 逐屏纠偏（PR #67 / issue #66）
+
+甲方提供两份定稿原型：`bioharness-web-demo-v7-full.html`（工作台全屏版）与 `bioharness-web-homepage-final.html`（首页版）。逐屏比对后确认 0.4.0 的偏差集中在配色与密度：0.4.0 是 indigo `#4f46e5` 主色 + 深色侧栏 + 顶部光晕，定稿是 Notion-flat（canvas `#f7f6f3` / panel `#fff` / ink `#37352f` / line `#e6e5e0` / accent teal `#0f7b6c` / 圆角 6–8 / 无渐变）。
+
+做法是「同名令牌整体换值 + 组件级重构」，变量名不动，样式全部走令牌，避免逐个组件改颜色：
+
+- **令牌层**：`styles.css` 的 `@theme` / `:root` 与 `[data-theme="dark"]` 两块整体换值（浅色 Notion 系、暗色 Linear 系）；`--bh-glow-a/b` 置透明并去掉 `body` 的 radial 光晕；清掉硬编码 indigo 与渐变；新增 `--bh-danger-soft`。
+- **顶栏**：52px 白底单行「BioHarness 科研工作台」+ 分段视图（canvas 底 + 2px padding + 圆角 8、active 白底带边、13px/500）+ 26px 图标按钮；删「研究分支 · x」chip。
+- **左栏**：栅格 288 / 1fr / 352；`SidebarWorkspace.tsx` 整体重写（删搜索框、大按钮、路径副标题与说明文案），结构「科研项目(count) → 项目列表（active 项目下内嵌分支树）→ 研究会话」；行项单行 6px 8px / 圆角 6；`BranchTree.tsx` 改为单行树（`📁` + 状态点四色映射），第二行的状态与更新时间改 title 悬浮。
+- **中区**：去卡片化（`chat` 去边框圆角），标题 15px/600 + 3.5×26 圆角 2 竖条，对话流 840 居中；隐藏「四条诚实横幅均未触发…」占位与空态三步引导卡（DOM 与文案保留在 `ResearchAlertBanners`，测试仍断言该文案）。
+- **右栏与画布**：tabs 改 4 列等宽 grid；画布外框去圆角阴影，点阵 / 节点 / 徽章 / 连线 / 图例 / 选中态全部换语义令牌，项目锚点改左侧 3px 品牌色平面卡；画布视图不再留空右栏列。
+- **设置中心**：栅格 228→248px，nav 去圆角阴影；各面板 slate / emerald / rose / indigo 原子色批量换语义令牌；深色品牌色统一青绿（`--bh-brand #2f9e8c`）。
+- **分屏画布工具条**：三轮收敛（`62b861d` 加 `shrink-0` / `truncate` → 溢出被裁 → `42f13d5` 控制组改 `flex-wrap justify-end`），最终自动换行、「复位」完整显示且右对齐。
+- 版本号 0.5.0（`Cargo.toml`、`apps/desktop/package.json`、`src-tauri/tauri.conf.json` + `Cargo.lock`）；引擎载荷沿用 0.4.0 基线（`--skip-engine`，payload `6b140eb72d2623fe` / 1295 files），上游 Core / Projects / Modules 本轮未升级——只动界面，避免引擎基线变动引入验收风险。
+- 门禁：`pnpm gate` 全绿（desktop 79 / shared-ui 41 / owner-contracts 64）；`cargo fmt --check` + `clippy -D warnings` + `cargo test --workspace` 全绿（desktop-bridge 177 + 10）。
+- Windows 包：`BioHarness_0.5.0_x64-setup.exe`（135,658,790 B，sha256 `EAA5D1B90E439B7598E648206ED65DC0338DB22F3A70F35C80A8310970D9D84F`），`/S /D=C:\build\bhinst05e` 静默装机，ProductVersion 0.5.0，浅色对话工作台 / 分屏工具条换行 / 画布视图三屏实拍确认。
+- macOS 包：`BioHarness_0.5.0_arm64.dmg`（139,960,958 B，sha256 `95ccc31632eafb1f07eaff215c304ebb1d666bd6cdf32bef7d1b9f5d6fc0ec5a`），`hdiutil` 挂载覆盖 `/Applications/BioHarness.app`，Plist 读出 0.5.0。装机点击级截图未取：该机本轮全程锁屏（GUI 通道返回 `SCREEN_LOCKED`，`screencapture` 只得壁纸），证据为 PlistBuddy 版本号与打包日志。
+- 云盘 0.5.0 归档：文件夹 https://my.feishu.cn/drive/folder/VLMcf8WuSlM9hgdVR0JcY3v56uf；macOS https://my.feishu.cn/file/LABxbR1kVoX7L1xVdTvckdlW6hd；Windows https://my.feishu.cn/file/KZXrbGkQzoIPB0xddM5cUIgO6eg；安装说明 https://my.feishu.cn/file/At6LbimoKovJBExnCvHc0FGY62f。
+
+**还开着**
+
+- [ ] Mac 解锁后补 0.5.0 装机点击级截图。
+- [ ] 客户群 0.5.0 卡片（待用户确认后发）。
+- [ ] 交付记录文档追加 0.5.0 章节。
+- [ ] 上游三仓（Core +8 / Projects 0.1.1 / Modules +39）是否在后续版本升级引擎基线，待定。
+

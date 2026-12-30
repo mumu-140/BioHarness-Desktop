@@ -95,7 +95,7 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
     <div className="space-y-4">
       <Panel title="模型与 API 路由" state={config === null ? "idle" : "ready"}>
         {config === null ? (
-          <p className="text-xs text-slate-500">{loadError ?? "读取中"}</p>
+          <p className="text-xs text-[var(--bh-ink-mute)]">{loadError ?? "读取中"}</p>
         ) : (
           <dl className="bh-kv" data-testid="model-route">
             <dt>状态</dt>
@@ -110,7 +110,7 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
             <dd>{protocols.join(" / ")}</dd>
           </dl>
         )}
-        <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+        <p className="mt-2 text-[11px] leading-relaxed text-[var(--bh-ink-mute)]">
           本构建只有一条路由：写进路由文件后由本机 Receptor 使用。key 只写不读，保存在应用配置目录
           （目录 0700 / 文件 0600），不落进研究工作区。
         </p>
@@ -183,11 +183,11 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
           >
             {probeBusy ? busyLabel("测试中…（真实调用一次模型）", probeSeconds) : "测试连接"}
           </button>
-          {saveError !== null && <span className="text-xs text-amber-700">{saveError}</span>}
+          {saveError !== null && <span className="text-xs text-[var(--bh-warn)]">{saveError}</span>}
         </div>
         {probe !== null && (
           <p
-            className={probe.ok ? "mt-3 text-[11px] leading-relaxed text-emerald-700" : "mt-3 text-[11px] leading-relaxed text-rose-700"}
+            className={probe.ok ? "mt-3 text-[11px] leading-relaxed text-[var(--bh-ok-ink)]" : "mt-3 text-[11px] leading-relaxed text-[var(--bh-danger)]"}
             data-testid="model-probe"
           >
             {probe.ok ? "连接通过" : "连接失败"}（{probe.elapsedMs} ms）：{probe.detail}
@@ -203,7 +203,7 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
         <ul className="bh-bullets" data-testid="route-slots">
           <li>科研主对话 / 科学评审顾问 / 记忆向量化 / 原生 SDK：多槽位与 fallback 链的命令行契约（G47/G48）尚未提供。</li>
         </ul>
-        <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+        <p className="mt-2 text-[11px] leading-relaxed text-[var(--bh-ink-mute)]">
           <code className="bh-mono">model-api 0.3.1</code> 已支持有序 fallback 链，桌面端等命令行契约齐备后一次接上，现在不放点了不生效的下拉框。
         </p>
       </Panel>
