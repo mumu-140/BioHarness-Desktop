@@ -3,6 +3,8 @@
 > **定位**：面向 `BioHarness-Desktop` 协作者的直接可执行改造规格书（基于 `main` `064fb9c` / `v0.3.0` 真机走查与源码审计，对齐 `v5/v7` 定稿原型规格与 2026-12-28 上游三大后端仓库最新 `origin/main` 稳定契约）。
 > **不改底线**：不推翻 Rust `desktop-bridge`，不耦合 `BioHarness-Web` / BFF，不自建第二套科研状态机或账本，严格遵守 [`CONSTRAINTS.md`](../../CONSTRAINTS.md) 与 [`ADR-002`](../decisions/ADR-002-local-first-desktop-and-unified-runtime.md)。
 
+> **2026-12-30 实机证据补编**：[v0.4 Windows 实机审计与协作修复方案](AUDIT-v04-native-workbench-20261230.md)。下文保留 v0.3→v0.4 原始 Wave 规划；补编记录 v0.4 两轮独立 Project、可复现 P0、已部署与候选后端版本、v5/v7 原型对齐、逐 PR 分工及验收门槛。以补编中的 owner 权威入口、作用域、实际游标合同和发布验收为后续纠偏依据，不另起平行架构。#67 已合并至 main（v0.5 视觉），#68 待解冲突，#57 仍 Draft；未完成正常模型结果和 v0.5 全量真机复验，不关闭相关 P0。
+
 ---
 
 ## 1. v0.3.0 实测暴露的 6 项核心偏离（为何当前版本无法操作）
@@ -66,7 +68,7 @@
   * 主工作区：单层三栏（左工作区 + 中主区 + 可折叠右检查器）；设置中心为全宽双栏视图。
   * 原 5 个独立调试页能力收编入工作台上下文，仅在「设置 → Core 与系统诊断」保留「高级原始事件流 / 手动 ID 排障」折叠入口。
 * [ ] **Task 1.4：打通「对话工作台」首屏可发问闭环，解除 0 研究死锁**（新增 `apps/desktop/src/ConversationWorkbench.tsx`、`conversationView.ts` + 单测）
-  * 选中任意 Project（即使 0 条研究）自动绑定其入口分支（`cells[0]`）作为上下文，直接在首屏展示对话区与底部 Composer；支持左栏「新建普通对话（`mode: "chat"`）」。
+  * 选中任意 Project（即使 0 条研究）通过 Projects 公开 owner 契约获取权威入口分支作为科研上下文；不按 `cells[0]` 推测，入口未知则如实提示。直接在首屏展示对话区与底部 Composer；左栏「新建普通对话（`mode: "chat"`）」不携带科研 project/cell scope。
   * 使用 `streamRunEvents` 实时推流，纯函数投影 `user.message`、`model.delta`、`assistant.message`（终态覆盖防重复）、`tool.result`（折叠卡，报错展开）、`request.bound`、`run.ended`（三层状态脚标，绝不把 `FINISHED` 渲染为 `DELIVERED`）。
   * 顶部挂载 `@bioharness/shared-ui` 的 `ResearchAlertBanners`；回合结束自动刷新左栏研究列表与右栏 Core `now`。
   * 出现未绑定到当前分支的 `request_id` 时提供一键「归档到当前分支」（调用现有 `linkRequest`），不再要求手工抄写 `sci-...`。
