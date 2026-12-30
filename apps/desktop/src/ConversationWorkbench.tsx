@@ -21,6 +21,7 @@ import {
   replayLedger,
   stalledReason,
   type ChatMessage,
+  type ConversationPhase,
   type ConversationState,
   type ToolCard,
 } from "./conversationView.js";
@@ -66,8 +67,6 @@ export interface ConversationWorkbenchProps {
   /** Report tool cards upward for the right rail's 执行与工具 tab. */
   readonly onTools?: (tools: readonly ToolCard[]) => void;
 }
-
-type Phase = "idle" | "starting" | "following" | "ended" | "stalled";
 
 const STREAM_MS = 120_000;
 
@@ -135,7 +134,8 @@ export function ConversationWorkbench({
 }: ConversationWorkbenchProps): ReactElement {
   const [convo, setConvo] = useState<ConversationState>(EMPTY_CONVERSATION);
   const [draft, setDraft] = useState("");
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [phase, setPhase] = useState<ConversationPhase>("idle");
+  const [streamTimedOut, setStreamTimedOut] = useState(false);
   const [label, setLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [service, setService] = useState<LocalReceptorStatus | null>(null);
@@ -159,6 +159,7 @@ export function ConversationWorkbench({
     setConvo(EMPTY_CONVERSATION);
     setDraft("");
     setPhase("idle");
+    setStreamTimedOut(false);
     setLabel("");
     setError(null);
     setArchiveNote(null);
@@ -237,6 +238,7 @@ export function ConversationWorkbench({
 
   const follow = useCallback(async (url: string, tokenFile: string, runId: string): Promise<void> => {
     setPhase("following");
+    setStreamTimedOut(false);
     setLabel("已受理，正在实时读事件流…");
     try {
       const raw = await streamRunEvents(
@@ -257,6 +259,7 @@ export function ConversationWorkbench({
       const end = parseRunStreamEnd(raw);
       if (!mounted.current) return;
       setPhase(end.cleanEnd ? "ended" : "stalled");
+      setStreamTimedOut(end.timedOut);
       setLabel("");
       if (end.cleanEnd) onTurnEnd();
     } catch (caught: unknown) {
@@ -371,6 +374,7 @@ export function ConversationWorkbench({
     }
     setError(null);
     setPhase("starting");
+    setStreamTimedOut(false);
     try {
       const { url, tokenFile } = await ensureService(root);
       await follow(url, tokenFile, convo.runId);
@@ -382,8 +386,8 @@ export function ConversationWorkbench({
     }
   }, [convo.runId, ensureService, follow, root]);
 
-  const layers = layersOfConversation(convo);
-  const stalled = stalledReason(convo, phase === "stalled");
+  const layers = layersOfConversation(convo, phase);
+  const stalled = stalledReason(convo, phase, streamTimedOut);
   const canResume = phase === "stalled" && convo.runId !== null;
   const canInterrupt = (phase === "following" || phase === "stalled") && convo.runId !== null;
 
