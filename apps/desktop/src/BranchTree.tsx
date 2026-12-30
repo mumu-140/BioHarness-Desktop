@@ -2,6 +2,7 @@ import { useState, type ReactElement } from "react";
 
 import type { BranchNode, ProjectTree } from "./projectTree.js";
 import { flattenTree } from "./projectTree.js";
+import { requestStatusKind, requestStatusLabel } from "./researchStatus.js";
 
 interface TreeProps {
   readonly tree: ProjectTree;
@@ -66,8 +67,9 @@ export function BranchTreeView({
                   className="bh-tree-row"
                   style={{ paddingLeft: 26 }}
                   onClick={() => onOpenRow(row.requestId)}
+                  title={`${requestStatusLabel(row.status)} · 未登记到分支`}
                 >
-                  <span className="bh-status-dot" data-status="unbound" aria-hidden="true" />
+                  <span className="bh-status-dot" data-status={requestStatusKind(row.status)} aria-hidden="true" />
                   <span className="bh-tree-label">{row.question ?? row.requestId}</span>
                 </button>
               </li>
@@ -142,11 +144,11 @@ function BranchItem({
                   className="bh-tree-row"
                   style={{ paddingLeft: indent + 14 }}
                   onClick={() => onOpenRow(row.requestId)}
-                  title={row.status ?? "状态未读到"}
+                  title={requestStatusLabel(row.status)}
                 >
                   <span
                     className="bh-status-dot"
-                    data-status={row.status === null ? "unknown" : statusKind(row.status)}
+                    data-status={requestStatusKind(row.status)}
                     aria-hidden="true"
                   />
                   <span className="bh-tree-label">{row.question ?? row.requestId}</span>
@@ -158,13 +160,4 @@ function BranchItem({
       )}
     </li>
   );
-}
-
-// 状态只取「完成 / 进行 / 失败 / 其他」四档，颜色由 CSS 决定，不在行里堆文字。
-function statusKind(status: string): string {
-  const text = status.toLowerCase();
-  if (text.includes("fail") || text.includes("error") || text.includes("失败")) return "error";
-  if (text.includes("run") || text.includes("progress") || text.includes("进行")) return "active";
-  if (text.includes("finish") || text.includes("done") || text.includes("完成")) return "done";
-  return "unknown";
 }

@@ -863,3 +863,11 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] 变更范围：`ConversationWorkbench.tsx`、`conversationView.ts`、`conversationView.test.ts`；仅前端投影，不改发送、续跑、run identity、seq、幂等、Owner 合同或运行。
 - [x] 隔离 Linux 验证：新增投影回归 6 项（ACK 仅有 run_id 不虚构 run.started，先 RED 后 GREEN），`pnpm --filter @bioharness/desktop test -- conversationView.test.ts` 21/21；`pnpm gate` 190/190（desktop 85，shared-ui 41，owner-contracts 64），sanitize / floor-guard / boundaries / typecheck / lint 全通过；独立复审通过。未重新打包、未重新装机、无生产部署。
 - [ ] 跨轮旧回执/seq 与当前视图生命周期串台仍为独立 P0，交会话控制器及 PR #57 的提交恢复工作线处理；不得把本次窄修复视为完整生命周期修复。
+
+### 2026-12-30 — v0.5.0 Core Request 状态投影
+
+- [x] 基线 main `021d4b1` (#68)；核对 #67/#68/#69 与 Core `e554fcb`、Projects `18a5bc8`、Modules/Receptor `1dbafbb` 的真实源码。Core FINAL/PARTIAL 均以 DELIVERED 关闭，QUESTION_FOR_USER 保留 OPEN，ABANDONED 独立；Receptor FINISHED/FAILED 不是 Core Request 生命周期。
+- [x] 新增 `researchStatus.ts` 单一精确映射，侧栏 BranchTree/SidebarWorkspace、CanvasMap/canvasLayout、ResearchRail/researchDetail 复用。分支仅汇总其登记的请求；异质状态为混合，未知不冒充运行，空快照不冒充从未执行。未修改 Owner/Rust/事件流、回合控制器或视觉布局。
+- [x] 修改前跨界面 8/8 失败；改后新增/补充跨界面、画布、详情、对话回归，专项 50/50，完整 `pnpm gate` 205/205（Desktop 100、shared-ui 41、owner-contracts 64）通过；`pnpm build` 通过；未重打安装包或进行实机点击验收。现有 lockfile 无已安装 Vitest coverage provider，未报告 changed-line coverage 数值。
+- [ ] 仅当前端桥传递明确的 delivery_kind/waiting_for_user 时可进一步细分 FINAL/PARTIAL/等待用户；本修复不从 OPEN 或技术结束推断。
+- [x] 用户明确批准直接合并 main；按已验证基线执行正常 fast-forward，禁止强制覆盖并行提交。

@@ -12,6 +12,7 @@ import { projectFileList, toBridgeError, type ProjectFileEntry } from "./ipc.js"
 import type { ProjectTree } from "./projectTree.js";
 import { flattenTree } from "./projectTree.js";
 import type { ResearchRow } from "./projects.js";
+import { requestStatusLabel } from "./researchStatus.js";
 
 type RailTab = "live" | "files" | "tools";
 
@@ -138,7 +139,7 @@ function LiveTab({
           <div className="bh-rail-card">
             <p className="bh-rail-strong">{openRow.question ?? openRow.requestId}</p>
             <p className="bh-rail-meta">
-              {openRow.status ?? "状态未读到"}
+              {requestStatusLabel(openRow.status)}
               {openRow.cellName === null ? "" : ` · ${openRow.cellName}`}
             </p>
             <p className="bh-rail-meta">

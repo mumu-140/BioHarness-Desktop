@@ -1399,10 +1399,9 @@ div.bh-tree-row:hover {
   background: var(--bh-dot-idle);
 }
 
-.bh-status-dot[data-status="active"] { background: var(--bh-brand); }
-.bh-status-dot[data-status="done"] { background: #0e7490; }
-.bh-status-dot[data-status="error"] { background: var(--bh-danger); }
-.bh-status-dot[data-status="unbound"] { background: var(--bh-warn); }
+.bh-status-dot[data-status="open"], .bh-session-bar[data-status="open"] { background: var(--bh-brand); }
+.bh-status-dot[data-status="delivered"], .bh-session-bar[data-status="delivered"] { background: #0e7490; }
+.bh-status-dot[data-status="abandoned"], .bh-session-bar[data-status="abandoned"] { background: var(--bh-warn); }
 
 .bh-tree-note {
   margin: 6px 0 2px;

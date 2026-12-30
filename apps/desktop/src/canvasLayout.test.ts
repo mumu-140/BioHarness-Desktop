@@ -15,14 +15,22 @@ function row(requestId: string, cellId: string, status: string | null): Research
 }
 
 describe("badgeOf", () => {
-  it("says not started when no research is registered", () => {
+  it("reports an empty snapshot without claiming work never started", () => {
     expect(badgeOf([])).toBe("idle");
   });
 
-  it("says done only when every registered line is delivered", () => {
-    expect(badgeOf([{ status: "DELIVERED" }, { status: "DELIVERED" }])).toBe("done");
-    expect(badgeOf([{ status: "DELIVERED" }, { status: "OPEN" }])).toBe("active");
-    expect(badgeOf([{ status: null }])).toBe("active");
+  it("says delivered only when every registered line is delivered", () => {
+    expect(badgeOf([{ status: "DELIVERED" }, { status: "DELIVERED" }])).toBe("delivered");
+    expect(badgeOf([{ status: "DELIVERED" }, { status: "OPEN" }])).toBe("mixed");
+    expect(badgeOf([{ status: null }])).toBe("unknown");
+  });
+
+  it("distinguishes homogeneous open, abandoned, unknown and mixed branches", () => {
+    expect(badgeOf([{ status: "OPEN" }, { status: "OPEN" }])).toBe("open");
+    expect(badgeOf([{ status: "ABANDONED" }])).toBe("abandoned");
+    expect(badgeOf([{ status: "DELIVERED" }, { status: "ABANDONED" }])).toBe("mixed");
+    expect(badgeOf([{ status: "DELIVERED" }, { status: null }])).toBe("mixed");
+    expect(badgeOf([{ status: "FINISHED" }, { status: "FAILED" }])).toBe("unknown");
   });
 });
 
@@ -79,7 +87,7 @@ describe("layoutProjectGraph", () => {
     const node = graph.nodes.find((item) => item.id === "a");
     expect(node?.research).toBe(1);
     expect(node?.records).toBe(1);
-    expect(node?.badge).toBe("done");
+    expect(node?.badge).toBe("delivered");
     // 未归属研究不进画布节点，只体现在项目锚点的研究总数里。
     expect(graph.nodes.find((item) => item.id === "project")?.research).toBe(2);
   });

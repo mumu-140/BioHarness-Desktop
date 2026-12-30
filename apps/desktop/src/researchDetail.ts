@@ -14,6 +14,7 @@ import type {
   CoreReviewView,
   RecordRefView,
 } from "@bioharness/owner-contracts";
+import { requestStatusLabel } from "./researchStatus.js";
 
 /** The heading of a research page: Core's own question, or an honest gap. */
 export function researchTitle(request: CoreRequestView | null): string {
@@ -23,8 +24,7 @@ export function researchTitle(request: CoreRequestView | null): string {
 
 /** A status chip never invents a state: no status means「状态未记录」. */
 export function statusLabel(request: CoreRequestView | null): string {
-  const status = request?.status ?? null;
-  return status === null ? "状态未记录" : status;
+  return requestStatusLabel(request?.status ?? null);
 }
 
 /** Where the request stands, in Core's words — `null` when Core has not answered yet. */

@@ -9,6 +9,7 @@ import { useMemo, useState, type ReactElement } from "react";
 import type { ResearchRow } from "./projects.js";
 import type { ProjectTree } from "./projectTree.js";
 import { BranchTreeView } from "./BranchTree.js";
+import { requestStatusKind, requestStatusLabel } from "./researchStatus.js";
 import { busyLabel, useElapsed } from "./elapsed.js";
 
 export interface SidebarWorkspaceProps {
@@ -196,9 +197,9 @@ export function SidebarWorkspace({
                     data-attributed="false"
                     data-active={row.requestId === openRequestId ? "true" : "false"}
                     onClick={() => onOpenRow(row.requestId)}
-                    title={row.status === null ? "未登记到分支" : `${row.status} · 未登记到分支`}
+                    title={`${requestStatusLabel(row.status)} · 未登记到分支`}
                   >
-                    <span className="bh-session-bar bh-session-bar--plain" aria-hidden="true" />
+                    <span className="bh-session-bar bh-session-bar--plain" data-status={requestStatusKind(row.status)} aria-hidden="true" />
                     <span className="bh-session-title">{row.question ?? row.requestId}</span>
                   </button>
                 </li>
