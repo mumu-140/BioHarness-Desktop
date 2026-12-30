@@ -689,7 +689,7 @@ function Workbench({
     <div
       className="bh-workbench"
       data-left={leftOpen ? "open" : "closed"}
-      data-right={rightOpen && data !== null ? "open" : "closed"}
+      data-right={rightOpen && data !== null && view !== "canvas" ? "open" : "closed"}
     >
       {leftOpen && (
         <SidebarWorkspace
