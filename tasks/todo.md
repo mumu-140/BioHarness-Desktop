@@ -806,10 +806,13 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [x] **Wave 2 (P1)**：桥新增 `project_file_list` / `project_file_read`（整文件 SHA-256）/ `receptor_interrupt` / `conversation_ledger`；左栏本运行会话列表（点开经 ledger 回放）；画布单击同步选中、双击交对话；右栏三页签（研究实况 / 项目文件真目录树 / 执行与工具）；证据抽屉 680↔960 + SHA-256 核验条。issue #64。
 - [x] **Wave 3 (P2)**：亮色 Notion 档 / 暗色 Linear 档、圆角 6–8px；Esc / Cmd+Enter / Cmd+. / Cmd+B / Cmd+J / Cmd+, 六个快捷键。issue #65。
 - [x] 门禁：`pnpm gate` 全绿（desktop 79 / shared-ui 41 / owner-contracts 64）；`cargo fmt --check` + `clippy -D warnings` + `cargo test --workspace` 全绿（desktop-bridge 177）。
-- [x] 版本号升 0.4.0；mac 包 `target/release/bundle/dmg/BioHarness_0.4.0_arm64.dmg`（139,943,287 B，sha256 `de64a609…98553e0`），引擎载荷取自 Core `9a2067e` / Projects `2dbde84` / Modules `f2c18e5` 基线 worktree。
-- [ ] Mac 装机点击级截图（待屏幕解锁）。
-- [ ] Windows 0.4.0 安装包与装机复验（打包机工具链本轮不可用，待恢复）。
-- [ ] 云盘 0.4.0 归档 + 客户群卡片。
+- [x] 版本号升 0.4.0；mac 包 `target/release/bundle/dmg/BioHarness_0.4.0_arm64.dmg`（**139,963,418 B，sha256 `528f19e0…8768`**，含 `0878d1b` 接着读与 `071f580` Receptor 接管两处装机期修复），引擎载荷取自 Core `9a2067e` / Projects `2dbde84` / Modules `f2c18e5` 基线 worktree。
+- [x] Mac 装机点击级验收：三栏壳 / 文件树 / SHA-256 抽屉 / 分屏 / 双击切对话 / 设置中心 / 深色 / Cmd+B / Cmd+J 全通；真实模型回合按场景 A（`/tmp/bh-v04a` 零研究冷启动，`run-9bedeb3edddfbc28`，4m12s / 44 帧，FINISHED）、场景 B（换项目自动换服务）、场景 C（分屏 + 文件树 + 证据抽屉）走完；长回合 120s 截止后「接着读这一轮」可续读至 `run.finished`；关窗重开后 Receptor 接管孤儿进程实测通过。证据在本机仓外的 `bh-gui/evidence/v040mac/`（截图未入库）。
+- [x] Windows 0.4.0 安装包：`BioHarness_0.4.0_x64-setup.exe`（135,658,279 B，sha256 `89888754…D460`，payload `6b140eb72d2623fe` / 1295 files，引擎沿用 0.3.0 基线），`/S /D=C:\build\bhinst40` 静默装机成功，版本 0.4.0、四个引擎 CLI 齐、进程起且窗口标题为「BioHarness 科研工作台」。界面点击级与真实回合未在 Windows 侧复跑（本轮该机 GUI 自动化通道不可用），界面与交互结论以 mac 装机版为准。
+- [x] 云盘 0.4.0 归档：文件夹 https://my.feishu.cn/drive/folder/O4fnfzFPklLAPTdkZo8cXC5p6Wh；mac https://my.feishu.cn/file/GnbnbxuUhoHjWNx8DpWcZf0F6FJ；安装说明 https://my.feishu.cn/file/EwH8bYOR7oza7VxczLdcDQSD6zc；Windows https://my.feishu.cn/file/YNWUb64hWowxUext9wRcjoi36pe。
+- [x] Windows exe 上传：https://my.feishu.cn/file/YNWUb64hWowxUext9wRcjoi36pe（135,658,279 B，sha256 `89888754…D460`），已对客户群授 view。豆包客户端更新后该机 shell 恢复，`lark-cli drive +upload` 一次通过。
+- [x] 客户群 0.4.0 卡片（李梨名义，只发卡片不发文字）：message_id `om_x100b7c07a3fc4480b494683a585387b`；卡上 dmg / exe 均为文件直链。
+- [x] 交付记录 docx 补 Windows 链接：`E544dLgKto064dxetXFcE5BInKd` revision 61（block_replace 命中 `doxcnymMUd25eVj7tEHcnELDSUd`）。
 
 **原任务清单（已完成，保留作追溯）**
 
