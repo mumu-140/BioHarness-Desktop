@@ -842,7 +842,7 @@ The Windows click pass was possible because that machine was never locked. macOS
 **还开着**
 
 - [ ] Mac 解锁后补 0.5.0 装机点击级截图。
-- [ ] 客户群 0.5.0 卡片（待用户确认后发）。
-- [ ] 交付记录文档追加 0.5.0 章节。
+- [x] 客户群 0.5.0 卡片已发（李梨名义、只发卡片不附文字）：message_id `om_x100b7c7eabb280a4c0dcce0b9eb1b97`，群内 position 208，卡片渲染正常；卡上三个按钮分别指向 dmg / exe / 安装说明文件直链，发前文件夹与三件均已对客户群授 view。
+- [x] 交付记录文档已追加 0.5.0 章节：`E544dLgKto064dxetXFcE5BInKd` revision 62（含这次改了什么 / 安装包 / 验证 / 仍需知道）。
 - [ ] 上游三仓（Core +8 / Projects 0.1.1 / Modules +39）是否在后续版本升级引擎基线，待定。
 
