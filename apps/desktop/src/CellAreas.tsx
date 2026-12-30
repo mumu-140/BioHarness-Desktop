@@ -89,7 +89,7 @@ export function useCellDetail(rawProfile: string, selection: CellSelection | nul
 export function NoSelection(): ReactElement {
   return (
     <Panel title="先选一个 Cell" state="idle" statusLabel="未选择">
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-[var(--bh-ink-soft)]">
         这一面按 Cell 取数：请到「工作台」读一次 Project，再点某个 Cell 的「选中」。
         没有选中任何 Cell 时，这里不展示任何内容，也不做推断。
       </p>
@@ -145,7 +145,7 @@ export function CanvasArea({
         {...(cells.length === 0 ? { statusLabel: "无 Cell" } : {})}
       >
         {cellsError !== null && (
-          <p className="mb-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <p className="mb-2 rounded-md border border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-xs text-amber-900">
             {cellsError}
           </p>
         )}
@@ -171,7 +171,7 @@ export function CanvasArea({
       <Panel title={`研究画布 · ${selection.name}`} state={detail === null ? "idle" : "ready"}>
         {loading && <p className="bh-label">读取 cell show…</p>}
         {error !== null && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <div className="rounded-md border border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-xs text-amber-900">
             <p>{error}</p>
             <button
               type="button"
@@ -236,7 +236,7 @@ export function EvidenceArea({ rawProfile, selection }: AreaProps): ReactElement
     <Panel title={`证据与交付 · ${selection.name}`} state={detail === null ? "idle" : "ready"}>
       {loading && <p className="bh-label">读取 cell show…</p>}
       {error !== null && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <div className="rounded-md border border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-xs text-amber-900">
           <p>{error}</p>
           <button
             type="button"
@@ -249,7 +249,7 @@ export function EvidenceArea({ rawProfile, selection }: AreaProps): ReactElement
       )}
       {detail !== null && (
         <>
-          <p className="mb-3 text-[11px] text-slate-400">
+          <p className="mb-3 text-[11px] text-[var(--bh-ink-faint)]">
             摘要由 owner 登记，读取时由 owner 自己重算校验；本项目只显示它的判决。
           </p>
           <EvidencePanel

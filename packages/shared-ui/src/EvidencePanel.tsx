@@ -20,8 +20,8 @@ export interface EvidencePanelProps {
 }
 
 const TONE: Record<"ok" | "refused", string> = {
-  ok: "bg-emerald-500",
-  refused: "bg-amber-500",
+  ok: "bg-[var(--bh-ok-soft)]0",
+  refused: "bg-[var(--bh-warn-soft)]0",
 };
 
 const LABEL: Record<"ok" | "refused", string> = {
@@ -46,7 +46,7 @@ export function EvidencePanel({
 }: EvidencePanelProps): ReactElement {
   if (records.length === 0) {
     return (
-      <p data-testid="evidence-empty" className="text-xs italic text-slate-500">
+      <p data-testid="evidence-empty" className="text-xs italic text-[var(--bh-ink-mute)]">
         该 Cell 没有登记任何记录：证据面保持空白，不生成占位证据。
       </p>
     );
@@ -57,14 +57,14 @@ export function EvidencePanel({
         const reading = readings.find((item) => item.recordId === record.recordId) ?? null;
         const busy = busyRecordId === record.recordId;
         return (
-          <li key={record.recordId} className="rounded-lg border border-slate-200 px-3 py-2">
+          <li key={record.recordId} className="rounded-lg border border-[var(--bh-line)] px-3 py-2">
             <div className="flex items-baseline justify-between gap-3">
-              <p className="font-mono text-[11px] text-slate-600">{record.recordId}</p>
+              <p className="font-mono text-[11px] text-[var(--bh-ink-soft)]">{record.recordId}</p>
               <button
                 type="button"
                 onClick={() => onVerify(record.recordId, record.sha256)}
                 disabled={busy}
-                className="shrink-0 rounded-md border border-slate-300 px-2 py-0.5 text-[11px] text-slate-700 disabled:opacity-50"
+                className="shrink-0 rounded-md border border-[var(--bh-line-strong)] px-2 py-0.5 text-[11px] text-[var(--bh-ink)] disabled:opacity-50"
               >
                 {busy ? "校验中…" : "按登记摘要校验并读取"}
               </button>
@@ -74,18 +74,18 @@ export function EvidencePanel({
                 data-testid="drift-bar"
                 data-tone={reading === null ? "unverified" : reading.status}
                 className={`h-1.5 flex-1 rounded-full ${
-                  reading === null ? "bg-slate-200" : TONE[reading.status]
+                  reading === null ? "bg-[var(--bh-surface-tint)]" : TONE[reading.status]
                 }`}
               />
-              <span className="w-28 shrink-0 text-right text-[10px] text-slate-500">
+              <span className="w-28 shrink-0 text-right text-[10px] text-[var(--bh-ink-mute)]">
                 {reading === null ? "未校验" : LABEL[reading.status]}
               </span>
             </div>
-            <p className="mt-1 font-mono text-[10px] text-slate-400">sha256 {short(record.sha256)}</p>
+            <p className="mt-1 font-mono text-[10px] text-[var(--bh-ink-faint)]">sha256 {short(record.sha256)}</p>
             {reading !== null && (
               <pre
                 data-testid="evidence-detail"
-                className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 px-2 py-1.5 text-[11px] text-slate-700"
+                className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--bh-surface-soft)] px-2 py-1.5 text-[11px] text-[var(--bh-ink)]"
               >
                 {reading.detail}
               </pre>

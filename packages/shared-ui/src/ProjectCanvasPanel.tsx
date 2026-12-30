@@ -37,11 +37,11 @@ export function ProjectCanvasPanel({
       {gaps.length === 0 ? null : (
         <p
           data-testid="canvas-gaps"
-          className="mb-3 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900"
+          className="mb-3 rounded-lg border border-dashed border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-[11px] text-amber-900"
         >
           画布只画 owner 给出的 `parent` 边；跨 Cell 依存边
           {gaps.map((gap) => (
-            <span key={gap} className="ml-1 rounded bg-white/70 px-1.5 py-0.5 font-mono">
+            <span key={gap} className="ml-1 rounded bg-[var(--bh-surface)]/70 px-1.5 py-0.5 font-mono">
               UNAVAILABLE ({gap})
             </span>
           ))}
@@ -49,7 +49,7 @@ export function ProjectCanvasPanel({
       )}
 
       {ordered.length === 0 ? (
-        <p data-testid="canvas-empty" className="text-xs text-slate-500">
+        <p data-testid="canvas-empty" className="text-xs text-[var(--bh-ink-mute)]">
           这个 Project 还没有 Cell。
         </p>
       ) : (
@@ -67,11 +67,11 @@ export function ProjectCanvasPanel({
                 }}
                 className={`w-full rounded border px-2 py-1 text-left text-xs ${
                   node.cellId === selectedCellId
-                    ? "border-slate-400 bg-slate-100 text-slate-900"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    ? "border-[var(--bh-line-stronger)] bg-[var(--bh-surface-tint)] text-[var(--bh-ink-strong)]"
+                    : "border-[var(--bh-line)] bg-[var(--bh-surface)] text-[var(--bh-ink)] hover:bg-[var(--bh-surface-soft)]"
                 }`}
               >
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="font-mono text-[10px] text-[var(--bh-ink-faint)]">
                   {node.parentCellId === null ? "root" : "└"}
                 </span>{" "}
                 {node.name}

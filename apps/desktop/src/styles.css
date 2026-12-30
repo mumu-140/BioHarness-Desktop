@@ -51,6 +51,7 @@
   --bh-ok-soft: rgba(15, 123, 108, 0.10);
   --bh-ok-ink: #0b6b5e;
   --bh-warn-soft: rgba(180, 83, 9, 0.11);
+  --bh-danger-soft: rgba(212, 76, 71, 0.10);
 
   /* 侧栏回到浅色平面：demo 的左栏就是 --bg-app，不再另起一套深色 ramp。 */
   --bh-side-bg: #f7f6f3;
@@ -389,12 +390,7 @@ body {
 }
 
 .bh-card-title::before {
-  display: block;
-  height: 14px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--bh-brand);
-  content: "";
+  display: none;
 }
 
 .bh-card-body {
@@ -781,9 +777,9 @@ body {
   --bh-line-soft: rgba(255, 255, 255, 0.06);
   --bh-surface: #111113;
   --bh-canvas: #0a0a0b;
-  --bh-brand: #5e6ad2;
-  --bh-brand-soft: rgba(94, 106, 210, 0.18);
-  --bh-brand-ink: #b9c0ff;
+  --bh-brand: #2f9e8c;
+  --bh-brand-soft: rgba(47, 158, 140, 0.18);
+  --bh-brand-ink: #9fe0d3;
   --bh-ok: #2dd4bf;
   --bh-warn: #f2c94c;
   --bh-danger: #eb5757;
@@ -804,19 +800,20 @@ body {
   --bh-scroll-hover: #52525b;
   --bh-dot-idle: #52525b;
 
-  --bh-brand-bright: #5e6ad2;
-  --bh-brand-wash: rgba(94, 106, 210, 0.22);
-  --bh-brand-deep: #e6e8ff;
-  --bh-brand-ring: #7c86e0;
-  --bh-brand-glow: #5e6ad2;
-  --bh-brand-grad-a: #5e6ad2;
-  --bh-brand-grad-hover-a: #6b76dc;
-  --bh-brand-grad-hover-b: #4d58c4;
+  --bh-brand-bright: #33a897;
+  --bh-brand-wash: rgba(47, 158, 140, 0.22);
+  --bh-brand-deep: #dcf5ef;
+  --bh-brand-ring: #46b3a2;
+  --bh-brand-glow: #2f9e8c;
+  --bh-brand-grad-a: #2f9e8c;
+  --bh-brand-grad-hover-a: #33a897;
+  --bh-brand-grad-hover-b: #278575;
   --bh-glow-a: transparent;
   --bh-glow-b: transparent;
   --bh-ok-soft: rgba(45, 212, 191, 0.16);
   --bh-ok-ink: #7ee7d8;
   --bh-warn-soft: rgba(242, 201, 76, 0.16);
+  --bh-danger-soft: rgba(235, 87, 87, 0.16);
 
   --bh-side-bg: #0a0a0b;
   --bh-side-bg-2: #0a0a0b;
@@ -1427,7 +1424,7 @@ div.bh-tree-row:hover {
   min-height: 0;
   flex-direction: column;
   gap: 0;
-  overflow: auto;
+  overflow: hidden;
   padding: 0;
   background: var(--bh-surface);
 }
@@ -1437,7 +1434,10 @@ div.bh-tree-row:hover {
 }
 
 .bh-pane--canvas {
-  min-height: 320px;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .bh-split {
@@ -1464,9 +1464,11 @@ div.bh-tree-row:hover {
 
 .bh-detail-wrap {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
+  overflow: auto;
 }
 
 .bh-steps {
@@ -1653,7 +1655,6 @@ div.bh-tree-row:hover {
   gap: 16px;
   overflow-y: auto;
   padding: 20px max(24px, calc((100% - 840px) / 2));
-  padding: 4px 2px;
 }
 
 .bh-msg {

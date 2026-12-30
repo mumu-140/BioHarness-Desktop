@@ -3,10 +3,10 @@ import type { ReactElement } from "react";
 import { describeLayers, type LayerReading, type Tone } from "./layers.js";
 
 const TONE_STYLE: Record<Tone, { mark: string; label: string }> = {
-  neutral: { mark: "bg-slate-100 text-slate-600", label: "text-slate-700" },
-  positive: { mark: "bg-emerald-100 text-emerald-700", label: "text-emerald-800" },
+  neutral: { mark: "bg-[var(--bh-surface-tint)] text-[var(--bh-ink-soft)]", label: "text-[var(--bh-ink)]" },
+  positive: { mark: "bg-[var(--bh-ok-soft)] text-[var(--bh-ok-ink)]", label: "text-[var(--bh-ok-ink)]" },
   warning: { mark: "bg-amber-100 text-amber-800", label: "text-amber-900" },
-  danger: { mark: "bg-rose-100 text-rose-700", label: "text-rose-800" },
+  danger: { mark: "bg-[var(--bh-danger-soft)] text-[var(--bh-danger)]", label: "text-[var(--bh-danger)]" },
 };
 
 const TONE_GLYPH: Record<Tone, string> = {

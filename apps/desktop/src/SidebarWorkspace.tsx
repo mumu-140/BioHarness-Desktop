@@ -66,7 +66,6 @@ export function SidebarWorkspace({
   onScan,
   scanErrors,
   loading,
-  onCollapse,
   sessions = [],
   onOpenSession,
 }: SidebarWorkspaceProps): ReactElement {
@@ -228,7 +227,7 @@ export function SidebarWorkspace({
               ))}
             </ul>
           )}
-          {onCollapse !== undefined && unboundRows !== null && unboundRows.length === 0 && sessions.length === 0 && (
+          {unboundRows !== null && unboundRows.length === 0 && sessions.length === 0 && (
             <p className="bh-workspace-empty">还没有会话。</p>
           )}
         </section>

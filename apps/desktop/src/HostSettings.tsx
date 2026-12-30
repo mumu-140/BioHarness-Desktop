@@ -128,7 +128,7 @@ export function HostSettings({ form, onChange }: HostSettingsProps): ReactElemen
             </select>
           </label>
           {form.transport === "local" && (
-            <label className="text-xs text-slate-500 sm:col-span-2">
+            <label className="text-xs text-[var(--bh-ink-mute)] sm:col-span-2">
               本机 CLI 目录（绝对路径，可留空走 PATH）
               <input
                 className="mt-1 w-full bh-input"
@@ -165,7 +165,7 @@ export function HostSettings({ form, onChange }: HostSettingsProps): ReactElemen
                   onChange={(event) => onChange({ ...form, user: event.target.value })}
                 />
               </label>
-              <label className="text-xs text-slate-500 sm:col-span-2">
+              <label className="text-xs text-[var(--bh-ink-mute)] sm:col-span-2">
                 私钥绝对路径（不保存密钥本体）
                 <input
                   className="mt-1 w-full bh-input"
@@ -188,21 +188,21 @@ export function HostSettings({ form, onChange }: HostSettingsProps): ReactElemen
           {notice !== null && <span className="bh-label">{notice}</span>}
         </div>
 
-        {localCheckError !== null && <p className="mt-3 text-xs text-amber-700">{localCheckError}</p>}
+        {localCheckError !== null && <p className="mt-3 text-xs text-[var(--bh-warn)]">{localCheckError}</p>}
         {localCheck !== null && (
           <ul className="mt-3 space-y-1" data-testid="local-probe">
             {localCheck.programs.map((entry) => (
               <li key={entry.program} className="text-xs">
-                <span className="font-mono text-slate-700">{entry.program}</span>
+                <span className="font-mono text-[var(--bh-ink)]">{entry.program}</span>
                 <span
                   className={`ml-2 rounded px-1.5 py-0.5 ${
-                    entry.ok ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
+                    entry.ok ? "bg-[var(--bh-ok-soft)] text-[var(--bh-ok-ink)]" : "bg-[var(--bh-warn-soft)] text-[var(--bh-warn)]"
                   }`}
                 >
                   {entry.ok ? "可启动" : "不可用"}
                 </span>
                 {entry.detail.length > 0 && (
-                  <span className="ml-2 break-all text-[11px] text-slate-500">{entry.detail}</span>
+                  <span className="ml-2 break-all text-[11px] text-[var(--bh-ink-mute)]">{entry.detail}</span>
                 )}
               </li>
             ))}

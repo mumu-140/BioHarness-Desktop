@@ -234,7 +234,7 @@ export function SettingsArea({
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--bh-ink-mute)]">
                 CLI 起不起得来来自引擎自检的实测结果，不是配置里写的声明。
               </p>
             </Panel>
@@ -256,7 +256,7 @@ export function SettingsArea({
           <>
             <Panel title="最近项目" state={recents.length === 0 ? "idle" : "ready"}>
               {recents.length === 0 ? (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--bh-ink-mute)]">
                   还没有打开过项目。在工作台点「打开项目文件夹」后，这里会记住它的根路径。
                 </p>
               ) : (
@@ -268,7 +268,7 @@ export function SettingsArea({
                   ))}
                 </ul>
               )}
-              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--bh-ink-mute)]">
                 最近列表只是便利项：根路径能不能用，以 owner 当场识别结果为准，残留条目会被丢掉。
               </p>
             </Panel>
@@ -299,7 +299,7 @@ export function SettingsArea({
 
             <Panel title="关于本构建" state={info === null ? "idle" : "ready"}>
               {info === null ? (
-                <p className="text-xs text-slate-500">当前在浏览器里预览：版本与路径信息由桌面壳提供。</p>
+                <p className="text-xs text-[var(--bh-ink-mute)]">当前在浏览器里预览：版本与路径信息由桌面壳提供。</p>
               ) : (
                 <dl className="bh-kv" data-testid="app-info">
                   <dt>版本</dt>
@@ -363,14 +363,14 @@ export function SettingsArea({
                 >
                   {probeBusy ? "检查中…" : "重新自检"}
                 </button>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-[var(--bh-ink-mute)]">
                   自检只读：不启动服务、不写文件，失败原因原样显示。
                 </span>
               </div>
             </Panel>
 
             <Panel title="日志" state={info === null ? "idle" : "ready"}>
-              <p className="text-xs leading-relaxed text-slate-500">
+              <p className="text-xs leading-relaxed text-[var(--bh-ink-mute)]">
                 界面调用失败的记录写在本机日志里，排障时先看它，不用复述现象。
               </p>
               <dl className="bh-kv mt-2">
@@ -392,8 +392,8 @@ export function SettingsArea({
                 >
                   打开日志目录
                 </button>
-                {logDir !== null && <span className="text-[11px] text-slate-500">已打开：{logDir}</span>}
-                {logError !== null && <span className="text-xs text-amber-700">{logError}</span>}
+                {logDir !== null && <span className="text-[11px] text-[var(--bh-ink-mute)]">已打开：{logDir}</span>}
+                {logError !== null && <span className="text-xs text-[var(--bh-warn)]">{logError}</span>}
               </div>
             </Panel>
 
@@ -427,7 +427,7 @@ export function SettingsArea({
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+            <p className="mt-2 text-[11px] leading-relaxed text-[var(--bh-ink-mute)]">
               这一节的位置照原型留着，等 owner 给出对应接口再接；现在放开关只会变成点了没反应的控件。
             </p>
           </Panel>

@@ -21,15 +21,15 @@ const INTERRUPTED = "INTERRUPTED";
 
 function stateTone(state: string): string {
   if (state === "FINISHED") {
-    return "border-slate-300 bg-slate-50 text-slate-700";
+    return "border-[var(--bh-line-strong)] bg-[var(--bh-surface-soft)] text-[var(--bh-ink)]";
   }
   if (state === INTERRUPTED) {
-    return "border-amber-300 bg-amber-50 text-amber-900";
+    return "border-amber-300 bg-[var(--bh-warn-soft)] text-amber-900";
   }
   if (state === "FAILED" || state === "CANCELLED") {
-    return "border-rose-300 bg-rose-50 text-rose-900";
+    return "border-[var(--bh-danger)] bg-[var(--bh-danger-soft)] text-[var(--bh-danger)]";
   }
-  return "border-sky-300 bg-sky-50 text-sky-900";
+  return "border-[var(--bh-brand-ring)] bg-[var(--bh-brand-soft)] text-[var(--bh-brand-ink)]";
 }
 
 export function SessionResume({
@@ -98,7 +98,7 @@ export function SessionResume({
 
   if (projectRoot === null || cellId === null) {
     return (
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-[var(--bh-ink-soft)]">
         先在「控制台」选中一个 Cell：会话恢复只按 Cell 范围读取，不从「最近一次对话」猜。
       </p>
     );
@@ -106,7 +106,7 @@ export function SessionResume({
 
   if (tokenFile.trim().length === 0) {
     return (
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-[var(--bh-ink-soft)]">
         填入本地 Receptor 的 token 文件绝对路径后，这里会列出该 Cell 的运行记录。
       </p>
     );
@@ -121,18 +121,18 @@ export function SessionResume({
           type="button"
           onClick={() => void load()}
           disabled={busy}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-700 disabled:opacity-50"
+          className="rounded-md border border-[var(--bh-line-strong)] px-3 py-1.5 text-xs text-[var(--bh-ink)] disabled:opacity-50"
         >
           {busy ? "读取中…" : "刷新运行记录"}
         </button>
-        <span className="text-[11px] text-slate-500">
+        <span className="text-[11px] text-[var(--bh-ink-mute)]">
           {runs === null ? "尚未读取" : `${cellId} 共 ${total} 次运行，列出最近 ${runs.length} 次`}
         </span>
-        {error !== null && <span className="text-xs text-amber-700">{error}</span>}
+        {error !== null && <span className="text-xs text-[var(--bh-warn)]">{error}</span>}
       </div>
 
       {interrupted.length > 0 && (
-        <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <p className="mt-3 rounded-md border border-amber-300 bg-[var(--bh-warn-soft)] px-3 py-2 text-xs text-amber-900">
           有 {interrupted.length} 次运行没有正常收尾。owner 重启时已把它们记为 INTERRUPTED：
           不重放旧轮次，也不假装成功；要接着做，就在对应会话上给一条新输入。
         </p>
@@ -143,18 +143,18 @@ export function SessionResume({
           {runs.map((run) => (
             <li
               key={run.run_id}
-              className="flex flex-wrap items-center gap-2 rounded border border-slate-200 px-2 py-1 text-[11px]"
+              className="flex flex-wrap items-center gap-2 rounded border border-[var(--bh-line)] px-2 py-1 text-[11px]"
             >
               <span className={`rounded border px-1.5 py-0.5 ${stateTone(run.state)}`}>
                 {run.state}
               </span>
-              <span className="text-slate-500">{run.mode}</span>
-              <span className="font-mono text-slate-700">{run.run_id.slice(0, 18)}…</span>
-              <span className="text-slate-400">{run.started_at}</span>
+              <span className="text-[var(--bh-ink-mute)]">{run.mode}</span>
+              <span className="font-mono text-[var(--bh-ink)]">{run.run_id.slice(0, 18)}…</span>
+              <span className="text-[var(--bh-ink-faint)]">{run.started_at}</span>
               {run.last_event_seq !== null && (
-                <span className="text-slate-400">事件至 #{run.last_event_seq}</span>
+                <span className="text-[var(--bh-ink-faint)]">事件至 #{run.last_event_seq}</span>
               )}
-              {run.reason !== null && <span className="text-slate-500">{run.reason}</span>}
+              {run.reason !== null && <span className="text-[var(--bh-ink-mute)]">{run.reason}</span>}
               {run.state !== "FINISHED" && (
                 <button
                   type="button"
@@ -164,8 +164,8 @@ export function SessionResume({
                   }}
                   className={`ml-auto rounded border px-2 py-0.5 ${
                     target === run.conversation_id
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-300 text-slate-700"
+                      ? "border-[var(--bh-brand)] bg-[var(--bh-brand)] text-white"
+                      : "border-[var(--bh-line-strong)] text-[var(--bh-ink)]"
                   }`}
                 >
                   {target === run.conversation_id ? "已选中续跑" : "在此续跑"}
@@ -177,14 +177,14 @@ export function SessionResume({
       )}
 
       {runs !== null && runs.length === 0 && (
-        <p className="mt-3 text-xs text-slate-600">
+        <p className="mt-3 text-xs text-[var(--bh-ink-soft)]">
           这个 Cell 还没有运行记录。上面「读取事件流」需要先有一次真实运行。
         </p>
       )}
 
       {target !== null && (
-        <div className="mt-4 rounded-md border border-slate-200 p-3">
-          <p className="text-xs text-slate-600">
+        <div className="mt-4 rounded-md border border-[var(--bh-line)] p-3">
+          <p className="text-xs text-[var(--bh-ink-soft)]">
             续跑会话 <span className="font-mono">{target}</span>：给一条新的输入，旧轮次不会被重放。
           </p>
           <textarea
@@ -204,7 +204,7 @@ export function SessionResume({
               {busy ? "提交中…" : "提交并续跑"}
             </button>
             {receipt !== null && (
-              <span className="break-all text-[11px] text-slate-500">owner 回执：{receipt}</span>
+              <span className="break-all text-[11px] text-[var(--bh-ink-mute)]">owner 回执：{receipt}</span>
             )}
           </div>
         </div>

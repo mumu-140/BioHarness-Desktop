@@ -192,16 +192,16 @@ export function ResearchRunPanel({
   const busy = phase === "busy" || phase === "following";
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white px-3.5 py-3">
+    <section className="rounded-xl border border-[var(--bh-line)] bg-[var(--bh-surface)] px-3.5 py-3">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-[11px] font-semibold text-slate-500">研究推进 · 直接开一轮</p>
-        <p className="text-[10px] text-slate-400">
+        <p className="text-[11px] font-semibold text-[var(--bh-ink-mute)]">研究推进 · 直接开一轮</p>
+        <p className="text-[10px] text-[var(--bh-ink-faint)]">
           写入仍由 owner 决定：这里只是发起方
         </p>
       </div>
 
       <textarea
-        className="mt-2 h-20 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-[12px] leading-6 text-slate-700 outline-none focus:border-indigo-300"
+        className="mt-2 h-20 w-full rounded-lg border border-[var(--bh-line)] px-2.5 py-2 text-[12px] leading-6 text-[var(--bh-ink)] outline-none focus:border-[var(--bh-brand-ring)]"
         value={message}
         placeholder="这一轮要问什么（默认用这条研究的原问题）"
         onChange={(event) => setMessage(event.target.value)}
@@ -212,7 +212,7 @@ export function ResearchRunPanel({
           type="button"
           disabled={busy || cellId === null}
           onClick={() => void runTurn("start", message)}
-          className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300"
+          className="rounded-lg bg-[var(--bh-brand)] px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-[var(--bh-brand-bright)] disabled:cursor-not-allowed disabled:bg-[var(--bh-surface-tint)]"
         >
           开始新问题
         </button>
@@ -226,42 +226,42 @@ export function ResearchRunPanel({
             setMessage(next);
             void runTurn("continue", next);
           }}
-          className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] text-slate-600 transition hover:border-slate-300 disabled:cursor-not-allowed disabled:text-slate-300"
+          className="rounded-lg border border-[var(--bh-line)] px-2.5 py-1 text-[11px] text-[var(--bh-ink-soft)] transition hover:border-[var(--bh-line-strong)] disabled:cursor-not-allowed disabled:text-[var(--bh-ink-hint)]"
         >
           继续研究
         </button>
-        {label !== "" && <span className="text-[10px] text-slate-500">{label}</span>}
+        {label !== "" && <span className="text-[10px] text-[var(--bh-ink-mute)]">{label}</span>}
       </div>
 
       {cellId === null && (
-        <p className="mt-2 text-[10px] leading-5 text-amber-700">
+        <p className="mt-2 text-[10px] leading-5 text-[var(--bh-warn)]">
           这条研究还没有登记到分支：没有 Cell 就没有写归属，这一块先不发起。
         </p>
       )}
       {error !== null && (
-        <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] leading-5 text-amber-900">
+        <p className="mt-2 rounded-md border border-amber-200 bg-[var(--bh-warn-soft)] px-2 py-1 text-[11px] leading-5 text-amber-900">
           {error}
         </p>
       )}
 
       {(receipt !== null || layers !== null) && (
         <div className="mt-2.5 space-y-1.5">
-          <p className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+          <p className="flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--bh-ink-mute)]">
             {receipt?.run_id !== undefined && <code className="font-mono">{receipt.run_id}</code>}
             {receipt?.conversation_id !== undefined && (
-              <code className="font-mono text-slate-400">{receipt.conversation_id}</code>
+              <code className="font-mono text-[var(--bh-ink-faint)]">{receipt.conversation_id}</code>
             )}
             {receipt?.duplicate === true && <span>（重复点击，同一轮）</span>}
           </p>
           {layers !== null && (
             <p className="flex flex-wrap items-center gap-1.5 text-[10px]">
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+              <span className="rounded-full bg-[var(--bh-surface-tint)] px-2 py-0.5 text-[var(--bh-ink-soft)]">
                 传输 · {layers.transport}
               </span>
-              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+              <span className="rounded-full bg-[var(--bh-surface-tint)] px-2 py-0.5 text-[var(--bh-ink-soft)]">
                 执行 · {layers.execution}
               </span>
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700">
+              <span className="rounded-full bg-[var(--bh-brand-soft)] px-2 py-0.5 text-[var(--bh-brand-ink)]">
                 科学 · {layers.science}
               </span>
             </p>
@@ -271,22 +271,22 @@ export function ResearchRunPanel({
               {rows.map((row, index) => (
                 <li
                   key={`${row.id ?? "x"}-${index}`}
-                  className="flex items-baseline gap-2 overflow-hidden rounded border border-slate-200 px-2 py-1 text-[10px] text-slate-600"
+                  className="flex items-baseline gap-2 overflow-hidden rounded border border-[var(--bh-line)] px-2 py-1 text-[10px] text-[var(--bh-ink-soft)]"
                 >
-                  <span className="shrink-0 text-slate-400">#{row.id ?? "-"}</span>
-                  <span className="shrink-0 font-medium text-slate-800">{row.event}</span>
-                  <span className="truncate text-slate-500">{row.data.slice(0, 160)}</span>
+                  <span className="shrink-0 text-[var(--bh-ink-faint)]">#{row.id ?? "-"}</span>
+                  <span className="shrink-0 font-medium text-[var(--bh-ink-strong)]">{row.event}</span>
+                  <span className="truncate text-[var(--bh-ink-mute)]">{row.data.slice(0, 160)}</span>
                 </li>
               ))}
             </ul>
           )}
           {phase === "ended" && (
-            <p className="text-[10px] leading-5 text-emerald-700">
+            <p className="text-[10px] leading-5 text-[var(--bh-ok-ink)]">
               这一轮收到 run.ended，上方阶段与证据已按 owner 的回执重读。
             </p>
           )}
           {phase === "stalled" && (
-            <p className="text-[10px] leading-5 text-amber-700">
+            <p className="text-[10px] leading-5 text-[var(--bh-warn)]">
               这一轮读到时限即停：宿主上的运行不受影响，重新点一次可以接着读。
             </p>
           )}

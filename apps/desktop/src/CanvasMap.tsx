@@ -61,7 +61,7 @@ export function CanvasMap({
   return (
     <div
       data-testid="canvas-map"
-      className="flex min-h-[520px] flex-1 flex-col border border-[var(--bh-line)] bg-[var(--bh-surface)]"
+      className="flex h-full min-h-0 flex-1 flex-col border border-[var(--bh-line)] bg-[var(--bh-surface)]"
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--bh-line)] px-3 py-2">
         <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium text-[var(--bh-ink)]">
@@ -114,15 +114,15 @@ export function CanvasMap({
 
       <div className="flex flex-wrap items-center gap-3 border-b border-[var(--bh-line)] px-3 py-1.5 text-[11px] text-[var(--bh-ink-mute)]">
         <span className="flex items-center gap-1">
-          <span className="h-px w-5 bg-slate-400" aria-hidden="true" />
+          <span className="h-px w-5 bg-[var(--bh-line-stronger)]" aria-hidden="true" />
           真实归属树
         </span>
-        <span className="flex items-center gap-1 text-slate-400">
-          <span className="h-px w-5 border-t border-dashed border-violet-300" aria-hidden="true" />
+        <span className="flex items-center gap-1 text-[var(--bh-ink-faint)]">
+          <span className="h-px w-5 border-t border-dashed border-[var(--bh-line-dashed)]" aria-hidden="true" />
           跨分支引用（未提供）
         </span>
-        <span className="flex items-center gap-1 text-slate-400">
-          <span className="h-px w-5 border-t border-dashed border-rose-300" aria-hidden="true" />
+        <span className="flex items-center gap-1 text-[var(--bh-ink-faint)]">
+          <span className="h-px w-5 border-t border-dashed border-[var(--bh-danger)]" aria-hidden="true" />
           阴性反证（未提供）
         </span>
         <span className="ml-auto">节点状态由该分支已登记研究推得，不是 owner 声明的状态</span>
@@ -175,7 +175,7 @@ export function CanvasMap({
                 key={`${edge.from}-${edge.to}`}
                 d={edge.path}
                 fill="none"
-                stroke="#cbd5e1"
+                style={{ stroke: "var(--bh-line-stronger)" }}
                 strokeWidth={1.6}
               />
             ))}
@@ -196,9 +196,9 @@ export function CanvasMap({
                 className="absolute"
               >
                 {anchor ? (
-                  <div className="flex h-full flex-col justify-center rounded-[8px] bg-[var(--bh-brand)] px-3 py-2 text-white">
-                    <p className="text-[10px] text-slate-300">项目</p>
-                    <p className="truncate text-[13px] font-medium">{node.label}</p>
+                  <div className="flex h-full flex-col justify-center rounded-[8px] border border-[var(--bh-line-strong)] border-l-[3px] border-l-[var(--bh-brand)] bg-[var(--bh-surface)] px-3 py-2">
+                    <p className="text-[10px] text-[var(--bh-ink-mute)]">项目</p>
+                    <p className="truncate text-[13px] font-semibold text-[var(--bh-ink-strong)]">{node.label}</p>
                     <p className="mt-0.5 truncate text-[11px] text-[var(--bh-ink-faint)]">{node.subtitle}</p>
                   </div>
                 ) : (
@@ -217,12 +217,12 @@ export function CanvasMap({
                     }}
                     className={`flex h-full w-full flex-col rounded-[8px] border bg-[var(--bh-surface)] px-2.5 py-2 text-left transition ${
                       selected
-                        ? "border-indigo-400 ring-2 ring-indigo-200"
+                        ? "border-[var(--bh-brand)] ring-2 ring-[var(--bh-brand-soft)]"
                         : "border-[var(--bh-line-strong)] hover:border-[var(--bh-brand-ring)]"
                     }`}
                   >
                     <span className="flex items-start justify-between gap-1">
-                      <span className="line-clamp-2 text-[12px] font-medium leading-4 text-slate-800">
+                      <span className="line-clamp-2 text-[12px] font-medium leading-4 text-[var(--bh-ink-strong)]">
                         {node.label}
                       </span>
                       <span
@@ -232,13 +232,13 @@ export function CanvasMap({
                       </span>
                     </span>
                     {node.subtitle !== null && node.subtitle !== "" ? (
-                      <span className="mt-1 line-clamp-2 text-[10px] leading-3.5 text-slate-500">
+                      <span className="mt-1 line-clamp-2 text-[10px] leading-3.5 text-[var(--bh-ink-mute)]">
                         {node.subtitle}
                       </span>
                     ) : (
-                      <span className="mt-1 text-[10px] text-slate-400">未登记研究问题</span>
+                      <span className="mt-1 text-[10px] text-[var(--bh-ink-faint)]">未登记研究问题</span>
                     )}
-                    <span className="mt-auto flex items-center gap-2 text-[9px] text-slate-400">
+                    <span className="mt-auto flex items-center gap-2 text-[9px] text-[var(--bh-ink-faint)]">
                       <span>{node.records} 条记录</span>
                       <span>{node.research} 条研究</span>
                     </span>
