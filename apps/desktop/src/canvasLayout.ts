@@ -6,8 +6,9 @@
 
 import type { ProjectTree } from "./projectTree.js";
 import { flattenTree } from "./projectTree.js";
+import { requestStatusKind, type RequestStatusKind } from "./researchStatus.js";
 
-export type NodeBadge = "done" | "active" | "idle";
+export type NodeBadge = RequestStatusKind | "idle" | "mixed";
 
 export interface PlacedNode {
   /** `project` for the anchor, otherwise the Cell id. */
@@ -42,13 +43,14 @@ const ROW_GAP = 26;
 const PAD = 28;
 
 /**
- * A Cell's badge is read from the research registered under it, not invented: every line
- * delivered means done, any line at all means in progress, no line means not started. The canvas
- * legend says the same, so nobody reads it as an owner-declared status.
+ * Aggregate only the registered Core requests of a Cell. A homogeneous set shares the
+ * same status; heterogeneous requests are mixed. A request's existence is not evidence
+ * of execution, and an empty snapshot is not evidence that work never started.
  */
 export function badgeOf(rows: readonly { readonly status: string | null }[]): NodeBadge {
   if (rows.length === 0) return "idle";
-  return rows.every((row) => row.status === "DELIVERED") ? "done" : "active";
+  const kinds = new Set(rows.map((row) => requestStatusKind(row.status)));
+  return kinds.size === 1 ? requestStatusKind(rows[0]?.status ?? null) : "mixed";
 }
 
 function edgePath(fromX: number, fromY: number, toX: number, toY: number): string {
@@ -70,7 +72,7 @@ export function layoutProjectGraph(tree: ProjectTree, projectName: string): Proj
     id: "project",
     label: projectName,
     subtitle: tree.roots.length === 0 ? "这个项目还没有分支" : `${String(tree.branchCount)} 个分支 · ${String(tree.rowCount)} 条研究`,
-    badge: tree.rowCount === 0 ? "idle" : "active",
+    badge: badgeOf([...flat.flatMap((item) => item.node.rows), ...tree.unattributed]),
     records: 0,
     research: tree.rowCount,
     depth: -1,

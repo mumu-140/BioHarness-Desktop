@@ -876,3 +876,13 @@ The Windows click pass was possible because that machine was never locked. macOS
 - [ ] 安装包 Windows 原生点击级复验、正常通用模型回执及双轮流式验收尚未完成。
 - [ ] Rust 本地 CI：71 无工具链及可信缓存，文件桥接仍 NOT_RUN；补工具链后执行 fmt/clippy/workspace tests 与实际 release owner 能力 gate，不绕过 TLS、不修改生产环境。
 - [ ] #57 精确 receipt + 持久 intent、迟到新会话原作用域登记/重启恢复、owner postterminal reconciliation 回放、无 Project 普通 Chat 执行目录；远端授权 attach 与真实模块发现、Rust 原子 sidecar 状态/生命周期、owner-native advisor bootstrap、模型传输/有效内容/科学评审分层回执。继续保持所有未验能力为 UNKNOWN/待接入。
+
+### 2026-12-30 — v0.5.0 Core Request 状态投影
+
+- [x] 基线 main `021d4b1` (#68)；核对 #67/#68/#69 与 Core `e554fcb`、Projects `18a5bc8`、Modules/Receptor `1dbafbb` 的真实源码。Core FINAL/PARTIAL 均以 DELIVERED 关闭，QUESTION_FOR_USER 保留 OPEN，ABANDONED 独立；Receptor FINISHED/FAILED 不是 Core Request 生命周期。
+- [x] 新增 `researchStatus.ts` 单一精确映射，侧栏 BranchTree/SidebarWorkspace、CanvasMap/canvasLayout、ResearchRail/researchDetail 复用。分支仅汇总其登记的请求；异质状态为混合，未知不冒充运行，空快照不冒充从未执行。未修改 Owner/Rust/事件流、回合控制器或视觉布局。
+- [x] 修改前跨界面 8/8 失败；改后新增/补充跨界面、画布、详情、对话回归，专项 50/50，完整 `pnpm gate` 205/205（Desktop 100、shared-ui 41、owner-contracts 64）通过；`pnpm build` 通过；未重打安装包或进行实机点击验收。现有 lockfile 无已安装 Vitest coverage provider，未报告 changed-line coverage 数值。
+- [ ] 仅当前端桥传递明确的 delivery_kind/waiting_for_user 时可进一步细分 FINAL/PARTIAL/等待用户；本修复不从 OPEN 或技术结束推断。
+- [x] 用户明确批准直接合并 main；按已验证基线执行正常 fast-forward，禁止强制覆盖并行提交。
+
+- [ ] 隔离合并分支 `reconcile/pr70-status-20261230`（`d87ff64` + `2cf0c78`）待复验门禁后由用户决定是否更新 PR #70（暂不合并、不推送）。

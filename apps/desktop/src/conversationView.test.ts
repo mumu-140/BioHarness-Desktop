@@ -159,6 +159,19 @@ describe("applyFrame", () => {
     expect(endingLine(state.ending!)).toContain("不等于科研已完成");
   });
 
+  it.each(["FAILED", "INTERRUPTED", "FINISHED"] as const)("keeps technical %s and Core binding distinct", (reason) => {
+    const state = seed(
+      frame(1, "run.started"),
+      frame(2, "request.bound", { request_id: "r1" }),
+      frame(3, "run.ended", { reason, request_open: "true" }),
+    );
+    const layers = layersOfConversation(state, "idle");
+    expect(layers.execution).toContain(reason);
+    expect(layers.science).toBe("已绑定科学请求 r1");
+    expect(endingLine(state.ending!)).toContain("科学请求仍开放");
+    expect(endingLine(state.ending!)).not.toContain("已交付");
+  });
+
   it("counts a malformed frame instead of rendering half a row", () => {
     const state = applyFrame({ ...EMPTY_CONVERSATION, runId: RUN }, { id: null, event: "model.delta", data: "not json" });
     expect(state.refusedFrames).toBe(1);

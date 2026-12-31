@@ -84,7 +84,9 @@ describe("研究详情的措辞", () => {
   });
 
   it("状态缺省写「未记录」而不是猜 OPEN", () => {
-    expect(statusLabel(request)).toBe("OPEN");
+    expect(statusLabel(request)).toBe("请求开放（OPEN）");
+    expect(statusLabel({ ...request, status: "DELIVERED" })).toBe("已交付（DELIVERED）");
+    expect(statusLabel({ ...request, status: "ABANDONED" })).toBe("已放弃（ABANDONED）");
     expect(statusLabel({ ...request, status: null })).toBe("状态未记录");
   });
 

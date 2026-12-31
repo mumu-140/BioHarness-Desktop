@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
 import { layoutProjectGraph, NODE_H, NODE_W, type NodeBadge } from "./canvasLayout.js";
 import type { ProjectTree } from "./projectTree.js";
+import { REQUEST_STATUS_TEXT } from "./researchStatus.js";
 
 interface CanvasProps {
   readonly root: string;
@@ -14,15 +15,18 @@ interface CanvasProps {
 }
 
 const BADGE_TEXT: Record<NodeBadge, string> = {
-  done: "已完成",
-  active: "进行中",
-  idle: "待开始",
+  ...REQUEST_STATUS_TEXT,
+  idle: "未见研究",
+  mixed: "状态混合",
 };
 
 const BADGE_CLASS: Record<NodeBadge, string> = {
-  done: "bg-[var(--bh-brand-wash)] text-[var(--bh-brand-ink)] ring-[var(--bh-brand-ring)]",
-  active: "bg-[var(--bh-brand-wash)] text-[var(--bh-brand-ink)] ring-[var(--bh-brand-ring)]",
+  delivered: "bg-[var(--bh-brand-wash)] text-[var(--bh-brand-ink)] ring-[var(--bh-brand-ring)]",
+  open: "bg-[var(--bh-brand-wash)] text-[var(--bh-brand-ink)] ring-[var(--bh-brand-ring)]",
+  abandoned: "bg-[var(--bh-warn-soft)] text-[var(--bh-warn)] ring-[var(--bh-line-strong)]",
+  unknown: "bg-[var(--bh-surface-soft)] text-[var(--bh-ink-mute)] ring-[var(--bh-line-strong)]",
   idle: "bg-[var(--bh-surface-soft)] text-[var(--bh-ink-mute)] ring-[var(--bh-line-strong)]",
+  mixed: "bg-[var(--bh-surface-soft)] text-[var(--bh-ink-mute)] ring-[var(--bh-line-strong)]",
 };
 
 /**
@@ -125,7 +129,7 @@ export function CanvasMap({
           <span className="h-px w-5 border-t border-dashed border-[var(--bh-danger)]" aria-hidden="true" />
           阴性反证（未提供）
         </span>
-        <span className="ml-auto">节点状态由该分支已登记研究推得，不是 owner 声明的状态</span>
+        <span className="ml-auto">节点汇总分支内 Core 请求状态，不代表执行或科研结论</span>
       </div>
 
       <div
@@ -207,6 +211,7 @@ export function CanvasMap({
                     data-testid="canvas-node"
                     data-cell-id={node.id}
                     data-badge={node.badge}
+                    title={BADGE_TEXT[node.badge]}
                     onClick={(event) => {
                       event.stopPropagation();
                       onSelectCell(node.id, node.label);
