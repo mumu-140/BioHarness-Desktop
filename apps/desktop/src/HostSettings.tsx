@@ -16,7 +16,8 @@ import { Panel } from "@bioharness/shared-ui";
 import { BindingsPanel } from "./BindingsPanel.js";
 import { busyLabel, useElapsed } from "./elapsed.js";
 import { parsePort, keepPortText } from "./inputs.js";
-import { layerBadge, localProbe, toBridgeError, validateProfile } from "./ipc.js";
+import { localProbe, toBridgeError, validateProfile } from "./ipc.js";
+import { isLocalRuntimeProfile, REMOTE_RUNTIME_NOTICE } from "./localRuntime.js";
 
 export interface HostFormState {
   id: string;
@@ -47,7 +48,23 @@ export const INITIAL_HOST_FORM: HostFormState = {
  * reported by `checkProfile` when it matters, so a half-typed field never travels as `null`.
  */
 export function profileOf(form: HostFormState): HostFormState {
-  return { ...form, sshPort: parsePort(form.sshPortText) ?? 22 };
+  return { ...form, sshPort: parsePort(form.sshPortText) ?? (form.transport === "ssh" ? 0 : 22) };
+}
+
+/** The bridge validates a profile document, not a host session or scientific request. */
+export async function validateHostConfiguration(form: HostFormState): Promise<string> {
+  if (form.transport === "ssh" && parsePort(form.sshPortText) === null) {
+    return "sshPort：端口需在 1–65535 之间";
+  }
+  const check = checkProfile(profileOf(form));
+  if (!check.ok) return `${check.field}：${check.message}`;
+  await validateProfile(toBridgeJson(check.profile));
+  return "桥接已接受配置（仅配置校验；未探活或连接宿主，不代表运行或科学状态）。";
+}
+
+interface ScopedResult<T> {
+  readonly profile: string;
+  readonly value: T;
 }
 
 export interface HostSettingsProps {
@@ -56,49 +73,46 @@ export interface HostSettingsProps {
 }
 
 export function HostSettings({ form, onChange }: HostSettingsProps): ReactElement {
-  const [notice, setNotice] = useState<string | null>(null);
-  const [localCheck, setLocalCheck] = useState<LocalProbeView | null>(null);
-  const [localCheckError, setLocalCheckError] = useState<string | null>(null);
+  const [noticeResult, setNotice] = useState<ScopedResult<string> | null>(null);
+  const [localCheckResult, setLocalCheck] = useState<ScopedResult<LocalProbeView> | null>(null);
+  const [localCheckErrorResult, setLocalCheckError] = useState<ScopedResult<string> | null>(null);
   const [busy, setBusy] = useState(false);
   const seconds = useElapsed(busy);
   const profile = profileOf(form);
   const rawProfile = toBridgeJson(profile);
+  const localRuntime = form.transport === "local" && isLocalRuntimeProfile(rawProfile);
+  const noticeScope = JSON.stringify([rawProfile, form.sshPortText]);
+  const notice = noticeResult?.profile === noticeScope ? noticeResult.value : null;
+  const localCheck = localRuntime && localCheckResult?.profile === rawProfile ? localCheckResult.value : null;
+  const localCheckError = localRuntime && localCheckErrorResult?.profile === rawProfile ? localCheckErrorResult.value : null;
 
   const probe = useCallback(async () => {
     setNotice(null);
-    const check = checkProfile(profile);
-    if (!check.ok) {
-      setNotice(`${check.field}：${check.message}`);
-      return;
-    }
     setBusy(true);
     try {
-      const [validated, label] = await Promise.all([
-        validateProfile(toBridgeJson(profile)),
-        layerBadge("OK", "SUCCEEDED", "OPEN"),
-      ]);
-      setNotice(`桥接已接受配置：${validated}（${label}）`);
+      setNotice({ profile: noticeScope, value: await validateHostConfiguration(form) });
     } catch (error) {
       const bridgeError = toBridgeError(error);
-      setNotice(`${bridgeError.code}：${bridgeError.message}`);
+      setNotice({ profile: noticeScope, value: `${bridgeError.code}：${bridgeError.message}` });
     } finally {
       setBusy(false);
     }
-  }, [profile]);
+  }, [form, noticeScope]);
 
   const checkLocal = useCallback(async () => {
+    if (!localRuntime) return;
     setLocalCheckError(null);
     setLocalCheck(null);
     try {
-      setLocalCheck(parseLocalProbe(await localProbe(rawProfile)));
+      setLocalCheck({ profile: rawProfile, value: parseLocalProbe(await localProbe(rawProfile)) });
     } catch (error) {
-      setLocalCheckError(toBridgeError(error).message);
+      setLocalCheckError({ profile: rawProfile, value: toBridgeError(error).message });
     }
-  }, [rawProfile]);
+  }, [localRuntime, rawProfile]);
 
   return (
     <div className="space-y-4">
-      <Panel title="连接配置（本机 / SSH）" state="ready">
+      <Panel title="连接配置（本机 / SSH）" state="idle" statusLabel="配置表单">
         <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
           <label className="bh-label">
             标识
@@ -180,7 +194,7 @@ export function HostSettings({ form, onChange }: HostSettingsProps): ReactElemen
           <button type="button" onClick={() => void probe()} disabled={busy} className="bh-btn bh-btn--primary disabled:opacity-50">
             {busy ? busyLabel("校验中…", seconds) : "交给桥接校验"}
           </button>
-          {form.transport === "local" && (
+          {localRuntime && (
             <button type="button" onClick={() => void checkLocal()} className="bh-btn">
               本机 CLI 探活
             </button>
@@ -210,7 +224,9 @@ export function HostSettings({ form, onChange }: HostSettingsProps): ReactElemen
         )}
       </Panel>
 
-      <BindingsPanel rawProfile={rawProfile} />
+      {localRuntime ? <BindingsPanel key={rawProfile} rawProfile={rawProfile} /> : (
+        <Panel title="远端 Receptor" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>
+      )}
     </div>
   );
 }

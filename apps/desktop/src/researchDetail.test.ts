@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ResearchPage } from "./ResearchPage.js";
 import { describe, expect, it } from "vitest";
 import type {
   CellDetailView,
@@ -147,4 +150,14 @@ describe("研究详情的措辞", () => {
       }),
     ).toEqual(["原问题", "Core 阶段", "证据"]);
   });
+});
+
+it("keeps research detail read-only and routes execution to the single workbench", () => {
+  const html = renderToStaticMarkup(createElement(ResearchPage, {
+    rawProfile: '{"id":"remote","transport":"ssh","display_name":"Remote","host":"example.invalid"}',
+    root: "/owner/project", request, cellId: "cell-a", cellName: "A",
+    onBack: () => undefined, onOpenWorkflow: () => undefined,
+  }));
+  expect(html).not.toContain("<textarea");
+  expect(html).toContain("进入分支工作台");
 });

@@ -18,6 +18,7 @@ export interface SidebarWorkspaceProps {
   readonly onOpenProject: (root: string, store: string, origin: "recent" | "scan") => void;
   readonly onPickFolder: () => void;
   readonly pickBusy: boolean;
+  readonly pickUnavailable?: string | undefined;
   readonly tree: ProjectTree | null;
   readonly rows: readonly ResearchRow[] | null;
   readonly selectionCellId: string | null;
@@ -53,6 +54,7 @@ export function SidebarWorkspace({
   onOpenProject,
   onPickFolder,
   pickBusy,
+  pickUnavailable,
   tree,
   rows,
   selectionCellId,
@@ -89,8 +91,8 @@ export function SidebarWorkspace({
             className="bh-icon-btn"
             data-testid="sidebar-open-folder"
             onClick={onPickFolder}
-            disabled={pickBusy}
-            title={pickBusy ? busyLabel("识别中…", pickSeconds) : "打开项目文件夹…"}
+            disabled={pickBusy || pickUnavailable !== undefined}
+            title={pickUnavailable ?? (pickBusy ? busyLabel("识别中…", pickSeconds) : "打开项目文件夹…")}
             aria-label="打开项目文件夹"
           >
             {pickBusy ? "…" : "＋"}
@@ -125,7 +127,7 @@ export function SidebarWorkspace({
             <span>科研项目</span>
             <span className="bh-workspace-count">{projects.length}</span>
           </p>
-          {projects.length === 0 && <p className="bh-workspace-empty">还没有项目，点右上「＋」选一个目录。</p>}
+          {projects.length === 0 && <p className="bh-workspace-empty">{pickUnavailable ?? "还没有项目，点右上「＋」选一个目录。"}</p>}
           <ul className="bh-projects">
             {projects.map((project, index) => {
               const active = project.root === currentRoot;

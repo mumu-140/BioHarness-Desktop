@@ -14,11 +14,10 @@ import {
   bindingDirectProfile,
   bindingSave,
   bindingsList,
-  startMixedReceptor,
   toBridgeError,
-  type LocalReceptorStatus,
 } from "./ipc.js";
 import { freshId, keepPortText, parsePort } from "./inputs.js";
+import { isLocalRuntimeProfile, REMOTE_RUNTIME_NOTICE } from "./localRuntime.js";
 
 interface StoredBinding {
   readonly binding_id: string;
@@ -60,15 +59,34 @@ function template(): string {
   );
 }
 
+interface BindingHop {
+  readonly target: string;
+  readonly portText: string;
+  readonly identity: string;
+  readonly knownHosts: string;
+}
+
+/** Derivation validates explicit configuration only; it never starts or attaches a sidecar. */
+export async function deriveBindingProfile(binding: StoredBinding, hop: BindingHop): Promise<string> {
+  const port = parsePort(hop.portText);
+  if (port === null) throw new Error("端口需在 1–65535 之间");
+  return bindingDirectProfile(JSON.stringify(binding), hop.target, port, hop.identity, hop.knownHosts);
+}
+
 export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): ReactElement {
+  if (!isLocalRuntimeProfile(rawProfile)) {
+    return <Panel title="远端混合绑定" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>;
+  }
+  return <LocalBindingsPanel key={rawProfile} />;
+}
+
+function LocalBindingsPanel(): ReactElement {
   const [draft, setDraft] = useState("");
   const [stored, setStored] = useState<StoredBinding[]>([]);
   const [hop, setHop] = useState({ target: "", portText: "22", identity: "", knownHosts: "" });
   // Destructive rows ask twice: the first click arms, the second click deletes.
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [profile, setProfile] = useState<string | null>(null);
-  const [workspace, setWorkspace] = useState("");
-  const [mixed, setMixed] = useState<LocalReceptorStatus | null>(null);
+  const [profile, setProfile] = useState<{ readonly scope: string; readonly value: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,48 +121,15 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
       setNotice(null);
       setError(null);
       try {
-        setProfile(
-          await bindingDirectProfile(
-            JSON.stringify(binding),
-            hop.target,
-            parsePort(hop.portText) ?? 22,
-            hop.identity,
-            hop.knownHosts,
-          ),
-        );
-        setNotice("SSH 配置已按该绑定派生：远端根与设备取自绑定本身，不能改写");
+        const value = await deriveBindingProfile(binding, hop);
+        setProfile({ scope: JSON.stringify(hop), value });
+        setNotice("SSH 配置已按该绑定派生；尚未探活、连接或启动。远端根与设备取自绑定本身，不能改写。");
       } catch (failure) {
         setProfile(null);
         setError(toBridgeError(failure).message);
       }
     },
     [hop],
-  );
-
-  const startMixed = useCallback(
-    async (binding: StoredBinding) => {
-      setNotice(null);
-      setError(null);
-      try {
-        const next = await startMixedReceptor(
-          rawProfile,
-          workspace.trim(),
-          JSON.stringify(binding),
-          JSON.stringify({
-            target: hop.target,
-            port: parsePort(hop.portText) ?? 22,
-            identity_file: hop.identity,
-            known_hosts: hop.knownHosts,
-          }),
-        );
-        setMixed(next);
-        setNotice("混合模式 Receptor 已就绪：本地 Cell 权威不变，执行走绑定远端根");
-      } catch (failure) {
-        setMixed(null);
-        setError(toBridgeError(failure).message);
-      }
-    },
-    [rawProfile, workspace, hop],
   );
 
   const remove = useCallback(async (bindingId: string) => {
@@ -163,7 +148,7 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
     <Panel
       title="混合执行绑定（本机 Cell ⇄ 远端 Linux 根）"
       state={stored.length > 0 ? "ready" : "idle"}
-      {...(stored.length > 0 ? {} : { statusLabel: "暂无绑定" })}
+      statusLabel={stored.length > 0 ? `已保存 ${stored.length} 条配置` : "暂无绑定"}
     >
       <div className="flex items-start gap-3">
         <p className="bh-label min-w-0">
@@ -179,6 +164,8 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
           刷新
         </button>
       </div>
+
+      <p className="mt-2 bh-runtime-hint">混合启动暂未开放：owner 尚未提供原子作用域与服务身份校验，避免替换其他工作区或科研任务的 Receptor。这里仅查看、保存与派生绑定配置。</p>
 
       {stored.length > 0 && (
         <ul className="mt-3 space-y-2" data-testid="binding-list">
@@ -201,17 +188,11 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
               <div className="ml-3 flex shrink-0 flex-col gap-1">
                 <button
                   type="button"
+                  disabled={parsePort(hop.portText) === null}
                   onClick={() => void derive(binding)}
                   className="rounded-md border border-[var(--bh-line)] px-2 py-1 text-[11px] text-[var(--bh-ink-soft)] hover:bg-[var(--bh-surface-soft)]"
                 >
                   生成 SSH 配置
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void startMixed(binding)}
-                  className="rounded-md bg-[var(--bh-brand)] px-2 py-1 text-[11px] text-white"
-                >
-                  以混合模式启动
                 </button>
                 {confirming === binding.binding_id ? (
                   <span className="flex flex-col gap-1">
@@ -243,29 +224,6 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
             </li>
           ))}
         </ul>
-      )}
-
-      <label className="mt-4 block text-xs text-[var(--bh-ink-mute)]">
-        本机 Cell 目录（必须等于绑定授权的本机根，否则桌面壳拒绝启动）
-        <input
-          className="mt-1 w-full bh-input"
-          value={workspace}
-          onChange={(event) => setWorkspace(event.target.value)}
-        />
-      </label>
-
-      {mixed !== null && (
-        <div className="mt-3 rounded-lg border border-[var(--bh-line)] px-3 py-2 text-xs text-[var(--bh-ink-soft)]">
-          <p>
-            服务地址 <span className="font-mono">{mixed.url ?? "—"}</span>
-          </p>
-          <p className="mt-1 break-all">
-            令牌文件 <span className="font-mono">{mixed.tokenFile ?? "—"}</span>
-          </p>
-          <p className="mt-1 break-all">
-            派生 Direct 配置 <span className="font-mono">{mixed.directProfile ?? "—"}</span>
-          </p>
-        </div>
       )}
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -305,11 +263,13 @@ export function BindingsPanel({ rawProfile }: { readonly rawProfile: string }): 
         </label>
       </div>
 
-      {profile !== null && (
+      {parsePort(hop.portText) === null && <p className="mt-2 text-xs text-[var(--bh-warn)]">端口需在 1–65535 之间，修正后才能派生配置。</p>}
+
+      {profile !== null && profile.scope === JSON.stringify(hop) && (
         <textarea
           readOnly
           className="mt-3 h-48 w-full rounded-md border border-[var(--bh-line)] bg-[var(--bh-surface-soft)] px-2 py-1.5 font-mono text-[11px]"
-          value={profile}
+          value={profile.value}
         />
       )}
 

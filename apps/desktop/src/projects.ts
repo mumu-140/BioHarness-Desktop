@@ -9,7 +9,7 @@
 // 3. Request order is deterministic (newest first, unknown timestamp last), so a refresh does
 //    not reshuffle the list under the operator's pointer.
 
-import type { CoreRequestView, ProjectRef } from "@bioharness/owner-contracts";
+import type { CellView, CoreRequestView, ProjectRef } from "@bioharness/owner-contracts";
 
 /** One row of the project switcher: a root the operator opened, or one the scan found. */
 export interface KnownProject {
@@ -162,7 +162,70 @@ export function researchRows(
   });
 }
 
+/** Absence of ownership is meaningful only when every Cell detail was read and
+ * every Request has at most one authoritative branch. Never offer archive on incomplete data. */
+export function verifiedResearchRows(
+  cells: readonly CellView[],
+  branches: readonly BranchRef[],
+  requests: readonly CoreRequestView[] | null,
+): readonly ResearchRow[] | null {
+  if (requests === null || selectEntryCell(cells) === null || branches.length !== cells.length) return null;
+  const remaining = new Set(cells.map((cell) => cell.cellId));
+  const owned = new Set<string>();
+  for (const branch of branches) {
+    if (!remaining.delete(branch.cellId)) return null;
+    for (const id of branch.requestIds) {
+      if (owned.has(id)) return null;
+      owned.add(id);
+    }
+  }
+  if (new Set(requests.map((request) => request.requestId)).size !== requests.length) return null;
+  return researchRows(requests, branches);
+}
+
 /** The row that should be open when a Project is entered: newest registered research. */
 export function newestRow(rows: readonly ResearchRow[]): ResearchRow | null {
   return rows[0] ?? null;
+}
+
+/** Projects validates one complete tree rooted at the entry Cell. Do not infer it from
+ * list order, ambiguous records, an orphan, or a cycle. Only use public owner Cell rows. */
+export function selectEntryCell(cells: readonly CellView[]): CellView | null {
+  const roots = cells.filter((cell) => cell.parentCellId === null);
+  if (roots.length !== 1) return null;
+  const entry = roots[0]!;
+  const byId = new Map(cells.map((cell) => [cell.cellId, cell]));
+  if (byId.size !== cells.length || cells.some((cell) => cell.projectId !== entry.projectId)) return null;
+  const children = new Map<string, string[]>();
+  for (const cell of cells) {
+    if (cell.parentCellId === null) continue;
+    if (!byId.has(cell.parentCellId)) return null;
+    const siblings = children.get(cell.parentCellId) ?? [];
+    siblings.push(cell.cellId);
+    children.set(cell.parentCellId, siblings);
+  }
+  const seen = new Set<string>();
+  const stack = [entry.cellId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id)) return null;
+    seen.add(id);
+    for (const child of children.get(id) ?? []) stack.push(child);
+  }
+  return seen.size === cells.length ? entry : null;
+}
+
+export function projectDataForRefresh<T extends { readonly root: string }>(
+  previous: T | null, root: string,
+): T | null {
+  return previous?.root === root ? previous : null;
+}
+
+/** View and transient loading state are not conversation identity. */
+export function workbenchScopeKey(root: string | null, mode: "chat" | "research", cellId: string | null, chatGeneration: number): string {
+  return JSON.stringify([root, mode, mode === "research" ? cellId : null, mode === "chat" ? chatGeneration : 0]);
+}
+
+export function sessionsForProject<T extends { readonly root: string }>(sessions: readonly T[], root: string | null): readonly T[] {
+  return root === null ? [] : sessions.filter((session) => session.root === root);
 }

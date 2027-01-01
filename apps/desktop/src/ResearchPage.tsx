@@ -16,7 +16,6 @@ import {
   type RecordDocumentView,
 } from "@bioharness/owner-contracts";
 import { cellDetail, coreNow, readRecord, toBridgeError } from "./ipc.js";
-import { ResearchRunPanel } from "./ResearchRunPanel.js";
 import {
   actionLabel,
   deliveryLine,
@@ -97,8 +96,7 @@ export function ResearchPage({
     readonly (readonly [string, RecordDocumentView | null, string | null])[]
   >([]);
   const [documentBusy, setDocumentBusy] = useState<string | null>(null);
-  // Bumped when a turn reaches run.ended so the two reads below re-ask the owner instead of
-  // showing the state the page happened to load with.
+  // Explicit read-only refresh of owner state.
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
@@ -187,13 +185,16 @@ export function ResearchPage({
             >
               返回研究列表
             </button>
+            <button type="button" className="bh-btn bh-btn--ghost" disabled={loading} onClick={() => setReloadNonce((current) => current + 1)}>
+              刷新状态
+            </button>
             <button
               type="button"
               disabled={cellId === null}
               onClick={onOpenWorkflow}
               className="rounded-lg bg-[var(--bh-brand)] px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-[var(--bh-brand-bright)] disabled:cursor-not-allowed disabled:bg-[var(--bh-surface-tint)]"
             >
-              进入科学工作流
+              进入分支工作台
             </button>
           </div>
         </div>
@@ -230,15 +231,6 @@ export function ResearchPage({
           </p>
         </section>
       )}
-
-      <ResearchRunPanel
-        rawProfile={rawProfile}
-        root={root}
-        cellId={cellId}
-        question={request.question ?? ""}
-        action={actionLabel(reads.now)}
-        onTurnEnd={() => setReloadNonce((current) => current + 1)}
-      />
 
       <Section
         title="阶段与下一步"

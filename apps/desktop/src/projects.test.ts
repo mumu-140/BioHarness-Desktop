@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { CoreRequestView } from "@bioharness/owner-contracts";
+import type { CellView, CoreRequestView } from "@bioharness/owner-contracts";
 
-import { mergeProjects, newestRow, researchRows, type BranchRef } from "./projects.js";
+import { mergeProjects, newestRow, researchRows, verifiedResearchRows, selectEntryCell, projectDataForRefresh, workbenchScopeKey, sessionsForProject, type BranchRef } from "./projects.js";
 
 function request(
   requestId: string,
@@ -82,5 +82,54 @@ describe("researchRows", () => {
 
   it("returns null when a Project has no registered research", () => {
     expect(newestRow([])).toBeNull();
+  });
+});
+
+
+describe("workbench owner scope", () => {
+  const cell = (id: string, parentCellId: string | null, projectId = "p"): CellView => ({
+    cellId: id, projectId, name: id, question: null, parentCellId, recordCount: 0,
+  });
+
+  it("never treats an unread or multiply owned Request as unbound", () => {
+    const cells = [cell("entry", null), cell("child", "entry")];
+    const entry = { cellId: "entry", name: "entry", requestIds: ["r1"] };
+    const child = { cellId: "child", name: "child", requestIds: [] };
+    const requests = [request("r1", null), request("r2", null)];
+    expect(verifiedResearchRows(cells, [entry], requests)).toBeNull();
+    expect(verifiedResearchRows(cells, [entry, { ...child, requestIds: ["r1"] }], requests)).toBeNull();
+    expect(verifiedResearchRows(cells, [entry, child], null)).toBeNull();
+    expect(verifiedResearchRows(cells, [entry, child], requests)?.map((row) => row.cellId)).toEqual(["entry", null]);
+  });
+
+  it("uses the owner's unique tree root, never the first row", () => {
+    expect(selectEntryCell([cell("child", "entry"), cell("entry", null)])?.cellId).toBe("entry");
+  });
+
+  it("does not infer an entry from incomplete, cyclic, ambiguous or mixed-project Cells", () => {
+    expect(selectEntryCell([cell("a", null), cell("b", null)])).toBeNull();
+    expect(selectEntryCell([cell("a", null), cell("b", "missing")])).toBeNull();
+    expect(selectEntryCell([cell("a", null), cell("b", "c"), cell("c", "b")])).toBeNull();
+    expect(selectEntryCell([cell("a", null), cell("b", "a", "other")])).toBeNull();
+    expect(selectEntryCell([])).toBeNull();
+  });
+
+  it("retains the same project's last good snapshot during refresh, never another project", () => {
+    const snapshot = { root: "/ws/A", cells: [cell("entry", null)] };
+    expect(projectDataForRefresh(snapshot, "/ws/A")).toBe(snapshot);
+    expect(projectDataForRefresh(snapshot, "/ws/B")).toBeNull();
+  });
+
+  it("separates explicit chat intents and research branches without depending on view selection", () => {
+    expect(workbenchScopeKey("/ws/A", "chat", null, 1)).not.toBe(workbenchScopeKey("/ws/A", "chat", null, 2));
+    expect(workbenchScopeKey("/ws/A", "research", "c1", 1)).toBe(workbenchScopeKey("/ws/A", "research", "c1", 2));
+    expect(workbenchScopeKey("/ws/A", "research", "c1", 1)).not.toBe(workbenchScopeKey("/ws/A", "research", "c2", 1));
+    expect(workbenchScopeKey("/ws/A", "chat", null, 1)).not.toBe(workbenchScopeKey("/ws/B", "chat", null, 1));
+  });
+
+  it("only displays or opens sessions for the selected workspace", () => {
+    const sessions = [{ id: "a", root: "/ws/A" }, { id: "b", root: "/ws/B" }];
+    expect(sessionsForProject(sessions, "/ws/A")).toEqual([sessions[0]]);
+    expect(sessionsForProject(sessions, null)).toEqual([]);
   });
 });

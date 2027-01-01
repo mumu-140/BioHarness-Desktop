@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { Panel } from "@bioharness/shared-ui";
 
 import { busyLabel, useElapsed } from "./elapsed.js";
+import { isLocalRuntimeProfile, REMOTE_RUNTIME_NOTICE } from "./localRuntime.js";
 import {
   localModelConfig,
   saveLocalModelConfig,
@@ -26,7 +27,14 @@ export interface ModelSettingsProps {
 
 const FALLBACK_PROTOCOLS: readonly string[] = ["openai", "openai-responses", "anthropic", "google"];
 
-export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSettingsProps): ReactElement {
+export function ModelSettings(props: ModelSettingsProps): ReactElement {
+  if (!isLocalRuntimeProfile(props.rawProfile)) {
+    return <Panel title="远端模型与 API 路由" state="pending" statusLabel="待授权接入"><p>{REMOTE_RUNTIME_NOTICE}</p></Panel>;
+  }
+  return <LocalModelSettings key={props.rawProfile} {...props} />;
+}
+
+function LocalModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSettingsProps): ReactElement {
   const [form, setForm] = useState({ baseUrl: "", model: "", apiKey: "", protocol: "openai" });
   const [config, setConfig] = useState<LocalModelConfig | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -58,6 +66,7 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
   }, [tauri]);
 
   const save = useCallback(async () => {
+    if (!tauri || !isLocalRuntimeProfile(rawProfile)) return;
     setSaveBusy(true);
     setSaveError(null);
     try {
@@ -70,9 +79,10 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
     } finally {
       setSaveBusy(false);
     }
-  }, [form, onConfiguredChange]);
+  }, [form, onConfiguredChange, rawProfile, tauri]);
 
   const probeNow = useCallback(async () => {
+    if (!tauri || !isLocalRuntimeProfile(rawProfile)) return;
     setProbeBusy(true);
     setProbe(null);
     try {
@@ -87,7 +97,7 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
     } finally {
       setProbeBusy(false);
     }
-  }, [form, rawProfile]);
+  }, [form, rawProfile, tauri]);
 
   const protocols = config?.protocols ?? FALLBACK_PROTOCOLS;
 
@@ -181,7 +191,7 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
             disabled={probeBusy || !tauri}
             onClick={() => void probeNow()}
           >
-            {probeBusy ? busyLabel("测试中…（真实调用一次模型）", probeSeconds) : "测试连接"}
+            {probeBusy ? busyLabel("测试中…（真实调用一次模型）", probeSeconds) : "测试模型诊断"}
           </button>
           {saveError !== null && <span className="text-xs text-[var(--bh-warn)]">{saveError}</span>}
         </div>
@@ -190,7 +200,7 @@ export function ModelSettings({ rawProfile, tauri, onConfiguredChange }: ModelSe
             className={probe.ok ? "mt-3 text-[11px] leading-relaxed text-[var(--bh-ok-ink)]" : "mt-3 text-[11px] leading-relaxed text-[var(--bh-danger)]"}
             data-testid="model-probe"
           >
-            {probe.ok ? "连接通过" : "连接失败"}（{probe.elapsedMs} ms）：{probe.detail}
+            {probe.ok ? "诊断通过" : "诊断未通过（见 owner 回执）"}（{probe.elapsedMs} ms）：{probe.detail}
             {probe.fix === undefined || probe.fix === null || probe.fix === "" ? "" : ` · 建议：${probe.fix}`}
             {probe.otherProblems !== undefined && probe.otherProblems.length > 0
               ? ` · 另有 ${probe.otherProblems.length} 项与模型无关的检查未通过`

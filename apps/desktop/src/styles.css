@@ -1089,6 +1089,19 @@ body {
   min-height: 0;
 }
 
+.bh-workbench-host {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.bh-workbench-host[hidden],
+.bh-workbench-content[hidden],
+.bh-conversation-slot[hidden] {
+  display: none;
+}
+
 .bh-settings-wrap {
   flex: 1;
   min-height: 0;
@@ -1437,6 +1450,15 @@ div.bh-tree-row:hover {
   flex: 1;
   min-height: 0;
   flex-direction: column;
+}
+
+.bh-workbench-content,
+.bh-conversation-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 .bh-split {
